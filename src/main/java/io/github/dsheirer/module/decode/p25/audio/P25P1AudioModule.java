@@ -1,6 +1,6 @@
 /*
  * *****************************************************************************
- * Copyright (C) 2014-2024 Dennis Sheirer
+ * Copyright (C) 2014-2026 Dennis Sheirer
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -44,6 +44,7 @@ import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import jmbe.frame.CorrectedIMBEFrame;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -462,9 +463,14 @@ public class P25P1AudioModule extends ImbeAudioModule
 
         if(!mEncryptedCall)
         {
-            for(byte[] frame : ldu.getIMBEFrames())
+            List<byte[]> frames = ldu.getIMBEFrames();
+
+            //Only error correct the frames in sdrtrunk when the JMBE library (version 3+) can synthesize from them
+            List<CorrectedIMBEFrame> correctedFrames = isCorrectedFrameSupported() ? ldu.getCorrectedIMBEFrames() : null;
+
+            for(int x = 0; x < frames.size(); x++)
             {
-                float[] audio = getAudioCodec().getAudio(frame);
+                float[] audio = getAudio(frames.get(x), correctedFrames != null ? correctedFrames.get(x) : null);
 
                 //JMBE 2.x applies its own AGC - the legacy 5x gain on top of it clips (upstream #2489)
                 if(!hasLibraryGainControl())
