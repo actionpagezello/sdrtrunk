@@ -21,6 +21,7 @@ package io.github.dsheirer.alias.id.talkgroup;
 
 import io.github.dsheirer.settings.identifier.IntegerFormat;
 import io.github.dsheirer.settings.identifier.talkgroup.MDC1200RadioFormatter;
+import io.github.dsheirer.settings.identifier.talkgroup.PagerCapcodeFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.APCO25TalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.AbstractIntegerFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.AnalogTalkgroupFormatter;
@@ -64,6 +65,9 @@ public class TalkgroupFormatter
         mFormatterMap.put(Protocol.PASSPORT, new PassportTalkgroupFormatter());
         mFormatterMap.put(Protocol.SMARTNET, new PassportTalkgroupFormatter()); //AP-fork: same 16-bit decimal/hex
         mFormatterMap.put(Protocol.EDACS, new PassportTalkgroupFormatter()); //AP-fork: decimal/hex
+        PagerCapcodeFormatter capcodeFormatter = new PagerCapcodeFormatter();
+        mFormatterMap.put(Protocol.FLEX, capcodeFormatter);
+        mFormatterMap.put(Protocol.POCSAG, capcodeFormatter);
         mFormatterMap.put(Protocol.UNKNOWN, new UnknownTalkgroupFormatter());
     }
 
