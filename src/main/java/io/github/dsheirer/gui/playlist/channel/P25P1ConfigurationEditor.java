@@ -27,6 +27,7 @@ import io.github.dsheirer.gui.playlist.record.RecordConfigurationEditor;
 import io.github.dsheirer.gui.playlist.source.FrequencyEditor;
 import io.github.dsheirer.gui.playlist.source.SourceConfigurationEditor;
 import io.github.dsheirer.module.decode.DecoderType;
+import io.github.dsheirer.module.decode.config.AccessCodeFilter;
 import io.github.dsheirer.module.decode.config.AuxDecodeConfiguration;
 import io.github.dsheirer.module.decode.config.DecodeConfigJMBE;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
@@ -77,8 +78,6 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
     private RecordConfigurationEditor mRecordConfigurationEditor;
     private ToggleSwitch mIgnoreDataCallsButton;
     private ToggleSwitch mIgnoreUnaliasedTalkgroupsButton;
-    private ToggleSwitch mNacFilterButton;
-    private javafx.scene.control.TextField mNacTextField;
     private javafx.scene.control.TextField mTalkgroupTextField;
     private ToggleSwitch mIgnoreEncryptedCallsButton;
     private Spinner<Integer> mTrafficChannelPoolSizeSpinner;
@@ -91,6 +90,7 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
     private Slider mJmbeNoiseGainSlider;
     private TitledPane mGraphicEQPane;
     private GraphicEqualizerEditor mGraphicEqualizerEditor;
+    private AccessCodeFilterEditor mNacFilterEditor;
 
     /**
      * Constructs an instance
@@ -185,23 +185,19 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
 
             row++;
 
-            //AP-fork: NAC filter, talkgroup override and ignore-unaliased row, above upstream's audio controls
-            GridPane.setConstraints(getNacFilterButton(), 0, row);
-            gridPane.getChildren().add(getNacFilterButton());
+            GridPane.setConstraints(getNacFilterEditor(), 0, row, 8, 1);
+            gridPane.getChildren().add(getNacFilterEditor());
 
-            Label nacLabel = new Label("NAC Filter (hex):");
-            javafx.scene.layout.HBox nacBox = new javafx.scene.layout.HBox(5, nacLabel, getNacTextField());
-            nacBox.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-            GridPane.setConstraints(nacBox, 1, row);
-            gridPane.getChildren().add(nacBox);
+            row++;
 
-            //Talkgroup Override - same row as NAC
+            //AP-fork: talkgroup to assign and ignore-unaliased row.  The NAC filter above is upstream's (#2727) and
+            //replaced the fork's own from ap-25.
             Label tgLabel = new Label("Talkgroup To Assign:");
             GridPane.setHalignment(tgLabel, HPos.RIGHT);
-            GridPane.setConstraints(tgLabel, 2, row);
+            GridPane.setConstraints(tgLabel, 0, row, 2, 1);
             gridPane.getChildren().add(tgLabel);
 
-            GridPane.setConstraints(getTalkgroupTextField(), 3, row);
+            GridPane.setConstraints(getTalkgroupTextField(), 2, row);
             gridPane.getChildren().add(getTalkgroupTextField());
 
             GridPane.setConstraints(getIgnoreUnaliasedTalkgroupsButton(), 4, row);
@@ -422,6 +418,17 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
         return mIgnoreEncryptedCallsButton;
     }
 
+    private AccessCodeFilterEditor getNacFilterEditor()
+    {
+        if(mNacFilterEditor == null)
+        {
+            mNacFilterEditor = new AccessCodeFilterEditor("NAC", DecodeConfigP25Phase1.NAC_MAXIMUM, 3, true,
+                AccessCodeFilter.Format.HEX, modifiedProperty());
+        }
+
+        return mNacFilterEditor;
+    }
+
     private ToggleSwitch getIgnoreDataCallsButton()
     {
         if(mIgnoreDataCallsButton == null)
@@ -446,35 +453,6 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
         }
 
         return mIgnoreUnaliasedTalkgroupsButton;
-    }
-
-    private ToggleSwitch getNacFilterButton()
-    {
-        if(mNacFilterButton == null)
-        {
-            mNacFilterButton = new ToggleSwitch();
-            mNacFilterButton.setDisable(true);
-            mNacFilterButton.selectedProperty()
-                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
-        }
-
-        return mNacFilterButton;
-    }
-
-    private javafx.scene.control.TextField getNacTextField()
-    {
-        if(mNacTextField == null)
-        {
-            mNacTextField = new javafx.scene.control.TextField();
-            mNacTextField.setDisable(true);
-            mNacTextField.setPrefWidth(120);
-            mNacTextField.setPromptText("e.g. 263, D12");
-            mNacTextField.setTooltip(new Tooltip("Enter NAC values in hex (as shown on Radio Reference), separated by commas"));
-            mNacTextField.textProperty()
-                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
-        }
-
-        return mNacTextField;
     }
 
     private javafx.scene.control.TextField getTalkgroupTextField()
@@ -541,28 +519,18 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
         getIgnoreUnaliasedTalkgroupsButton().setDisable(config == null);
         getIgnoreEncryptedCallsButton().setDisable(config == null);
         getTrafficChannelPoolSizeSpinner().setDisable(config == null);
-        getNacFilterButton().setDisable(config == null);
-        getNacTextField().setDisable(config == null);
+        getNacFilterEditor().setEditorDisabled(config == null);
         getTalkgroupTextField().setDisable(config == null);
 
         if(config instanceof DecodeConfigP25Phase1 decodeConfig)
         {
+            getNacFilterEditor().setFilter(decodeConfig.getNacFilter());
             getIgnoreDataCallsButton().setSelected(decodeConfig.getIgnoreDataCalls());
             getIgnoreUnaliasedTalkgroupsButton().setSelected(decodeConfig.getIgnoreUnaliasedTalkgroups());
             getIgnoreEncryptedCallsButton().setSelected(decodeConfig.getIgnoreEncryptedCalls());
             getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(decodeConfig.getTrafficChannelPoolSize());
-            getNacFilterButton().setSelected(decodeConfig.isNacFilterEnabled());
             int tg = decodeConfig.getTalkgroup();
             getTalkgroupTextField().setText(tg > 0 ? String.valueOf(tg) : "");
-
-            //Format NAC list for display
-            StringBuilder sb = new StringBuilder();
-            for(Integer nac : decodeConfig.getAllowedNACs())
-            {
-                if(sb.length() > 0) sb.append(", ");
-                sb.append(String.format("%X", nac));
-            }
-            getNacTextField().setText(sb.toString());
 
             if(decodeConfig.getModulation() == Modulation.C4FM)
             {
@@ -594,6 +562,7 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
             getIgnoreUnaliasedTalkgroupsButton().setSelected(false);
             getIgnoreEncryptedCallsButton().setSelected(false);
             getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(0);
+            getNacFilterEditor().setFilter(null);
             getJmbeAGCButton().setDisable(true);
             getJmbeNoiseGainSlider().setDisable(true);
             getJmbeToneGainSlider().setDisable(true);
@@ -602,8 +571,6 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
             getJmbeNoiseGainSlider().setValue(0);
             getJmbeToneGainSlider().setValue(0);
             getLegacyToneLevelsButton().setSelected(false);
-            getNacFilterButton().setSelected(false);
-            getNacTextField().setText("");
             getTalkgroupTextField().setText("");
 
             // Disable EQ
@@ -635,7 +602,7 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
         config.setComfortNoiseGain((float)getJmbeNoiseGainSlider().getValue());
         config.setToneGain((float)getJmbeToneGainSlider().getValue());
         config.setLegacyToneLevels(getLegacyToneLevelsButton().isSelected());
-        config.setNacFilterEnabled(getNacFilterButton().isSelected());
+        config.setNacFilter(getNacFilterEditor().getFilter());
 
         //Parse talkgroup text field
         String tgText = getTalkgroupTextField().getText();
@@ -661,38 +628,6 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
         else
         {
             config.setTalkgroup(0);
-        }
-
-        //Parse NAC text field
-        config.getAllowedNACs().clear();
-        String nacText = getNacTextField().getText();
-        if(nacText != null && !nacText.trim().isEmpty())
-        {
-            for(String token : nacText.split(","))
-            {
-                token = token.trim();
-                try
-                {
-                    int nac;
-                    if(token.startsWith("0x") || token.startsWith("0X"))
-                    {
-                        nac = Integer.parseInt(token.substring(2), 16);
-                    }
-                    else if(token.startsWith("x") || token.startsWith("X"))
-                    {
-                        nac = Integer.parseInt(token.substring(1), 16);
-                    }
-                    else
-                    {
-                        nac = Integer.parseInt(token, 16);
-                    }
-                    config.addAllowedNAC(nac);
-                }
-                catch(NumberFormatException e)
-                {
-                    //Skip invalid entries
-                }
-            }
         }
 
         // Save graphic EQ settings

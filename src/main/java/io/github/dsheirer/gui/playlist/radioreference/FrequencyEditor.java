@@ -24,6 +24,7 @@ import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.eventbus.MyEventBus;
 import io.github.dsheirer.gui.playlist.channel.ViewChannelRequest;
 import io.github.dsheirer.module.decode.DecoderFactory;
+import io.github.dsheirer.module.decode.config.AccessCodeFilter;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.config.ChannelToneFilter;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
@@ -640,11 +641,11 @@ public class FrequencyEditor extends VBox
             int nac = Integer.parseInt(nacStr, 16);
             if(nac >= 0 && nac <= 4095)
             {
-                // DecodeConfigP25Phase1 extends DecodeConfigP25 which has the NAC filter
-                if(config instanceof DecodeConfigP25 p25Config)
                 {
-                    p25Config.setNacFilterEnabled(true);
-                    p25Config.addAllowedNAC(nac);
+                    AccessCodeFilter filter = new AccessCodeFilter(AccessCodeFilter.Format.HEX);
+                    filter.setValueSet(java.util.List.of(nac));
+                    filter.setEnabled(true);
+                    config.setNacFilter(filter);
                     mLog.info("Auto-configured NAC filter from Radio Reference: x{} ({})",
                             String.format("%03X", nac), nac);
                 }

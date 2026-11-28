@@ -30,9 +30,7 @@ import io.github.dsheirer.dsp.filter.equalizer.GraphicEqualizer;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.p25.phase2.DecodeConfigP25Phase2;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.PROPERTY, property = "type")
 @JsonSubTypes({
@@ -44,8 +42,8 @@ public abstract class DecodeConfigP25 extends DecodeConfigJMBE
     private int mTrafficChannelPoolSize = TRAFFIC_CHANNEL_LIMIT_DEFAULT;
     private boolean mIgnoreDataCalls = false;
     private boolean mIgnoreUnaliasedTalkgroups = false;
-    private List<Integer> mAllowedNACs = new ArrayList<>();
-    private boolean mNacFilterEnabled = false;
+    private List<Integer> mLegacyAllowedNACs = new ArrayList<>();
+    private boolean mLegacyNacFilterEnabled = false;
     private int mTalkgroup = 0;
 
     // 20-band graphic equalizer settings
@@ -120,58 +118,39 @@ public abstract class DecodeConfigP25 extends DecodeConfigJMBE
     }
 
     /**
-     * List of allowed Network Access Codes (NACs) for this channel.
-     * When NAC filtering is enabled, only messages with a matching NAC will be processed.
+     * AP-fork: reads the fork's own NAC filter from playlists saved by builds before ap-25, which stored it as a
+     * 'nacFilterEnabled' attribute and an 'allowedNACs' list.  From ap-25 the filter is upstream's access code filter
+     * (#2727, 'nac_access_filter' on the P25 Phase 1 configuration); the old values are converted to it when the
+     * playlist loads.  There are no getters, so the old attribute and list are read but never written.
+     * @param enabled state of the fork's filter
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "nacFilterEnabled")
+    public void setLegacyNacFilterEnabled(Boolean enabled)
+    {
+        mLegacyNacFilterEnabled = enabled != null && enabled;
+        legacyNacFilter(mLegacyNacFilterEnabled, mLegacyAllowedNACs);
+    }
+
+    /**
+     * AP-fork: the list half of the fork's old NAC filter - see setLegacyNacFilterEnabled().
+     * @param nacs that the fork's filter allowed
      */
     @JacksonXmlElementWrapper(localName = "allowedNACs")
     @JacksonXmlProperty(localName = "nac")
-    public List<Integer> getAllowedNACs()
+    public void setLegacyAllowedNACs(List<Integer> nacs)
     {
-        return mAllowedNACs;
-    }
-
-    public void setAllowedNACs(List<Integer> nacs)
-    {
-        mAllowedNACs = nacs != null ? nacs : new ArrayList<>();
+        mLegacyAllowedNACs = nacs != null ? new ArrayList<>(nacs) : new ArrayList<>();
+        legacyNacFilter(mLegacyNacFilterEnabled, mLegacyAllowedNACs);
     }
 
     /**
-     * Adds an allowed NAC value
-     * @param nac in range 0-4095
+     * AP-fork: receives the fork's old NAC filter each time either half of it is read.  P25 Phase 1 converts it;
+     * Phase 2 never used it.
+     * @param enabled state of the old filter
+     * @param nacs the old filter allowed, never null
      */
-    public void addAllowedNAC(int nac)
+    protected void legacyNacFilter(boolean enabled, List<Integer> nacs)
     {
-        if(nac >= 0 && nac <= 4095 && !mAllowedNACs.contains(nac))
-        {
-            mAllowedNACs.add(nac);
-        }
-    }
-
-    /**
-     * Indicates if NAC filtering is enabled
-     */
-    @JacksonXmlProperty(isAttribute = true, localName = "nacFilterEnabled")
-    public boolean isNacFilterEnabled()
-    {
-        return mNacFilterEnabled;
-    }
-
-    public void setNacFilterEnabled(boolean enabled)
-    {
-        mNacFilterEnabled = enabled;
-    }
-
-    /**
-     * Returns the set of allowed NACs for fast lookup, or null if filtering is disabled.
-     */
-    @JsonIgnore
-    public Set<Integer> getAllowedNACSet()
-    {
-        if(mNacFilterEnabled && !mAllowedNACs.isEmpty())
-        {
-            return new HashSet<>(mAllowedNACs);
-        }
-        return null;
     }
 
     /**
