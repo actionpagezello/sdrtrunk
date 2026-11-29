@@ -53,6 +53,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javafx.application.Platform;
+import javafx.beans.Observable;
 import javafx.beans.property.IntegerProperty;
 import javafx.beans.property.SimpleIntegerProperty;
 import javafx.collections.FXCollections;
@@ -105,7 +106,7 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     private final IconModel mIconModel;
     private final TalkgroupFormatSettings mTalkgroupFormatSettings;
     private final TableView<Row> mTableView = new TableView<>();
-    private final ObservableList<Row> mRows = FXCollections.observableArrayList();
+    private final ObservableList<Row> mRows = createRows();
     //Changed on the JavaFX thread and read on the decoder threads that send channel metadata updates
     private final Map<ChannelMetadata,Row> mRowMap = new ConcurrentHashMap<>();
     private final Broadcaster<ProcessingChain> mSelectedProcessingChainBroadcaster = new Broadcaster<>();
@@ -249,6 +250,17 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
         {
             mChannelAudioActions.rememberCallAlias(channelMetadata);
         }
+    }
+
+    /**
+     * AP-fork: the row list reports a row as changed whenever its channel metadata changes, so that a sorted table
+     * moves the row to its new position.  A plain list only sorts a row when it is added, and a channel is added
+     * before its name, frequency and identifiers arrive, so with a stored sort column the rows stayed in channel
+     * start order until the column header was clicked again.
+     */
+    static ObservableList<Row> createRows()
+    {
+        return FXCollections.observableArrayList(row -> new Observable[]{row.revisionProperty()});
     }
 
     /**
