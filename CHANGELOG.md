@@ -5,6 +5,53 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-25] - 2026-11-29
+
+Everything on upstream master as of 2026-11-29 08:50 except the two CTCSS detector commits, including the move to
+the JMBE 3 codec interface and upstream's access code filters in place of the fork's NAC filter.  No change to
+NBFM decoding, the TDMA detector, Gain Check or right-click Mute.  Builds on ap-24.
+
+### Changed
+- **JMBE 3 codec interface (#2741).**  The program now builds against JMBE 3.  An installed JMBE 2.1.1 library is
+  still loaded and used as before; the Audio Codec settings page offers JMBE 3 as an update.  With a JMBE 3 library
+  the voice frames are error corrected in the program and the library synthesizes from the corrected frames.  The
+  fork's own ProVoice decoding is unchanged.  **Not tested with any JMBE library** - the workspace has none - so
+  check digital audio on one machine before the rest.
+- **P25 NAC filter is upstream's (#2727).**  The fork's own filter is removed.  Upstream's has include and exclude
+  modes, hex or decimal entry, and also filters the audio (the fork's only filtered the decoder state, so a
+  co-channel transmitter's voice could still reach a call).  The same filter exists for DMR colour code and NXDN
+  RAN.
+  - **Existing NAC filters are converted when the playlist loads**: the same NACs, include mode, on or off as they
+    were.  The playlist is then saved in the new form, so a playlist saved by ap-25 loses its NAC filters if it is
+    opened by ap-24 or earlier.  Keep a copy of the playlist before the first run.
+  - On the P25 Phase 1 channel editor the NAC filter has its own row; Talkgroup To Assign and Ignore Unaliased TGs
+    moved to the row below it.
+- **Radio Reference import (#2763, #2764, #2842).**  Upstream's import now sets the CTCSS or DCS tone, NAC, colour
+  code or RAN from the frequency's tone field, replacing the fork's own code for tones and NAC.  Tones are stored
+  the fork's way (channel tone filters).
+
+### Added (upstream)
+- **#2829** Pager (POCSAG and FLEX) and Morse station ID auxiliary decoders for NBFM channels; pager capcodes can be
+  aliased.  Not tried on a real signal with the fork's NBFM decoder.
+- **#2625** Voice quality measure for P25 and DMR calls from voice frame bit errors.
+- **#2787** Broadcastify Calls node health reports.
+
+### Upstream fixes
+- **#2844** P25 Phase 1 data channel grant events include the service options.
+- **#2845** Alias list rename and delete when a channel or alias has no alias list.
+- **#2855** Clearer labels on the playlist editor's create-alias-list buttons.
+- **#2857** Compact mode window border padding.
+- **#2838** A test timing fix.
+
+### Not taken
+- **#2765, #2841 CTCSS fine tone resolution.**  They change upstream's CTCSS detector, which the fork does not
+  have.  Both detectors were run on the same six recordings (56 transmissions, 4 to 64 dB above the noise): each
+  opened on every transmission the other did, neither opened on a neighbouring tone, and neither opened on noise.
+  Upstream's opens about 130 ms sooner (256 against 384 ms); on the fluttering Brookline Fire signal the fork's
+  dropped out once against upstream's three.  With fine resolution on, upstream's dropped out nine times on
+  Lawrence Fire and opened once on noise.  The fork's detector also carries the TDMA check, tone notch and
+  holdover that upstream's NBFM decoder does not have.
+
 ## [1.0.0-ap-24] - 2026-11-29
 
 Right-click Mute reworked to the version agreed with upstream, the Now Playing sort fixed, and thirteen upstream

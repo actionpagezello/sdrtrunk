@@ -3,6 +3,30 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-11-29 11:30 - `1.0.0-ap-25` delivered as `ap-1.0.0-ap-25.patch` (not yet applied when written)
+
+- On ap-24 (`9bf77c6c`, tree `2f856272`): upstream #2741 (JMBE 3), #2829, #2727, #2763, #2855, #2857, #2625, #2764,
+  #2787, #2838, #2842, #2844, #2845; version and docs.  1033 tests.  **The fork now has every upstream commit up to
+  `750e5536` except #2765 and #2841.**
+- **Untested here, in order of risk:** (1) digital audio with a real JMBE library - 2.1.1 is expected to load through
+  upstream's fallback, never run; (2) the P25 Phase 1 editor layout (NAC filter row, then Talkgroup To Assign /
+  Ignore Unaliased TGs); (3) pager and Morse decoders behind the fork's NBFM decoder; (4) the Radio Reference
+  import paths.
+- **NAC filter conversion:** `DecodeConfigP25.setLegacyNacFilterEnabled` / `setLegacyAllowedNACs` (write-only) call
+  `legacyNacFilter()`, which `DecodeConfigP25Phase1` overrides to build the `AccessCodeFilter`.  `LegacyNacFilterTest`
+  covers enabled, disabled, empty, element order, save-in-new-form and Phase 2.  One-way: an ap-25 playlist opened
+  by an older build has no NAC filters.
+- **Fork differences kept in the merged code:** Radio Reference tones go to `ChannelToneFilter` (upstream uses
+  `SquelchDecoderConfig`, which the fork lacks; test looks codes up by frequency because the fork's `CTCSSCode`
+  names differ); P25 audio modules keep the equaliser, `NonClippingGain` and health counters;
+  `DMRTrafficChannelManager` keeps ignore-unaliased; `P25P2AudioModule` converted from CRLF to LF (35 other fork
+  files are still CRLF and conflict whole-file when upstream touches them).
+- `git cherry-pick --continue` with a no-op editor drops a subject line that starts with `#` (it is read as a
+  comment) - two subjects were restored by the message filter.  Check subjects after any conflicted pick.
+- **CTCSS detector comparison** (harness in the workspace `/tmp/ct`, not kept): audio-level, both detectors fed
+  512-sample blocks at 8 kHz while the carrier is up, reset at carrier drop.  Result in the CHANGELOG.  It compares
+  the detectors only, not the two NBFM decoders.
+
 ## 2026-11-29 09:00 - `1.0.0-ap-24` delivered as `ap-1.0.0-ap-24.patch` (not yet applied when written)
 
 - On ap-23 (`66ea7af7`, tree `cce3b910`): the Now Playing sort fix; 13 upstream commits (#2762, #2811, #2812,
