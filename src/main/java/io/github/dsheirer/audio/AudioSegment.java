@@ -75,6 +75,9 @@ public class AudioSegment implements Listener<IdentifierUpdateNotification>
     private ObservableSet<BroadcastChannel> mBroadcastChannels = FXCollections.observableSet(new HashSet<>());
     private MutableIdentifierCollection mIdentifierCollection = new MutableIdentifierCollection();
     private List<Alias> mAliases = new CopyOnWriteArrayList<>();
+    private volatile int mPlaybackStartIndex = 0;
+    //AP-fork: set by the fork's own mute for a channel with no alias and by routing to an alias's audio device
+    private volatile boolean mLocalPlaybackSuppressed = false;
     private Broadcaster<IdentifierUpdateNotification> mIdentifierUpdateNotificationBroadcaster = new Broadcaster<>();
     private List<float[]> mAudioBuffers = new CopyOnWriteArrayList();
     private AtomicInteger mConsumerCount = new AtomicInteger();
@@ -239,6 +242,12 @@ public class AudioSegment implements Listener<IdentifierUpdateNotification>
      */
     public boolean isDoNotMonitor()
     {
+        //AP-fork: the fork keeps two ways of silencing a segment on the speakers that are not an alias setting
+        if(mLocalPlaybackSuppressed)
+        {
+            return true;
+        }
+
         for(Alias alias: mAliases)
         {
             if(alias.priorityProperty().get() <= Priority.DO_NOT_MONITOR)
@@ -248,6 +257,38 @@ public class AudioSegment implements Listener<IdentifierUpdateNotification>
         }
 
         return false;
+    }
+
+    /**
+     * AP-fork: keeps this segment off the local speakers whatever its aliases say.  Used by the mute for a channel
+     * that has no alias (AbstractAudioModule.setMuted) and for a segment that is routed to an alias's own audio
+     * device (AudioSegmentRouter).  From ap-24 isDoNotMonitor() asks the aliases for their current Listen setting and
+     * no longer reads monitorPriorityProperty(), so setting that property to DO_NOT_MONITOR does not silence a
+     * segment - ap-24 and ap-25 still did that in these two places, and neither the channel mute nor the speaker
+     * suppression for routed audio worked in those two builds.
+     */
+    public void suppressLocalPlayback()
+    {
+        mLocalPlaybackSuppressed = true;
+    }
+
+    /**
+     * Index of the audio buffer where playback of this segment starts.  This is zero, the start of the segment, unless
+     * the segment was muted (do not monitor) and then unmuted while still in progress, when playback resumes with the
+     * audio from the time that it was unmuted.
+     */
+    public int getPlaybackStartIndex()
+    {
+        return mPlaybackStartIndex;
+    }
+
+    /**
+     * Sets the index of the audio buffer where playback of this segment starts.
+     * @param index of the first audio buffer to play
+     */
+    public void setPlaybackStartIndex(int index)
+    {
+        mPlaybackStartIndex = Math.max(0, index);
     }
 
     /**
