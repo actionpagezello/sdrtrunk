@@ -32,7 +32,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * AP-fork (ap-11): the 20-band equalizer, and conversion of settings saved for the 10-band equalizer.
+ * AP-fork: the 20-band equalizer (280 Hz - 3 kHz with a band limit, ap-27), and conversion of settings saved for the
+ * earlier 20-band (ap-11) and 10-band equalizers.
  */
 public class GraphicEqualizerTest
 {
@@ -46,44 +47,138 @@ public class GraphicEqualizerTest
     }
 
     @Test
-    public void bandsRunFrom170HzTo3500HzAndKeepTheEarlierCenters()
+    public void bandsRunFrom280HzTo3000Hz()
     {
         assertEquals(20, GraphicEqualizer.BAND_COUNT);
         assertEquals(20, GraphicEqualizer.DEFAULT_CENTER_FREQUENCIES.length);
         assertEquals(20, GraphicEqualizer.BAND_LABELS.length);
         assertEquals(20, GraphicEqualizer.BAND_SHORT_LABELS.length);
-        double[] earlier = {200, 280, 390, 550, 770, 1100, 1500, 2100, 2900, 3500};
-
-        for(int k = 0; k < earlier.length; k++)
-        {
-            assertEquals(earlier[k], GraphicEqualizer.DEFAULT_CENTER_FREQUENCIES[2 * k + 1]);
-        }
+        assertEquals(280.0, GraphicEqualizer.DEFAULT_CENTER_FREQUENCIES[0]);
+        assertEquals(3000.0, GraphicEqualizer.DEFAULT_CENTER_FREQUENCIES[19]);
 
         for(int i = 1; i < GraphicEqualizer.BAND_COUNT; i++)
         {
-            assertTrue(GraphicEqualizer.DEFAULT_CENTER_FREQUENCIES[i] > GraphicEqualizer.DEFAULT_CENTER_FREQUENCIES[i - 1]);
+            double ratio = GraphicEqualizer.DEFAULT_CENTER_FREQUENCIES[i] / GraphicEqualizer.DEFAULT_CENTER_FREQUENCIES[i - 1];
+            assertTrue(ratio > 1.08 && ratio < 1.18, "band " + i + " spacing " + ratio);
         }
     }
 
+    /**
+     * Gain in dB of a tone through the equalizer, after it has settled
+     */
+    private static double gainDb(GraphicEqualizer equalizer, double frequency)
+    {
+        double peak = 0;
+
+        for(int n = 0; n < 24000; n++)
+        {
+            float out = equalizer.process((float)(0.1 * Math.sin(2 * Math.PI * frequency * n / 8000.0)));
+
+            if(n > 16000)
+            {
+                peak = Math.max(peak, Math.abs(out));
+            }
+        }
+
+        return 20 * Math.log10(peak / 0.1);
+    }
+
     @Test
-    public void earlierSettingsKeepTheirBandsAndFillTheBandsBetween()
+    public void audioBelow280HzAndAbove3000HzIsRemoved()
+    {
+        GraphicEqualizer equalizer = new GraphicEqualizer(8000);
+        equalizer.setEnabled(true);
+
+        //Every band at 0 dB: the band between 280 Hz and 3 kHz is passed
+        for(double frequency : new double[]{280, 300, 500, 1000, 2000, 2900, 3000})
+        {
+            double gain = gainDb(equalizer, frequency);
+            assertTrue(gain > -1.5 && gain < 0.2, frequency + " Hz gain " + gain);
+        }
+
+        assertTrue(gainDb(equalizer, 200) < -15, "200 Hz gain " + gainDb(equalizer, 200));
+        assertTrue(gainDb(equalizer, 150) < -30, "150 Hz gain " + gainDb(equalizer, 150));
+        assertTrue(gainDb(equalizer, 60) < -60, "60 Hz gain " + gainDb(equalizer, 60));
+        assertTrue(gainDb(equalizer, 3400) < -20, "3400 Hz gain " + gainDb(equalizer, 3400));
+        assertTrue(gainDb(equalizer, 3700) < -50, "3700 Hz gain " + gainDb(equalizer, 3700));
+    }
+
+    @Test
+    public void disabledEqualizerLeavesTheAudioUnchanged()
+    {
+        GraphicEqualizer equalizer = new GraphicEqualizer(8000);
+        float[] samples = new float[800];
+
+        for(int n = 0; n < samples.length; n++)
+        {
+            samples[n] = (float)(0.1 * Math.sin(2 * Math.PI * 100 * n / 8000.0));
+        }
+
+        float[] expected = samples.clone();
+        assertArrayEquals(expected, equalizer.process(samples));
+        assertEquals(0.05f, equalizer.process(0.05f));
+    }
+
+    @Test
+    public void oneBandBoostsItsOwnFrequencyAndLittleOfItsNeighbors()
+    {
+        GraphicEqualizer equalizer = new GraphicEqualizer(8000);
+        equalizer.setEnabled(true);
+        equalizer.setBandGain(10, 6.0);
+        assertEquals(6.0, gainDb(equalizer, 980), 0.3);
+        assertTrue(gainDb(equalizer, 860) < 2.0);
+        assertTrue(gainDb(equalizer, 1100) < 2.0);
+    }
+
+    @Test
+    public void settingsOfTheEarlierTwentyBandEqualizerAreConvertedByFrequency()
+    {
+        //Earlier bands: 170, 200, 240, 280, 330, 390, 460, 550, 650, 770, 920, 1100, 1300, 1500, 1800, 2100, 2500,
+        //2900, 3200, 3500
+        double[] previous = {-12, -12, -6, 2, 2, 2, 4, 0, 0, 0, 0, 6, 0, 0, -3, 5, 0, -4, -8, 12};
+        double[] gains = GraphicEqualizer.fromPreviousGains(previous);
+        assertEquals(20, gains.length);
+        assertEquals(2.0, gains[0], "280 Hz is a band of both");
+        assertEquals(2.0, gains[1], "320 Hz, between 280 and 330 Hz");
+        assertEquals(4.0, gains[4], "460 Hz is a band of both");
+        assertEquals(6.0, gains[11], "1.1 kHz is a band of both");
+        assertEquals(-3.0, gains[15], "1.8 kHz is a band of both");
+        assertEquals(3.5, gains[16], "2.05 kHz, most of the way from 1.8 kHz (-3) to 2.1 kHz (5)");
+        assertEquals(-5.5, gains[19], "3 kHz, a third of the way from 2.9 kHz (-4) to 3.2 kHz (-8)");
+
+        for(double gain : gains)
+        {
+            assertEquals(Math.round(gain * 2) / 2.0, gain, "half dB steps");
+        }
+
+        //Flat stays flat, and the bands with no counterpart go back flat
+        assertArrayEquals(new double[20], GraphicEqualizer.fromPreviousGains(new double[20]));
+        double[] back = GraphicEqualizer.toPreviousGains(gains);
+        assertEquals(0.0, back[0]);
+        assertEquals(0.0, back[2]);
+        assertEquals(0.0, back[19]);
+        assertEquals(2.0, back[3]);
+        assertEquals(6.0, back[11]);
+    }
+
+    @Test
+    public void tenBandSettingsAreConvertedThroughTheEarlierTwentyBands()
     {
         double[] gains = GraphicEqualizer.fromLegacyGains(LEGACY);
         assertEquals(20, gains.length);
-        assertEquals(0.0, gains[0], "band below 200 Hz starts flat");
-
-        for(int k = 0; k < 10; k++)
-        {
-            assertEquals(LEGACY[k], gains[2 * k + 1]);
-        }
-
-        for(int k = 0; k < 9; k++)
-        {
-            assertEquals((LEGACY[k] + LEGACY[k + 1]) / 2.0, gains[2 * k + 2]);
-        }
-
-        assertArrayEquals(LEGACY, GraphicEqualizer.toLegacyGains(gains));
+        assertEquals(-3.0, gains[0], "280 Hz was the second of the ten bands");
+        assertEquals(6.0, gains[11], "1.1 kHz was the sixth");
+        assertEquals(4.5, gains[13], "1.4 kHz, between 1.3 kHz (5) and 1.5 kHz (4)");
+        assertEquals(2.0, gains[16], "2.05 kHz, just below 2.1 kHz, the eighth (2)");
         assertArrayEquals(gains, GraphicEqualizer.normalizeGains(LEGACY));
+
+        double[] legacy = GraphicEqualizer.toLegacyGains(gains);
+        assertEquals(10, legacy.length);
+        assertEquals(0.0, legacy[0], "200 Hz has no band now");
+        assertEquals(-3.0, legacy[1]);
+        assertEquals(6.0, legacy[5]);
+        assertEquals(2.0, legacy[7]);
+        assertEquals(0.0, legacy[9], "3.5 kHz has no band now");
     }
 
     @Test
@@ -99,62 +194,104 @@ public class GraphicEqualizerTest
     }
 
     @Test
-    public void allBandsBoostedAddUpToAboutWhatTheEarlierEqualizerGave()
+    public void allBandsBoostedAddUpToAboutWhatTheEarlierEqualizersGave()
     {
-        //All 20 bands at +6 dB, measured with a 1 kHz tone between two band centers: neighboring bands add up to
-        //between +6 and +10 dB, as with the 10-band equalizer (about +7 dB at 1 kHz)
+        //All 20 bands at +6 dB: neighboring bands add up to between +5 and +10.5 dB across the bands
         GraphicEqualizer equalizer = new GraphicEqualizer(8000);
         equalizer.setEnabled(true);
         double[] gains = new double[20];
         java.util.Arrays.fill(gains, 6.0);
         equalizer.setBandGains(gains);
 
-        double peak = 0;
-
-        for(int n = 0; n < 16000; n++)
+        for(double frequency : new double[]{500, 715, 1000, 1500, 2000})
         {
-            float out = equalizer.process((float)(0.1 * Math.sin(2 * Math.PI * 1000 * n / 8000.0)));
+            double gain = gainDb(equalizer, frequency);
+            assertTrue(gain > 5 && gain < 10.5, frequency + " Hz gain " + gain);
+        }
+    }
 
-            if(n > 8000)
-            {
-                peak = Math.max(peak, Math.abs(out));
-            }
+    /**
+     * Removes an element and its content
+     */
+    private static String remove(String xml, String element)
+    {
+        int start = xml.indexOf("<" + element + ">");
+        int end = xml.indexOf("</" + element + ">") + element.length() + 3;
+        assertTrue(start > 0, xml);
+        return xml.substring(0, start) + xml.substring(end);
+    }
+
+    /**
+     * Replaces the content of an element with the gains
+     */
+    private static String replace(String xml, String element, String item, double[] values)
+    {
+        int start = xml.indexOf("<" + element + ">") + element.length() + 2;
+        int end = xml.indexOf("</" + element + ">");
+        assertTrue(start > element.length() + 2 && end > 0, xml);
+        StringBuilder gains = new StringBuilder();
+
+        for(double value : values)
+        {
+            gains.append("<").append(item).append(">").append(value).append("</").append(item).append(">");
         }
 
-        double gainDb = 20 * Math.log10(peak / 0.1);
-        assertTrue(gainDb > 5 && gainDb < 10, "gain " + gainDb);
+        return xml.substring(0, start) + gains + xml.substring(end);
     }
 
     @Test
-    public void playlistsWithOnlyTheEarlierElementAreConverted() throws Exception
+    public void playlistsWithOnlyTheTenBandElementAreConverted() throws Exception
     {
         DecodeConfigP25Phase1 old = new DecodeConfigP25Phase1();
         old.setGraphicEQBandGains(new double[20]);
-        String xml = mapper().writeValueAsString(old);
         //Simulate a playlist saved by ap-10: only the 10-band element
-        String wrapperStart = "<graphic_eq_band_gains_20>";
-        int start = xml.indexOf(wrapperStart);
-        int end = xml.indexOf("</graphic_eq_band_gains_20>") + "</graphic_eq_band_gains_20>".length();
-        assertTrue(start > 0, xml);
-        xml = xml.substring(0, start) + xml.substring(end);
-        String legacyStart = "<graphic_eq_band_gains_200_3500>";
-        int legacy = xml.indexOf(legacyStart);
-        int legacyEnd = xml.indexOf("</graphic_eq_band_gains_200_3500>");
-        StringBuilder gains = new StringBuilder();
-
-        for(double gain : LEGACY)
-        {
-            gains.append("<gain>").append(gain).append("</gain>");
-        }
-
-        xml = xml.substring(0, legacy + legacyStart.length()) + gains + xml.substring(legacyEnd);
+        String xml = mapper().writeValueAsString(old);
+        xml = remove(remove(xml, "graphic_eq_band_gains_280_3000"), "graphic_eq_band_gains_20");
+        xml = replace(xml, "graphic_eq_band_gains_200_3500", "gain", LEGACY);
 
         DecodeConfigP25Phase1 loaded = mapper().readValue(xml, DecodeConfigP25Phase1.class);
         assertArrayEquals(GraphicEqualizer.fromLegacyGains(LEGACY), loaded.getGraphicEQBandGains());
     }
 
     @Test
-    public void bothElementsAreWrittenAndTheTwentyBandOneIsUsed() throws Exception
+    public void playlistsSavedWithTheEarlierTwentyBandEqualizerAreConverted() throws Exception
+    {
+        double[] previous = {-12, -12, -6, 2, 2, 2, 4, 0, 0, 0, 0, 6, 0, 0, -3, 5, 0, -4, -8, 12};
+        double[] expected = GraphicEqualizer.fromPreviousGains(previous);
+
+        //Simulate a playlist saved by ap-11 to ap-26: the earlier 20-band element and the 10-band one, in both orders
+        DecodeConfigP25Phase1 p25 = new DecodeConfigP25Phase1();
+        p25.setGraphicEQBandGains(new double[20]);
+        String xml = remove(mapper().writeValueAsString(p25), "graphic_eq_band_gains_280_3000");
+        xml = replace(xml, "graphic_eq_band_gains_20", "band_gain", previous);
+        xml = replace(xml, "graphic_eq_band_gains_200_3500", "gain", LEGACY);
+        assertArrayEquals(expected, mapper().readValue(xml, DecodeConfigP25Phase1.class).getGraphicEQBandGains());
+
+        int twenty = xml.indexOf("<graphic_eq_band_gains_20>");
+        int twentyEnd = xml.indexOf("</graphic_eq_band_gains_20>") + "</graphic_eq_band_gains_20>".length();
+        int ten = xml.indexOf("<graphic_eq_band_gains_200_3500>");
+        int tenEnd = xml.indexOf("</graphic_eq_band_gains_200_3500>") + "</graphic_eq_band_gains_200_3500>".length();
+        assertTrue(twenty < ten, xml);
+        String swapped = xml.substring(0, twenty) + xml.substring(ten, tenEnd) + xml.substring(twentyEnd, ten) +
+            xml.substring(twenty, twentyEnd) + xml.substring(tenEnd);
+        assertArrayEquals(expected, mapper().readValue(swapped, DecodeConfigP25Phase1.class).getGraphicEQBandGains());
+
+        DecodeConfigEDACS edacs = new DecodeConfigEDACS();
+        edacs.setGraphicEQBandGains(new double[20]);
+        String edacsXml = remove(mapper().writeValueAsString(edacs), "graphic_eq_band_gains_280_3000");
+        edacsXml = replace(edacsXml, "graphic_eq_band_gains_20", "band_gain", previous);
+        assertArrayEquals(expected, mapper().readValue(edacsXml, DecodeConfigEDACS.class).getGraphicEQBandGains());
+
+        DecodeConfigSmartNet smartNet = new DecodeConfigSmartNet();
+        smartNet.setGraphicEQBandGains(new double[20]);
+        String smartNetXml = remove(mapper().writeValueAsString(smartNet), "graphic_eq_band_gains_280_3000");
+        smartNetXml = replace(smartNetXml, "graphic_eq_band_gains_20", "band_gain", previous);
+        assertArrayEquals(expected,
+            mapper().readValue(smartNetXml, DecodeConfigSmartNet.class).getGraphicEQBandGains());
+    }
+
+    @Test
+    public void allThreeElementsAreWrittenAndTheCurrentOneIsUsed() throws Exception
     {
         double[] twenty = new double[20];
 
@@ -166,8 +303,9 @@ public class GraphicEqualizerTest
         DecodeConfigEDACS edacs = new DecodeConfigEDACS();
         edacs.setGraphicEQBandGains(twenty);
         String xml = mapper().writeValueAsString(edacs);
-        assertTrue(xml.contains("graphic_eq_band_gains_20"), xml);
-        assertTrue(xml.contains("graphic_eq_band_gains_200_3500"), xml);
+        assertTrue(xml.contains("<graphic_eq_band_gains_280_3000>"), xml);
+        assertTrue(xml.contains("<graphic_eq_band_gains_20>"), xml);
+        assertTrue(xml.contains("<graphic_eq_band_gains_200_3500>"), xml);
         assertArrayEquals(twenty, mapper().readValue(xml, DecodeConfigEDACS.class).getGraphicEQBandGains());
 
         DecodeConfigSmartNet smartNet = new DecodeConfigSmartNet();
@@ -179,5 +317,17 @@ public class GraphicEqualizerTest
         p25.setGraphicEQBandGains(twenty);
         String p25Xml = mapper().writeValueAsString(p25);
         assertArrayEquals(twenty, mapper().readValue(p25Xml, DecodeConfigP25Phase1.class).getGraphicEQBandGains());
+
+        //The current element is used wherever it is among the earlier ones
+        int current = p25Xml.indexOf("<graphic_eq_band_gains_280_3000>");
+        int currentEnd = p25Xml.indexOf("</graphic_eq_band_gains_280_3000>") + "</graphic_eq_band_gains_280_3000>".length();
+        String moved = p25Xml.substring(0, current) + p25Xml.substring(currentEnd);
+        int close = moved.lastIndexOf("</");
+        moved = moved.substring(0, close) + p25Xml.substring(current, currentEnd) + moved.substring(close);
+        assertArrayEquals(twenty, mapper().readValue(moved, DecodeConfigP25Phase1.class).getGraphicEQBandGains());
+        String first = p25Xml.substring(0, current) + p25Xml.substring(currentEnd);
+        int open = first.indexOf(">") + 1;
+        first = first.substring(0, open) + p25Xml.substring(current, currentEnd) + first.substring(open);
+        assertArrayEquals(twenty, mapper().readValue(first, DecodeConfigP25Phase1.class).getGraphicEQBandGains());
     }
 }

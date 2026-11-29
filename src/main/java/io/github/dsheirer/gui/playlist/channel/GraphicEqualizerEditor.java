@@ -35,7 +35,8 @@ import org.controlsfx.control.ToggleSwitch;
 /**
  * AP-fork (ap-11): editor for the 20-band graphic equalizer, shared by the P25, EDACS and Type II channel editors.
  * One vertical slider per band, as on a hardware graphic equalizer, with the band's gain above it and its center
- * frequency below.  Double-click a slider to set that band back to 0 dB.
+ * frequency below.  Double-click a slider to set that band back to 0 dB.  The bands run from 280 Hz to 3 kHz and the
+ * equalizer removes the audio outside them (ap-27).
  */
 public class GraphicEqualizerEditor extends VBox
 {
@@ -86,7 +87,10 @@ public class GraphicEqualizerEditor extends VBox
             bands.getChildren().add(createBand(i));
         }
 
-        getChildren().addAll(top, bands);
+        Label bandLimit = new Label("When enabled, audio below 280 Hz and above 3 kHz is removed.");
+        bandLimit.setStyle("-fx-font-size: 0.85em;");
+
+        getChildren().addAll(top, bands, bandLimit);
         updateDisabled();
     }
 

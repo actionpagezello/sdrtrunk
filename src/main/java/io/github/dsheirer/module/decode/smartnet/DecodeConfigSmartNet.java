@@ -52,7 +52,8 @@ public class DecodeConfigSmartNet extends DecodeConfiguration implements WithCal
     private int mSite = SITE_ANY;
     private boolean mGraphicEQEnabled = false;
     private double[] mGraphicEQBandGains = new double[GraphicEqualizer.BAND_COUNT];
-    private boolean mGraphicEQBandGainsLoaded;
+    //Which saved element the gains came from: 0 none, 1 the 10-band, 2 the 170 Hz - 3.5 kHz 20-band, 3 the current
+    private int mGraphicEQBandGainsSource;
 
     public DecodeConfigSmartNet()
     {
@@ -138,7 +139,7 @@ public class DecodeConfigSmartNet extends DecodeConfiguration implements WithCal
     }
 
     /**
-     * Graphic equalizer (the same 20-band 170 Hz - 3.5 kHz equalizer as P25) applied to voice channel audio
+     * Graphic equalizer (the same 20-band 280 Hz - 3 kHz equalizer as P25) applied to voice channel audio
      */
     @JacksonXmlProperty(isAttribute = true, localName = "graphic_eq_enabled")
     public boolean isGraphicEQEnabled()
@@ -152,27 +153,51 @@ public class DecodeConfigSmartNet extends DecodeConfiguration implements WithCal
     }
 
     /**
-     * Graphic equalizer band gains in dB, one per band of the 20-band GraphicEqualizer (ap-11).
+     * Graphic equalizer band gains in dB, one per band of the 20-band GraphicEqualizer (280 Hz - 3 kHz, ap-27).
      */
-    @JacksonXmlElementWrapper(localName = "graphic_eq_band_gains_20")
-    @JacksonXmlProperty(localName = "band_gain")
+    @JacksonXmlElementWrapper(localName = "graphic_eq_band_gains_280_3000")
+    @JacksonXmlProperty(localName = "gain_db")
     public double[] getGraphicEQBandGains()
     {
         return mGraphicEQBandGains;
     }
 
     /**
-     * Sets the graphic equalizer band gains.  Gains for the earlier 10-band equalizer are converted.
+     * Sets the graphic equalizer band gains.  Gains for the 10-band equalizer (10 values) are converted.
      * @param gains in dB (-12 to +12)
      */
-    @JacksonXmlElementWrapper(localName = "graphic_eq_band_gains_20")
-    @JacksonXmlProperty(localName = "band_gain")
+    @JacksonXmlElementWrapper(localName = "graphic_eq_band_gains_280_3000")
+    @JacksonXmlProperty(localName = "gain_db")
     public void setGraphicEQBandGains(double[] gains)
     {
         if(gains != null && gains.length > 0)
         {
             mGraphicEQBandGains = GraphicEqualizer.normalizeGains(gains);
-            mGraphicEQBandGainsLoaded = true;
+            mGraphicEQBandGainsSource = 3;
+        }
+    }
+
+    /**
+     * Gains for the 20-band equalizer of ap-11 to ap-26 (170 Hz - 3.5 kHz), still written so that a playlist opened
+     * in one of those versions keeps an approximation of the settings.  Read only when the playlist has no gains for
+     * the current equalizer.
+     */
+    @JacksonXmlElementWrapper(localName = "graphic_eq_band_gains_20")
+    @JacksonXmlProperty(localName = "band_gain")
+    public double[] getPreviousGraphicEQBandGains()
+    {
+        return GraphicEqualizer.toPreviousGains(mGraphicEQBandGains);
+    }
+
+    @JacksonXmlElementWrapper(localName = "graphic_eq_band_gains_20")
+    @JacksonXmlProperty(localName = "band_gain")
+    public void setPreviousGraphicEQBandGains(double[] gains)
+    {
+        if(mGraphicEQBandGainsSource < 2 && gains != null && gains.length > 0)
+        {
+            mGraphicEQBandGains = gains.length == GraphicEqualizer.LEGACY_BAND_COUNT ?
+                GraphicEqualizer.fromLegacyGains(gains) : GraphicEqualizer.fromPreviousGains(gains);
+            mGraphicEQBandGainsSource = 2;
         }
     }
 
@@ -191,9 +216,10 @@ public class DecodeConfigSmartNet extends DecodeConfiguration implements WithCal
     @JacksonXmlProperty(localName = "gain")
     public void setLegacyGraphicEQBandGains(double[] gains)
     {
-        if(!mGraphicEQBandGainsLoaded && gains != null && gains.length > 0)
+        if(mGraphicEQBandGainsSource < 1 && gains != null && gains.length > 0)
         {
             mGraphicEQBandGains = GraphicEqualizer.fromLegacyGains(gains);
+            mGraphicEQBandGainsSource = 1;
         }
     }
 

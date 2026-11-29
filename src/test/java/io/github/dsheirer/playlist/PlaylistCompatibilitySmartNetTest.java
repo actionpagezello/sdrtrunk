@@ -81,7 +81,7 @@ public class PlaylistCompatibilitySmartNetTest
         smartNet.setBandPlan(SmartNetBandPlan.BAND_800_SPLINTER);
         smartNet.setTrafficChannelPoolSize(6);
         smartNet.setGraphicEQEnabled(true);
-        smartNet.setGraphicEQBandGains(new double[]{-6, 0, 0, 0, 0, 0, 0, 0, 0, 3});
+        smartNet.setGraphicEQBandGains(new double[]{0, -6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3});
         channels.add(channel("MSP Control", smartNet, 854_562_500L));
         playlist.setChannels(channels);
 

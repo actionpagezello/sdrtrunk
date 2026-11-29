@@ -180,7 +180,7 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         if(mGraphicEQPane == null)
         {
             mGraphicEQPane = new TitledPane();
-            mGraphicEQPane.setText("20-Band Graphic Equalizer (170 Hz - 3.5 kHz)");
+            mGraphicEQPane.setText("20-Band Graphic Equalizer (280 Hz - 3 kHz)");
             mGraphicEQPane.setExpanded(false);
             mGraphicEqualizerEditor = new GraphicEqualizerEditor("Apply the 20-band graphic EQ to the voice channel audio");
             mGraphicEqualizerEditor.setOnModified(() -> modifiedProperty().set(true));
