@@ -3,6 +3,33 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-11-29 16:50 - `1.0.0-ap-28` delivered as `logs\ap-1.0.0-ap-28.patch` (not yet applied when written)
+
+- On ap-27 (`e325391f`, tree `af8988a8`, applied, built and pushed 11-29 13:45; not yet reported on a machine).
+  1056 tests.
+- **Hover Listen, stage 1** (Armen 11-29: "start now").  `HoverListenLayer` (spectrum layer, polls the display
+  cursor every 150 ms), `HoverListenTracker` (rest 600 ms, hold within 6 pixels or 6.25 kHz), `HoverListenPlan`
+  (temporary `Channel` from the Radio Reference candidate, or NBFM for an unlisted frequency).  Started and stopped
+  with `ChannelProcessingManager.start/stop` off the JavaFX thread; never added to the `ChannelModel`.  Setting
+  `listen.hover`, default off.  NOT run against a tuner here: the first on-screen try is the real test.
+- **Stage 2, not started**: detect the protocol of an unlisted signal.  Audubon samples are in `logs\audubon`
+  (6 control channel basebands 420-718 MB, too big to stage whole - cut one-minute slices; Georgetown and Medford
+  traffic basebands with MP3s).  Still need from Armen: which protocol each Audubon system is.
+- **Gain Check, closed.**  The run that recommended 7 on Denmark RF One 35933AC7 was 11-24 10:47 and was the fault
+  fixed in ap-22 (settings measured on different signals).  Re-run 11-29 14:52 on ap-26 at Linearity 9:
+  "Recommended: 9 ... Transmissions started or stopped during the check, so only the settings measured on the same
+  signals as yours were compared."  Gain Check on the Denmark RTLs is no longer on hold.  Armen raised that tuner to
+  11 at 15:41 to test a distant channel.
+- **Denmark log 11-29 (ap-23 to 12:02, ap-26 after): clean**, JMBE 3.0.0 loaded and P25 calls flowing.  Findings:
+  - Bridgton Fire 154.2350 squelch is open all day: three steady unmodulated carriers at +1220, +15 and +760 Hz,
+    about 7 dB above the channel noise in total (baseband `20261129_152104_154235000...`, no call in it).  Armen
+    hears the noise under Bridgton Fire calls, and says Bridgton Police has it too (the 11-26 Police slice shows one
+    weak carrier at +4045 Hz).  The machine is remote: no antenna test possible.  Proposed, not built: narrow notches
+    ahead of the demodulator.  Waiting for basebands with calls on both channels (recorded at Linearity 11).
+  - Naples Fire Primary 09:09:27: a 28.8 s call ended as DMR/TDMA interference with the target tone confirmed
+    100% - a real call cut, like Brookline Fire on Somerville.  The logged "60% rule would KEEP" covers both.
+    Proposed: turn that rule on after checking it against the Somerville DMR recordings.  Not decided.
+
 ## 2026-11-29 13:30 - `1.0.0-ap-27` delivered as `ap-1.0.0-ap-27.patch` (not yet applied when written)
 
 - On ap-26 (`4ef0d122`, tree `407a8d3a`), which is running on Daly, Denmark, Somerville, Summit 800 and Cambridge.

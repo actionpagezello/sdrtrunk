@@ -5,6 +5,28 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-28] - 2026-11-29
+
+Hover listening, first stage.  Builds on ap-27.
+
+### Added
+- **Hover Listen.**  A new switch in the spectrum and waterfall settings panel, under "Listen", off by default.
+  With it on, resting the mouse on a signal for about half a second plays it on the speakers, and moving the mouse
+  off the signal or out of the display stops it.  It is played by a temporary channel that is never added to the
+  playlist, has no alias list, streams nowhere and records nothing; it shows in Now Playing under the system
+  "Listen" while it runs.
+- **What it plays.**  The decoder comes from the nearest Radio Reference listing: a conventional frequency is
+  played as listed (FM, P25, DMR or NXDN, with its tone), and a P25 Phase 1, DMR or NXDN trunked system frequency
+  with that protocol, which plays whatever call is on the frequency.  A frequency with no listing is played as
+  narrowband FM with no tone, tuned to the nearest 1.25 kHz, and only when the display is zoomed in to 2.5 kHz a
+  pixel or closer.  A frequency a running channel already decodes is left to that channel.
+- **Hover card.**  While listening, the Channels card lists "Listening: <name>" with the decoder and, once the
+  decoder has them, its state and the To and From identifiers.
+- Not in this stage: working out the protocol of an unlisted digital signal (it is played as FM), and showing a
+  detected CTCSS or DCS tone.
+- Not tried on a machine: the mouse handling and the choice of decoder are covered by tests, but starting and
+  stopping the temporary channel on a real tuner has only been compiled and started here.
+
 ## [1.0.0-ap-27] - 2026-11-29
 
 The graphic equalizer's 20 bands now run from 280 Hz to 3 kHz, and it removes the audio outside them.  Builds on
