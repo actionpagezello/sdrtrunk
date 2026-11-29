@@ -20,6 +20,7 @@ package io.github.dsheirer.gui.nowplaying;
 
 import com.google.common.eventbus.Subscribe;
 import io.github.dsheirer.alias.Alias;
+import io.github.dsheirer.alias.AliasModel;
 import io.github.dsheirer.channel.metadata.ChannelAndMetadata;
 import io.github.dsheirer.channel.metadata.ChannelMetadata;
 import io.github.dsheirer.channel.metadata.ChannelMetadataField;
@@ -36,14 +37,13 @@ import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.decoder.ChannelStateIdentifier;
 import io.github.dsheirer.identifier.decoder.DecoderLogicalChannelNameIdentifier;
 import io.github.dsheirer.module.ProcessingChain;
-import io.github.dsheirer.playlist.PlaylistManager;
-import io.github.dsheirer.settings.SettingsType;
-import io.github.dsheirer.settings.Settings;
-import io.github.dsheirer.settings.identifier.TalkgroupFormatSettings;
 import io.github.dsheirer.sample.Broadcaster;
 import io.github.dsheirer.sample.Listener;
-import io.github.dsheirer.source.tuner.manager.TunerManager;
+import io.github.dsheirer.settings.Settings;
+import io.github.dsheirer.settings.SettingsType;
+import io.github.dsheirer.settings.identifier.TalkgroupFormatSettings;
 import io.github.dsheirer.source.tuner.channel.TunerChannelSource;
+import io.github.dsheirer.source.tuner.manager.TunerManager;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -62,13 +62,11 @@ import javafx.collections.transformation.SortedList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.ContextMenu;
-import javafx.scene.control.CustomMenuItem;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
-import javafx.scene.control.Tooltip;
 import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -112,9 +110,10 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     private final Broadcaster<ProcessingChain> mSelectedProcessingChainBroadcaster = new Broadcaster<>();
     private final TableColumnMonitor<Row> mTableColumnMonitor;
     private Channel mUserSelectedChannel;
-    //AP-fork: right-click Mute/Unmute
+    //AP-fork: Mute/Unmute for a channel that has no alias
     private final ChannelAudioActions mChannelAudioActions;
     private final ShowInWaterfallAction mShowInWaterfallAction;
+    private final AliasMuteAction mAliasMuteAction;
 
     /**
      * Constructs an instance.  Construct on the JavaFX application thread.
@@ -122,13 +121,15 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
      * @param iconModel for alias icons
      * @param settings for talkgroup formatting and column settings
      * @param tunerManager for showing a channel in the waterfall, or null
+     * @param aliasModel for muting and unmuting a channel's alias
      */
-    public ChannelMetadataView(PlaylistManager playlistManager, IconModel iconModel,
-                               Settings settings, TunerManager tunerManager)
+    public ChannelMetadataView(ChannelProcessingManager channelProcessingManager, IconModel iconModel,
+                               Settings settings, TunerManager tunerManager, AliasModel aliasModel)
     {
-        mChannelProcessingManager = playlistManager.getChannelProcessingManager();
-        mChannelAudioActions = new ChannelAudioActions(playlistManager, settings);
-        mShowInWaterfallAction = new ShowInWaterfallAction(mChannelProcessingManager, tunerManager);
+        mChannelProcessingManager = channelProcessingManager;
+        mChannelAudioActions = new ChannelAudioActions(channelProcessingManager, settings);
+        mShowInWaterfallAction = new ShowInWaterfallAction(channelProcessingManager, tunerManager);
+        mAliasMuteAction = new AliasMuteAction(aliasModel);
         mChannelMetadataModel = mChannelProcessingManager.getChannelMetadataModel();
         mIconModel = iconModel;
         mTalkgroupFormatSettings = settings.getTalkgroupFormatSettings();
@@ -225,6 +226,8 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     @Override
     public void removed(ChannelMetadata channelMetadata)
     {
+        mAliasMuteAction.removed(channelMetadata);
+
         Platform.runLater(() -> {
             Row row = mRowMap.remove(channelMetadata);
 
@@ -238,17 +241,16 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     @Override
     public void updated(ChannelMetadata channelMetadata, ChannelMetadataField channelMetadataField)
     {
+        if(channelMetadataField == ChannelMetadataField.USER_TO)
+        {
+            mAliasMuteAction.callUpdated(channelMetadata);
+        }
+
         Row row = mRowMap.get(channelMetadata);
 
         if(row != null)
         {
             row.scheduleRefresh();
-        }
-
-        //AP-fork (ap-15.9.23): remember the alias each call goes to, for right-click Mute between calls
-        if(channelMetadataField == ChannelMetadataField.USER_TO)
-        {
-            mChannelAudioActions.rememberCallAlias(channelMetadata);
         }
     }
 
@@ -313,18 +315,26 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
                 viewChannel.setOnAction(e -> MyEventBus.getGlobalEventBus().post(new ViewChannelRequest(channel)));
                 contextMenu.getItems().add(viewChannel);
 
-                //AP-fork: Mute/Unmute local speaker audio (the channel keeps streaming).  With an identifiable alias
-                //this is that alias's Listen toggle; without one it is a per-channel mute.  What the click changes
-                //is in the tooltip.
-                ChannelMetadata metadata = row.getChannelMetadata();
-                Alias governingAlias = mChannelAudioActions.resolveChannelAlias(metadata, channel);
-                boolean isMuted = mChannelAudioActions.isChannelMuted(metadata, channel);
-                CustomMenuItem muteItem = new CustomMenuItem(new Label(isMuted ? "Unmute" : "Mute"));
-                Tooltip.install(muteItem.getContent(), new Tooltip(governingAlias != null ?
-                    "Alias Listen toggle for " + governingAlias.getName() + " - persisted in the playlist" :
-                    "This channel only (" + channel.getShortTitle() + ") - no alias, not persisted"));
-                muteItem.setOnAction(e -> mChannelAudioActions.setChannelMuted(metadata, channel, !isMuted));
-                contextMenu.getItems().add(muteItem);
+                Alias alias = mAliasMuteAction.getAlias(row.getChannelMetadata(), channel);
+
+                if(alias != null)
+                {
+                    MenuItem muteItem = new MenuItem(AliasMuteAction.getMenuText(alias));
+                    muteItem.setOnAction(e -> AliasMuteAction.setMuted(alias, !AliasMuteAction.isMuted(alias)));
+                    contextMenu.getItems().add(muteItem);
+                }
+
+                //AP-fork: a channel without an alias has its own mute, which upstream does not have.  Unmute is also
+                //offered whenever that mute is set, so a channel that was muted before it had an alias can always
+                //be unmuted.
+                boolean channelMuted = mChannelAudioActions.isChannelMuted(channel);
+
+                if(alias == null || channelMuted)
+                {
+                    MenuItem channelMuteItem = new MenuItem(channelMuted ? "Unmute channel" : "Mute channel");
+                    channelMuteItem.setOnAction(e -> mChannelAudioActions.setChannelMuted(channel, !channelMuted));
+                    contextMenu.getItems().add(channelMuteItem);
+                }
 
                 if(ShowInWaterfallAction.isSupported(channel))
                 {
