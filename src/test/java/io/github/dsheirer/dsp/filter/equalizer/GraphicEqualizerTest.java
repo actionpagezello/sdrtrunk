@@ -267,13 +267,19 @@ public class GraphicEqualizerTest
         xml = replace(xml, "graphic_eq_band_gains_200_3500", "gain", LEGACY);
         assertArrayEquals(expected, mapper().readValue(xml, DecodeConfigP25Phase1.class).getGraphicEQBandGains());
 
+        //The order the elements are written in isn't fixed, so swap whichever comes first with the other
         int twenty = xml.indexOf("<graphic_eq_band_gains_20>");
         int twentyEnd = xml.indexOf("</graphic_eq_band_gains_20>") + "</graphic_eq_band_gains_20>".length();
         int ten = xml.indexOf("<graphic_eq_band_gains_200_3500>");
         int tenEnd = xml.indexOf("</graphic_eq_band_gains_200_3500>") + "</graphic_eq_band_gains_200_3500>".length();
-        assertTrue(twenty < ten, xml);
-        String swapped = xml.substring(0, twenty) + xml.substring(ten, tenEnd) + xml.substring(twentyEnd, ten) +
-            xml.substring(twenty, twentyEnd) + xml.substring(tenEnd);
+        assertTrue(twenty > 0 && ten > 0 && twenty != ten, xml);
+        int first = Math.min(twenty, ten);
+        int firstEnd = twenty < ten ? twentyEnd : tenEnd;
+        int second = Math.max(twenty, ten);
+        int secondEnd = twenty < ten ? tenEnd : twentyEnd;
+        String swapped = xml.substring(0, first) + xml.substring(second, secondEnd) +
+            xml.substring(firstEnd, second) + xml.substring(first, firstEnd) + xml.substring(secondEnd);
+        assertTrue(swapped.indexOf("<graphic_eq_band_gains_20>") != twenty, "the elements changed places");
         assertArrayEquals(expected, mapper().readValue(swapped, DecodeConfigP25Phase1.class).getGraphicEQBandGains());
 
         DecodeConfigEDACS edacs = new DecodeConfigEDACS();
