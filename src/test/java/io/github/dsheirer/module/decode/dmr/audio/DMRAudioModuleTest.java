@@ -28,10 +28,11 @@ import io.github.dsheirer.module.decode.dmr.message.data.lc.full.GroupVoiceChann
 import io.github.dsheirer.module.decode.dmr.message.voice.VoiceAMessage;
 import io.github.dsheirer.module.decode.dmr.sync.DMRSyncPattern;
 import java.util.ArrayList;
+import java.lang.reflect.Proxy;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import jmbe.frame.ICorrectedFrame;
+import jmbe.iface.IAudioCodec;
 import jmbe.iface.IAudioWithMetadata;
 import org.junit.jupiter.api.Test;
 
@@ -129,11 +130,26 @@ public class DMRAudioModuleTest
             return true;
         }
 
+        //AP-fork: the fork is on JMBE 2.1.1, where the audio module asks the codec for the audio directly (upstream's
+        //JMBE 3 module has a getAudioWithMetadata(frame, correctedFrame) method to override instead), so the stub is
+        //a codec that counts the frames it is asked to synthesize.
         @Override
-        protected IAudioWithMetadata getAudioWithMetadata(byte[] frame, ICorrectedFrame correctedFrame)
+        public IAudioCodec getAudioCodec()
         {
-            mFramesProduced++;
+            return (IAudioCodec)Proxy.newProxyInstance(IAudioCodec.class.getClassLoader(),
+                new Class<?>[]{IAudioCodec.class}, (proxy, method, args) -> {
+                    if(method.getName().equals("getAudioWithMetadata"))
+                    {
+                        mFramesProduced++;
+                        return audio();
+                    }
 
+                    return method.getReturnType() == float[].class ? new float[160] : null;
+                });
+        }
+
+        private static IAudioWithMetadata audio()
+        {
             return new IAudioWithMetadata()
             {
                 @Override
