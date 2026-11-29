@@ -5,6 +5,43 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-24] - 2026-11-29
+
+Right-click Mute reworked to the version agreed with upstream, the Now Playing sort fixed, and thirteen upstream
+fixes.  No change to NBFM decoding, the TDMA detector or Gain Check.  Builds on ap-23.
+
+### Changed
+- **Right-click Mute/Unmute.**  For a channel with an alias the menu now reads "Mute <alias name>" or "Unmute
+  <alias name>" and changes that alias's Listen setting, as before.  This is the version sent upstream as PR #2771.
+  - It works on an idle channel: an NBFM or AM channel uses the alias of its configured talkgroup, a digital channel
+    the alias of its last call since the program started.
+  - Mute silences a call that is already playing.  Unmute takes effect from the next transmission.
+  - The alias editor's own Listen toggle now also takes effect on a call in progress.
+  - An alias editor that is open on the alias follows the menu.
+- **A channel with no alias** keeps the fork's own mute, shown as "Mute channel" / "Unmute channel".  Upstream
+  declined this part, so it stays fork-only.  "Unmute channel" is also offered whenever that mute is set, so a
+  channel muted before it was given an alias can always be unmuted.
+- The menu item no longer has a tooltip: its text says what it changes.
+
+### Fixed
+- **Now Playing sort.**  With a sort column stored from the last session the rows came up in channel start order,
+  and it took three clicks on the header to get them sorted.  Rows were only sorted at the moment they were added,
+  which is before a channel's name and other details arrive.  A row is now sorted again whenever its details
+  change.  Sorting by a column that changes during calls (To, From) therefore moves rows as calls come and go.
+
+### Upstream
+- **#2762** Radio Reference import creates narrowband channels on the bands that require them.
+- **#2811, #2817, #2824** DMR: the encryption indication was read from the wrong field of the embedded signalling;
+  slot type validity and four-error detection; encryption state is reset at call end.
+- **#2812, #2819, #2820, #2822, #2825, #2826** P25: Motorola talker alias length, two link control fields, the
+  status field order (user, then unit), a CRC check on multi-block data packets, and header words that could not
+  be corrected are reported as such.
+- **#2814, #2827** P25 Phase 2: grant updates use each group's own channel; time and date announcement.
+- **#2837** Calibration Manager logging cleanup.
+- Not taken yet: #2829 (pager and Morse ID decoders), #2763 (Radio Reference import applies tones), #2727 (access
+  code filters, to replace the fork's NAC filter).  Not planned: #2765 (CTCSS fine tone resolution - it changes
+  upstream's CTCSS detector, which the fork does not use).
+
 ## [1.0.0-ap-23] - 2026-11-26
 
 Upstream from 2026-11-26 and one start-up error from the Somerville log.  No change to NBFM decoding, the TDMA

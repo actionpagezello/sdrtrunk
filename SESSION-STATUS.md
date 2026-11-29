@@ -3,6 +3,35 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-11-29 09:00 - `1.0.0-ap-24` delivered as `ap-1.0.0-ap-24.patch` (not yet applied when written)
+
+- On ap-23 (`66ea7af7`, tree `cce3b910`): the Now Playing sort fix; 13 upstream commits (#2762, #2811, #2812,
+  #2814, #2817, #2819, #2820, #2822, #2824, #2825, #2826, #2827, #2837); the Mute rework; a test adaptation; version
+  and docs.  906 tests.
+- **PR #2771** was force-pushed 11-29 as one commit on upstream `d559b524` (`pr-nowplaying-mute` = `0de58034`, tree
+  `5999b74a`): alias version only, as Dennis accepted 11-28.  He declined a mute on the channel itself ("aliases
+  control muting") and suggested an automatically created alias; Armen replied 11-29 that he had considered and
+  rejected that (each muted channel needs its own talkgroup value and an alias list, and the alias is left behind
+  when a test channel is deleted) and that the fork keeps its own mute for unaliased channels.  The PR was pushed
+  before any on-screen check - ap-24 carries the same code so it can be seen working.
+- **Fork Mute layout now:** `AliasMuteAction` (identical to the PR), `AudioSegment.isDoNotMonitor()` checks the
+  aliases' current setting, `AliasItemEditor` listens to the edited alias's priority property.  Removed:
+  `AliasPriorityChangedEvent`, the fork's alias lookup rules (FROM alias, only-alias-in-list), the audio-module
+  flag for alias mutes.  `ChannelAudioActions` is the no-alias channel mute only (settings store + audio modules).
+- **Upstream is on JMBE 3 (#2741), the fork is not.**  #2824's test overrides a JMBE 3 method; the fork's copy uses a
+  stub codec.  Check new upstream audio-module commits for this before calling them clean.
+- **Not in ap-24:** #2829 pager/Morse (7 files of list conflicts), #2763 RR tones (1 file), #2727 access code
+  filters - to replace the fork's NAC filter, needs conversion of `allowedNACs` / `nacFilterEnabled` to upstream's
+  `nac_access_filter`.  #2765 skipped by decision.
+- **Denmark HydraSDR 35933AC7: Linearity 9.**  Bridgton Police 154.95 measured from baseband 11-27: 9.0 dB above
+  noise at 7, 15.6 at 9, 16.4 at 11 (clipping at 11).  At 9 Bridgton Fire's squelch sat open on noise ~10 min of an
+  afternoon with no calls in that window - still to check from a log.  **Gain Check recommended 7 for this tuner
+  on 11-24 and was wrong by 6.6 dB on a weak channel - not yet investigated; don't run it on the Denmark RTLs until
+  it is.**  Slices: `logs\denmark_BridgtonPolice_gain9_slice.wav`, `..._gain11_slice.wav`.
+- ap-23 full day 11-26: TDMA call ends Daly 0, Denmark 0, Somerville 3 (two real DMR on Massport Fire UHF 453.9000,
+  one noise tail after a Winthrop Fire transmission).  False cuts closed.  Cambridge's log that day was a copy of
+  Denmark's - Cambridge on ap-23 not yet seen.
+
 ## 2026-11-26 11:30 - `1.0.0-ap-23` delivered as `ap-1.0.0-ap-23.patch` (not yet applied when written)
 
 - Eleven commits on ap-22 (`5e05e840` on the fork, tree `f12640b3`): upstream #2761, #2801, #2803, #2807, #2808,
