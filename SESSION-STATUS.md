@@ -3,6 +3,28 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-11-29 13:00 - `1.0.0-ap-26` delivered as `ap-1.0.0-ap-26.patch` (not yet applied when written)
+
+- On ap-25 (`1cdf7f28`, tree `51cac945`): unmute resumes a call in progress; fix for the ap-24/25 fork mute and
+  audio device routing; version and docs.  1042 tests.
+- **The ap-24 regression and its lesson.**  ap-24 changed `AudioSegment.isDoNotMonitor()` to ask the aliases and
+  stop reading `monitorPriorityProperty()`.  Upstream never sets that property to DO_NOT_MONITOR, so the PR is
+  sound there, but the FORK did in three places (`AbstractAudioModule` x2 for the no-alias channel mute,
+  `AudioSegmentRouter` for audio device routing) and no test covered them.  When a method stops reading a field,
+  grep the fork for writers of that field.  `suppressLocalPlayback()` + `LocalPlaybackSuppressionTest` now cover it.
+- **Resume design:** `AudioChannel` hands a muted in-progress segment to a queue (`pollMutedAudioSegment`) instead of
+  disposing it; `AudioPlaybackManager.processMutedAudioSegments()` collects those and any that arrive muted, releases
+  them when complete, and on unmute sets `AudioSegment.setPlaybackStartIndex(count - 1)` and re-queues.  The manager
+  loop itself has no unit test (it needs an audio output); the channel side and the helpers do
+  (`MutedAudioSegmentTest`).
+- **PR #2771** branch gets a second commit with the same change (`pr-2771-unmute-resume.patch`, on `0de58034`,
+  expected tree `38c4ffe5`).  Alias Mute was confirmed on screen on Somerville 11-29 (ap-25): mutes idle and mid-call.
+- **Paxton 11-29:** not a freeze.  RSP1B stopped delivering samples at 01:20 (three Motorola Type II control channels
+  lost at once, no error logged); at 03:24 all nine RTLs dropped off USB and re-enumerated, only two carried signal
+  afterwards, conventional channels never restarted; no calls 03:24 to the 08:59 restart.  Two program gaps to
+  reproduce before fixing: a tuner that stops delivering samples is not noticed; tuners and channels are not
+  brought back after a USB re-plug.  Paxton's build is unknown (not in the logs).
+
 ## 2026-11-29 11:30 - `1.0.0-ap-25` delivered as `ap-1.0.0-ap-25.patch` (not yet applied when written)
 
 - On ap-24 (`9bf77c6c`, tree `2f856272`): upstream #2741 (JMBE 3), #2829, #2727, #2763, #2855, #2857, #2625, #2764,

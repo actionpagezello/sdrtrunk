@@ -5,6 +5,26 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-26] - 2026-11-29
+
+Unmute now takes effect on the call in progress, and a fault in ap-24 and ap-25 that left "Mute channel" and audio
+device routing without effect on the speakers is fixed.  Builds on ap-25.
+
+### Fixed
+- **"Mute channel" did not mute in ap-24 and ap-25.**  A channel with no alias that was muted from the right-click
+  menu kept playing on the speakers.  **Audio routed to an alias's own audio device also played on the speakers.**
+  Both worked by marking the call's monitor priority, which the speaker player stopped reading in ap-24 when it
+  began asking the call's aliases for their current Listen setting.  Both now mark the call directly and the player
+  honours it.  Found while adding the change below, not reported from a machine.  Streaming and recording were not
+  affected.
+
+### Changed
+- **Unmute brings the audio back straight away.**  In ap-24 and ap-25 a call that was muted was thrown away by the
+  speaker player, so after Unmute the channel stayed silent until its next transmission (seen on Somerville
+  2026-11-29).  A muted call is now held until it ends, and Unmute resumes it with the audio from the moment of
+  unmuting.  The alias editor's Listen toggle behaves the same way.  Streaming is unchanged: it never looked at the
+  mute.
+
 ## [1.0.0-ap-25] - 2026-11-29
 
 Everything on upstream master as of 2026-11-29 08:50 except the two CTCSS detector commits, including the move to
