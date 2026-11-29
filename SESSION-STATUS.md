@@ -3,6 +3,27 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-11-29 13:30 - `1.0.0-ap-27` delivered as `ap-1.0.0-ap-27.patch` (not yet applied when written)
+
+- On ap-26 (`4ef0d122`, tree `407a8d3a`), which is running on Daly, Denmark, Somerville, Summit 800 and Cambridge.
+  1047 tests.
+- **Graphic equalizer** (`GraphicEqualizer`): 20 bands 280 Hz - 3 kHz (were 170 Hz - 3.5 kHz), Q 8 (was 6), plus an
+  8th order Butterworth high pass (corner 257 Hz) and low pass (corner 3130 Hz) that run whenever the equalizer is
+  enabled.  Requested by Armen 11-29 ("20 bands from 280 - 3000, cut off everything below 280 and above 3000").
+- **Playlist form.**  New element `graphic_eq_band_gains_280_3000` with `gain_db` items.  The item name must differ
+  from `band_gain` of `graphic_eq_band_gains_20`: Jackson keys the property on the item name and refused two getters
+  with the same one.  `graphic_eq_band_gains_20` (ap-11 to ap-26 bands) and `graphic_eq_band_gains_200_3500` (10
+  bands) are still written, converted back, and are read only when the newer element is missing, in any element
+  order (`mGraphicEQBandGainsSource` 0-3 in `DecodeConfigP25`, `DecodeConfigEDACS`, `DecodeConfigSmartNet`).
+- Not heard on a machine yet.  The response was measured with tones in `GraphicEqualizerTest`, and the editor was
+  rendered off screen to check the labels.
+- Also 11-29: Radio Reference hover candidates confirmed working on Somerville.  Armen's idea, agreed but NOT
+  started: hover over a waterfall signal to listen (temporary channel, nothing saved or streamed, decoder from the
+  Radio Reference candidate, then detection for unknown signals), showing what the decoder finds in the hover card.
+  He offered baseband samples from Audubon (DMR, NXDN) for the detection stage.
+- Open upstream PRs worth taking once merged: #2852, #2853, #2854 (P25/DMR error correction), #2789 (stream
+  channel filtering), #2858 (RTL sample drop monitor).  Armen chose to wait.
+
 ## 2026-11-29 13:00 - `1.0.0-ap-26` delivered as `ap-1.0.0-ap-26.patch` (not yet applied when written)
 
 - On ap-25 (`1cdf7f28`, tree `51cac945`): unmute resumes a call in progress; fix for the ap-24/25 fork mute and

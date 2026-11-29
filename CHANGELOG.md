@@ -5,6 +5,25 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-27] - 2026-11-29
+
+The graphic equalizer's 20 bands now run from 280 Hz to 3 kHz, and it removes the audio outside them.  Builds on
+ap-26.
+
+### Changed
+- **Graphic equalizer: 20 bands from 280 Hz to 3 kHz.**  The bands were 170 Hz to 3.5 kHz.  They are now 280, 320,
+  360, 410, 460, 520, 590, 670, 760, 860, 980, 1100, 1250, 1400, 1600, 1800, 2050, 2350, 2650 and 3000 Hz, about a
+  sixth of an octave apart, each -12 to +12 dB as before.
+- **The equalizer removes audio below 280 Hz and above 3 kHz.**  Whenever a channel's equalizer is enabled, with
+  every band at 0 dB as well.  Measured: 1 dB down at 280 Hz, 0.4 dB down at 3 kHz, 18 dB down at 200 Hz, 29 dB
+  down at 170 Hz, 27 dB down at 3.4 kHz and 40 dB down at 3.5 kHz.  A channel with the equalizer switched off is
+  not changed.  The equalizer is applied to the decoded audio itself, so the change is heard on the speakers and in
+  the streams and recordings.
+- **Existing settings are converted.**  Each new band takes the gain the earlier setting had at its frequency, to
+  the nearest half dB.  Settings on the earlier 170, 200 and 240 Hz and 3.2 and 3.5 kHz bands have no band now, since
+  that audio is removed.  The playlist still carries the settings in the earlier forms, so it opens in ap-26 and
+  earlier with an approximation of them.
+
 ## [1.0.0-ap-26] - 2026-11-29
 
 Unmute now takes effect on the call in progress, and a fault in ap-24 and ap-25 that left "Mute channel" and audio
