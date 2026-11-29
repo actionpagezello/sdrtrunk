@@ -20,7 +20,6 @@
 package io.github.dsheirer.audio;
 
 import io.github.dsheirer.alias.AliasList;
-import io.github.dsheirer.alias.id.priority.Priority;
 import io.github.dsheirer.identifier.IdentifierUpdateListener;
 import io.github.dsheirer.identifier.IdentifierUpdateNotification;
 import io.github.dsheirer.identifier.MutableIdentifierCollection;
@@ -301,7 +300,7 @@ public abstract class AbstractAudioModule extends Module implements IAudioSegmen
 
                 if(mMuted)
                 {
-                    mAudioSegment.monitorPriorityProperty().set(Priority.DO_NOT_MONITOR);
+                    mAudioSegment.suppressLocalPlayback();
                 }
 
                 if(mAudioSegmentListener != null)
@@ -418,7 +417,7 @@ public abstract class AbstractAudioModule extends Module implements IAudioSegmen
                 //on its next processing cycle, then close it so no more audio is added.
                 if(mAudioSegment != null)
                 {
-                    mAudioSegment.monitorPriorityProperty().set(Priority.DO_NOT_MONITOR);
+                    mAudioSegment.suppressLocalPlayback();
                 }
             }
         }

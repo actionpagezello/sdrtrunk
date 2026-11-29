@@ -19,7 +19,6 @@
 package io.github.dsheirer.audio.playback;
 
 import io.github.dsheirer.alias.Alias;
-import io.github.dsheirer.alias.id.priority.Priority;
 import io.github.dsheirer.audio.AudioSegment;
 import io.github.dsheirer.identifier.Identifier;
 import org.slf4j.Logger;
@@ -144,7 +143,7 @@ public class AudioSegmentRouter
         mRecentlyActiveLines.remove(deviceName);
 
         // Suppress main playback
-        audioSegment.monitorPriorityProperty().set(Priority.DO_NOT_MONITOR);
+        audioSegment.suppressLocalPlayback();
 
         // Create a router for this segment
         SegmentRouter router = new SegmentRouter(audioSegment, deviceName, alias.getName());
