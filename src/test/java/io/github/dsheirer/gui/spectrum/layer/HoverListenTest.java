@@ -1,0 +1,214 @@
+/*
+ * *****************************************************************************
+ * Copyright (C) 2014-2026 Dennis Sheirer
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>
+ * ****************************************************************************
+ */
+package io.github.dsheirer.gui.spectrum.layer;
+
+import io.github.dsheirer.controller.channel.Channel;
+import io.github.dsheirer.gui.spectrum.layer.HoverListenTracker.Action;
+import io.github.dsheirer.module.decode.DecoderType;
+import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
+import io.github.dsheirer.service.radioreference.FrequencyCandidate;
+import io.github.dsheirer.source.config.SourceConfigTuner;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * AP-fork (ap-28): hover listening - when it starts and stops, and what it plays
+ */
+public class HoverListenTest
+{
+    private static final double HZ_PER_PIXEL = 100.0;
+
+    private static FrequencyCandidate conventional(long frequency, String name, String mode, String tone)
+    {
+        return new FrequencyCandidate(frequency, name, name, mode, tone, "Fire Dispatch", false, "County › Fire",
+            44.0, -70.7, null, null);
+    }
+
+    private static FrequencyCandidate site(long frequency, String name)
+    {
+        return new FrequencyCandidate(frequency, name, name, null, null, null, false, "System", 44.0, -70.7, 100, 5);
+    }
+
+    @Test
+    public void startsAfterTheMouseRestsAndNotWhileItSweeps()
+    {
+        HoverListenTracker tracker = new HoverListenTracker();
+        long now = 10_000;
+
+        //Sweeping: each position is more than 3 pixels from the last
+        for(int step = 0; step < 20; step++)
+        {
+            assertEquals(Action.NONE, tracker.update(154_000_000L + step * 1_000, HZ_PER_PIXEL, now));
+            now += 150;
+        }
+
+        assertFalse(tracker.isListening());
+
+        //Resting, with a pixel or two of jitter
+        assertEquals(Action.NONE, tracker.update(154_235_000L, HZ_PER_PIXEL, now));
+        assertEquals(Action.NONE, tracker.update(154_235_100L, HZ_PER_PIXEL, now + 300));
+        assertEquals(Action.START, tracker.update(154_234_900L, HZ_PER_PIXEL, now + 600));
+        assertTrue(tracker.isListening());
+        assertEquals(154_235_000L, tracker.getListenFrequency());
+        assertEquals(Action.NONE, tracker.update(154_235_000L, HZ_PER_PIXEL, now + 750), "starts once");
+    }
+
+    @Test
+    public void holdsWhileTheMouseStaysOnTheSignalAndStopsWhenItMovesOffOrLeaves()
+    {
+        HoverListenTracker tracker = new HoverListenTracker();
+        tracker.update(154_235_000L, HZ_PER_PIXEL, 0);
+        assertEquals(Action.START, tracker.update(154_235_000L, HZ_PER_PIXEL, 600));
+
+        //Within half a channel: still listening
+        assertEquals(Action.NONE, tracker.update(154_239_000L, HZ_PER_PIXEL, 800));
+        assertEquals(Action.NONE, tracker.update(154_229_000L, HZ_PER_PIXEL, 900));
+        assertTrue(tracker.isListening());
+
+        //Off the signal
+        assertEquals(Action.STOP, tracker.update(154_245_000L, HZ_PER_PIXEL, 1_000));
+        assertFalse(tracker.isListening());
+
+        //Resting on the new place starts again
+        assertEquals(Action.NONE, tracker.update(154_245_000L, HZ_PER_PIXEL, 1_300));
+        assertEquals(Action.START, tracker.update(154_245_000L, HZ_PER_PIXEL, 1_600));
+
+        //The mouse leaves the display
+        assertEquals(Action.STOP, tracker.update(null, HZ_PER_PIXEL, 1_700));
+        assertEquals(Action.NONE, tracker.update(null, HZ_PER_PIXEL, 1_850));
+    }
+
+    @Test
+    public void holdDistanceGrowsWhenZoomedOut()
+    {
+        //At 5 kHz a pixel, 6 pixels is 30 kHz
+        HoverListenTracker tracker = new HoverListenTracker();
+        tracker.update(154_235_000L, 5_000, 0);
+        assertEquals(Action.START, tracker.update(154_235_000L, 5_000, 600));
+        assertEquals(Action.NONE, tracker.update(154_260_000L, 5_000, 700));
+        assertEquals(Action.STOP, tracker.update(154_270_000L, 5_000, 800));
+    }
+
+    @Test
+    public void aStartThatFoundNothingWaitsForTheMouseToMove()
+    {
+        HoverListenTracker tracker = new HoverListenTracker();
+        tracker.update(154_235_000L, HZ_PER_PIXEL, 0);
+        assertEquals(Action.START, tracker.update(154_235_000L, HZ_PER_PIXEL, 600));
+        tracker.startFailed();
+        assertFalse(tracker.isListening());
+
+        //Still resting in the same place: no retry
+        assertEquals(Action.NONE, tracker.update(154_235_000L, HZ_PER_PIXEL, 2_000));
+        assertEquals(Action.NONE, tracker.update(154_235_100L, HZ_PER_PIXEL, 5_000));
+
+        //Moved and rested: tries again
+        assertEquals(Action.NONE, tracker.update(154_300_000L, HZ_PER_PIXEL, 5_200));
+        assertEquals(Action.START, tracker.update(154_300_000L, HZ_PER_PIXEL, 5_800));
+    }
+
+    @Test
+    public void listedConventionalFrequencyIsPlayedAsListed()
+    {
+        HoverListenPlan plan = HoverListenPlan.create(154_236_000L, HZ_PER_PIXEL,
+            List.of(conventional(154_235_000L, "Bridgton Fire", "FMN", "123.0 PL")), null);
+        assertTrue(plan.canListen());
+        assertEquals("Bridgton Fire", plan.title());
+        Channel channel = plan.channel();
+        assertEquals(HoverListenPlan.SYSTEM, channel.getSystem());
+        assertEquals(154_235_000L, ((SourceConfigTuner)channel.getSourceConfiguration()).getFrequency());
+        assertEquals(DecoderType.NBFM, channel.getDecodeConfiguration().getDecoderType());
+        assertTrue(plan.detail().contains("123.0 PL"), plan.detail());
+
+        //Nothing that would save, stream or record it
+        assertNull(channel.getAliasListName());
+        assertTrue(channel.getRecordConfiguration().getRecorders().isEmpty());
+        assertFalse(channel.isAutoStart());
+    }
+
+    @Test
+    public void digitalConventionalListingUsesItsDecoder()
+    {
+        HoverListenPlan plan = HoverListenPlan.create(155_000_000L, HZ_PER_PIXEL,
+            List.of(conventional(155_000_000L, "County PD", "P25", null)), null);
+        assertEquals(DecoderType.P25_PHASE1, plan.channel().getDecodeConfiguration().getDecoderType());
+
+        plan = HoverListenPlan.create(155_000_000L, HZ_PER_PIXEL,
+            List.of(conventional(155_000_000L, "Works", "DMR", null)), null);
+        assertEquals(DecoderType.DMR, plan.channel().getDecodeConfiguration().getDecoderType());
+    }
+
+    @Test
+    public void unsupportedListingIsSkippedForTheNextOne()
+    {
+        HoverListenPlan plan = HoverListenPlan.create(145_000_000L, HZ_PER_PIXEL,
+            List.of(conventional(145_000_000L, "Repeater", "D-STAR", null),
+                conventional(145_001_000L, "Simplex", "FM", null)), null);
+        assertTrue(plan.canListen());
+        assertEquals("Simplex", plan.title());
+
+        //Only an unsupported listing: nothing is played, and it isn't guessed as FM
+        plan = HoverListenPlan.create(145_000_000L, HZ_PER_PIXEL,
+            List.of(conventional(145_000_000L, "Repeater", "D-STAR", null)), null);
+        assertFalse(plan.canListen());
+        assertTrue(plan.detail().contains("D-STAR"), plan.detail());
+    }
+
+    @Test
+    public void trunkedSystemFrequencyUsesTheSystemsVoiceDecoder()
+    {
+        HoverListenPlan plan = HoverListenPlan.create(160_350_000L, HZ_PER_PIXEL, List.of(site(160_350_000L, "Denmark")),
+            candidate -> Set.of(DecoderType.P25_PHASE1));
+        assertTrue(plan.canListen());
+        assertEquals(DecoderType.P25_PHASE1, plan.channel().getDecodeConfiguration().getDecoderType());
+        assertEquals(160_350_000L, ((SourceConfigTuner)plan.channel().getSourceConfiguration()).getFrequency());
+
+        //A system sdrtrunk can't play from one frequency
+        plan = HoverListenPlan.create(160_350_000L, HZ_PER_PIXEL, List.of(site(160_350_000L, "Other")),
+            candidate -> Set.of(DecoderType.LTR));
+        assertFalse(plan.canListen());
+
+        //A site that isn't in the index
+        plan = HoverListenPlan.create(160_350_000L, HZ_PER_PIXEL, List.of(site(160_350_000L, "Unknown")), null);
+        assertFalse(plan.canListen());
+    }
+
+    @Test
+    public void unlistedSignalIsPlayedAsNarrowbandFmWhenZoomedIn()
+    {
+        HoverListenPlan plan = HoverListenPlan.create(154_236_100L, HZ_PER_PIXEL, List.of(), null);
+        assertTrue(plan.canListen());
+        assertEquals(154_236_250L, ((SourceConfigTuner)plan.channel().getSourceConfiguration()).getFrequency());
+        DecodeConfigNBFM nbfm = (DecodeConfigNBFM)plan.channel().getDecodeConfiguration();
+        assertEquals(DecodeConfigNBFM.Bandwidth.BW_12_5, nbfm.getBandwidth());
+        assertNotNull(plan.detail());
+
+        //Zoomed out: a pixel is wider than a channel, so the mouse can't point at the signal
+        plan = HoverListenPlan.create(154_236_100L, 10_000, List.of(), null);
+        assertFalse(plan.canListen());
+        assertTrue(plan.title().contains("Zoom in"));
+    }
+}
