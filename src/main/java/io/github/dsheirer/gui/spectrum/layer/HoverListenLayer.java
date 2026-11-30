@@ -24,8 +24,10 @@ import io.github.dsheirer.controller.channel.ChannelException;
 import io.github.dsheirer.controller.channel.ChannelProcessingManager;
 import io.github.dsheirer.dsp.detect.SignalTypeDetector.SignalType;
 import io.github.dsheirer.dsp.detect.P25ModulationProbe;
+import io.github.dsheirer.dsp.detect.SignalIdentifierProbe;
 import io.github.dsheirer.dsp.detect.SignalTypeProbe;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferencePlaylistActions;
+import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceTone;
 import io.github.dsheirer.service.radioreference.SiteRecord;
 import io.github.dsheirer.gui.spectrum.ChannelCardEntry;
 import io.github.dsheirer.gui.spectrum.ChannelMenus;
@@ -86,6 +88,9 @@ public class HoverListenLayer extends SpectralDisplayLayer
     private final Object mChannelLock = new Object();
     private Timeline mPoll;
     private HoverListenPlan mPlan;
+    //What identifies the transmission being played, and the listing it belongs to, or null
+    private RadioReferenceTone mIdentifier;
+    private FrequencyCandidate mMatched;
     //Guarded by mChannelLock: the channel that is started or starting
     private Channel mChannel;
 
@@ -229,6 +234,8 @@ public class HoverListenLayer extends SpectralDisplayLayer
         }
 
         HoverListenPlan plan = HoverListenPlan.create(frequency, hertzPerPixel, candidates, this::getSiteDecoders);
+        mIdentifier = null;
+        mMatched = null;
         mPlan = plan;
         requestRender();
 
@@ -271,13 +278,18 @@ public class HoverListenLayer extends SpectralDisplayLayer
                 {
                     stop(channel);
                 }
-                else if(plan.unlisted())
+                else
                 {
-                    addProbe(plan);
-                }
-                else if(plan.watchesModulation())
-                {
-                    addModulationProbe(plan);
+                    addIdentifierProbe(plan);
+
+                    if(plan.watchesSignalType())
+                    {
+                        addProbe(plan);
+                    }
+                    else if(plan.watchesModulation())
+                    {
+                        addModulationProbe(plan);
+                    }
                 }
             }
             catch(ChannelException | RuntimeException e)
@@ -297,7 +309,7 @@ public class HoverListenLayer extends SpectralDisplayLayer
                     {
                         mTracker.startFailed();
                         mPlan = new HoverListenPlan(null, "Can't listen", "No tuner channel is free for " + plan.title(),
-                            false);
+                            false, List.of());
                         requestRender();
                     }
                 });
@@ -306,7 +318,37 @@ public class HoverListenLayer extends SpectralDisplayLayer
     }
 
     /**
-     * Watches the unlisted plan's channel for a digital signal
+     * Reads what identifies the transmission on the plan's channel: tone, NAC, color code or RAN
+     */
+    private void addIdentifierProbe(HoverListenPlan plan)
+    {
+        ProcessingChain chain = mChannelProcessingManager.getProcessingChain(plan.channel());
+
+        if(chain != null)
+        {
+            double sampleRate = chain.getSource() != null ? chain.getSource().getSampleRate() : 0;
+            chain.addModule(new SignalIdentifierProbe(sampleRate > 0 ? sampleRate : 25_000, plan.watchesSignalType(),
+                identifier -> Platform.runLater(() -> identified(plan, identifier))));
+        }
+    }
+
+    /**
+     * Notes the identifier of the transmission and the listing it belongs to
+     */
+    private void identified(HoverListenPlan plan, RadioReferenceTone identifier)
+    {
+        if(mPlan == plan)
+        {
+            mIdentifier = identifier;
+            mMatched = plan.match(identifier);
+            LOG.info("Hover listen: [" + plan.title() + "] transmission has " + identifier + (mMatched != null ?
+                " - " + HoverListenPlan.name(mMatched) : plan.listings().isEmpty() ? "" : " - not among the listings here"));
+            requestRender();
+        }
+    }
+
+    /**
+     * Watches an FM plan's channel for a digital signal
      */
     private void addProbe(HoverListenPlan plan)
     {
@@ -354,6 +396,8 @@ public class HoverListenLayer extends SpectralDisplayLayer
 
         LOG.info("Hover listen: P25 on [" + plan.title() + "] isn't decoding as C4FM - trying LSM");
         stopChannel();
+        mIdentifier = null;
+        mMatched = null;
         mPlan = simulcast;
         requestRender();
         startChannel(simulcast);
@@ -379,6 +423,8 @@ public class HoverListenLayer extends SpectralDisplayLayer
 
         LOG.info("Hover listen: recognised " + type + " on [" + plan.title() + "]");
         stopChannel();
+        mIdentifier = null;
+        mMatched = null;
         mPlan = digital;
         requestRender();
         startChannel(digital);
@@ -456,9 +502,53 @@ public class HoverListenLayer extends SpectralDisplayLayer
 
         List<String> details = new ArrayList<>();
         details.add(plan.detail());
+        String title = plan.title();
 
         if(plan.canListen())
         {
+            RadioReferenceTone identifier = mIdentifier;
+            FrequencyCandidate matched = mMatched;
+
+            if(identifier != null)
+            {
+                if(matched != null)
+                {
+                    title = HoverListenPlan.name(matched);
+                    details.add(identifier + " · the listing with that " + label(identifier));
+                }
+                else if(plan.listings().isEmpty())
+                {
+                    details.add(identifier.toString());
+                }
+                else
+                {
+                    details.add(identifier + " · not among the " + plan.listings().size() + " listing" +
+                        (plan.listings().size() == 1 ? "" : "s") + " here");
+                }
+            }
+            else if(plan.listings().size() > 1)
+            {
+                details.add("Waiting for a transmission to tell which listing it is");
+            }
+
+            //The other listings it could be
+            List<String> others = new ArrayList<>();
+
+            for(FrequencyCandidate listing: plan.listings())
+            {
+                String name = HoverListenPlan.name(listing);
+
+                if(!name.equals(title) && !others.contains(name) && others.size() < 3)
+                {
+                    others.add(name + (listing.tone() != null && !listing.tone().isBlank() ? " (" + listing.tone() + ")" : ""));
+                }
+            }
+
+            if(!others.isEmpty())
+            {
+                details.add("Also listed: " + String.join(", ", others));
+            }
+
             String decoded = describeDecoded(plan.channel());
 
             if(decoded != null)
@@ -467,8 +557,23 @@ public class HoverListenLayer extends SpectralDisplayLayer
             }
         }
 
-        return List.of(new ChannelCardEntry((plan.canListen() ? "Listening: " : "") + plan.title(), details,
+        return List.of(new ChannelCardEntry((plan.canListen() ? "Listening: " : "") + title, details,
             plan.canListen() ? ChannelMenus.State.ENABLED : ChannelMenus.State.DISABLED, plan, true));
+    }
+
+    /**
+     * What the identifier is called
+     */
+    private static String label(RadioReferenceTone identifier)
+    {
+        return switch(identifier.type())
+        {
+            case CTCSS -> "tone";
+            case DCS -> "code";
+            case NAC -> "NAC";
+            case COLOR_CODE -> "color code";
+            case RAN -> "RAN";
+        };
     }
 
     /**

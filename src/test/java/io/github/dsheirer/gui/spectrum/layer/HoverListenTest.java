@@ -20,6 +20,7 @@ package io.github.dsheirer.gui.spectrum.layer;
 
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.dsp.detect.SignalTypeDetector.SignalType;
+import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceTone;
 import io.github.dsheirer.gui.spectrum.layer.HoverListenTracker.Action;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
@@ -144,7 +145,11 @@ public class HoverListenTest
         assertEquals(HoverListenPlan.SYSTEM, channel.getSystem());
         assertEquals(154_235_000L, ((SourceConfigTuner)channel.getSourceConfiguration()).getFrequency());
         assertEquals(DecoderType.NBFM, channel.getDecodeConfiguration().getDecoderType());
-        assertTrue(plan.detail().contains("123.0 PL"), plan.detail());
+        //No tone filter, so whoever transmits is heard; the listing is kept for naming the transmission
+        assertFalse(((DecodeConfigNBFM)channel.getDecodeConfiguration()).hasToneFiltering());
+        assertEquals(1, plan.listings().size());
+        assertEquals("Bridgton Fire", HoverListenPlan.name(plan.match(RadioReferenceTone.parse("123.0 PL"))));
+        assertNull(plan.match(RadioReferenceTone.parse("131.8 PL")), "another user of the frequency");
 
         //Nothing that would save, stream or record it
         assertNull(channel.getAliasListName());
@@ -271,5 +276,54 @@ public class HoverListenTest
         assertFalse(HoverListenPlan.forRecognised(unlisted, SignalType.DMR).watchesModulation());
         assertFalse(unlisted.watchesModulation());
         assertNull(HoverListenPlan.forSimulcast(unlisted));
+    }
+
+    @Test
+    public void severalListingsOnOneFrequencyAreToldApartByWhatTheTransmissionCarries()
+    {
+        //Two FM departments with different tones, nearest first
+        HoverListenPlan fm = HoverListenPlan.create(154_235_000L, HZ_PER_PIXEL,
+            List.of(conventional(154_235_000L, "Bridgton Fire", "FMN", "123.0 PL"),
+                conventional(154_235_000L, "Fryeburg Fire", "FMN", "131.8 PL"),
+                conventional(154_235_000L, "Lovell Fire", "FMN", "D023 N")), null);
+        assertEquals("Bridgton Fire", fm.title(), "the nearest names the channel until a transmission says otherwise");
+        assertEquals(3, fm.listings().size());
+        assertTrue(fm.detail().contains("3 listings"), fm.detail());
+        assertEquals("Fryeburg Fire", HoverListenPlan.name(fm.match(RadioReferenceTone.parse("131.8 PL"))));
+        assertEquals("Lovell Fire", HoverListenPlan.name(fm.match(RadioReferenceTone.parse("D023 N"))));
+        assertNull(fm.match(null));
+
+        //Two P25 departments with different NACs
+        HoverListenPlan p25 = HoverListenPlan.create(470_587_500L, HZ_PER_PIXEL,
+            List.of(conventional(470_587_500L, "Medford Police", "P25", "293 NAC"),
+                conventional(470_587_500L, "Other Police", "P25", "4A2 NAC")), null);
+        assertEquals(DecoderType.P25_PHASE1, p25.channel().getDecodeConfiguration().getDecoderType());
+        assertEquals("Other Police", HoverListenPlan.name(p25.match(
+            new RadioReferenceTone(RadioReferenceTone.Type.NAC, null, null, 0x4A2))));
+        assertEquals("Medford Police", HoverListenPlan.name(p25.match(
+            new RadioReferenceTone(RadioReferenceTone.Type.NAC, null, null, 0x293))));
+        assertNull(p25.match(new RadioReferenceTone(RadioReferenceTone.Type.NAC, null, null, 0x123)));
+        assertEquals(2, HoverListenPlan.forSimulcast(p25).listings().size(), "kept through the change to LSM");
+    }
+
+    @Test
+    public void aDigitalSignalOnAnFmListingTakesTheNameOfTheDigitalListing()
+    {
+        //FM nearest, a DMR user further away on the same frequency
+        HoverListenPlan fm = HoverListenPlan.create(472_337_500L, HZ_PER_PIXEL,
+            List.of(conventional(472_337_500L, "Swampscott Police", "FMN", "131.8 PL"),
+                conventional(472_337_500L, "Delivery Co", "DMR", "CC 3")), null);
+        assertEquals("Swampscott Police", fm.title());
+        assertTrue(fm.watchesSignalType(), "an FM channel is watched for a digital signal, listed or not");
+
+        HoverListenPlan dmr = HoverListenPlan.forRecognised(fm, SignalType.DMR);
+        assertEquals("Delivery Co", dmr.title());
+        assertEquals(DecoderType.DMR, dmr.channel().getDecodeConfiguration().getDecoderType());
+        assertFalse(dmr.watchesSignalType());
+
+        //P25 with no P25 listing keeps the name it had and says so
+        HoverListenPlan p25 = HoverListenPlan.forRecognised(fm, SignalType.P25_PHASE1);
+        assertEquals("Swampscott Police", p25.title());
+        assertTrue(p25.detail().contains("not what the listings here say"), p25.detail());
     }
 }

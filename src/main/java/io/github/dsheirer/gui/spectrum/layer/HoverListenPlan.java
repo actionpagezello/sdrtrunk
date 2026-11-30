@@ -24,6 +24,7 @@ import io.github.dsheirer.gui.playlist.radioreference.ModeDecoderType;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceChannelFactory;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceNarrowband;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferencePlaylistActions;
+import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceTone;
 import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
@@ -31,6 +32,7 @@ import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
 import io.github.dsheirer.module.decode.p25.phase1.Modulation;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
 import io.github.dsheirer.source.config.SourceConfigTuner;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -46,8 +48,12 @@ import java.util.function.Function;
  * @param title for the hover card
  * @param detail for the hover card: the decoder and where it came from, or why nothing is played
  * @param unlisted true when the frequency has no listing and is played as FM until a digital signal is recognised
+ * @param listings the conventional Radio Reference listings for the frequency that sdrtrunk can decode, nearest first.
+ * The channel has no tone or access code filter, so that whichever of them transmits is heard, and the transmission's
+ * own tone, NAC, color code or RAN says which it is (ap-31).
  */
-public record HoverListenPlan(Channel channel, String title, String detail, boolean unlisted)
+public record HoverListenPlan(Channel channel, String title, String detail, boolean unlisted,
+                              List<FrequencyCandidate> listings)
 {
     public static final String SYSTEM = "Listen";
     /**
@@ -70,36 +76,6 @@ public record HoverListenPlan(Channel channel, String title, String detail, bool
     }
 
     /**
-     * Indicates if the channel is a P25 Phase 1 channel started with C4FM, which is replaced with a simulcast (LSM)
-     * channel when a P25 signal on the frequency goes undecoded.  Radio Reference doesn't list the modulation.
-     */
-    public boolean watchesModulation()
-    {
-        return channel != null && channel.getDecodeConfiguration() instanceof DecodeConfigP25Phase1 p25 &&
-            p25.getModulation() == Modulation.C4FM;
-    }
-
-    /**
-     * Plan for the same P25 Phase 1 frequency with simulcast (LSM) modulation
-     * @param plan with C4FM that didn't decode
-     * @return plan, or null when the plan isn't a P25 Phase 1 tuner channel
-     */
-    public static HoverListenPlan forSimulcast(HoverListenPlan plan)
-    {
-        if(plan.channel() == null || !(plan.channel().getSourceConfiguration() instanceof SourceConfigTuner tuner) ||
-            !(plan.channel().getDecodeConfiguration() instanceof DecodeConfigP25Phase1))
-        {
-            return null;
-        }
-
-        Channel channel = RadioReferenceChannelFactory.conventional(ModeDecoderType.APCO25, tuner.getFrequency(), SYSTEM,
-            null, plan.title(), null, true);
-        ((DecodeConfigP25Phase1)channel.getDecodeConfiguration()).setModulation(Modulation.CQPSK);
-        return new HoverListenPlan(channel, plan.title(), "P25 Phase 1 · LSM (simulcast) · " +
-            RadioReferenceLayerText.megahertz(tuner.getFrequency()) + " · C4FM did not decode it", false);
-    }
-
-    /**
      * Plans what to play.
      * @param frequency under the mouse in Hertz
      * @param hertzPerPixel of the display
@@ -111,6 +87,7 @@ public record HoverListenPlan(Channel channel, String title, String detail, bool
                                          Function<FrequencyCandidate,Set<DecoderType>> siteDecoders)
     {
         String unsupported = null;
+        List<FrequencyCandidate> listed = new ArrayList<>();
 
         for(FrequencyCandidate candidate: candidates)
         {
@@ -123,6 +100,12 @@ public record HoverListenPlan(Channel channel, String title, String detail, bool
 
             if(candidate.isSiteFrequency())
             {
+                //A nearer conventional listing decides
+                if(!listed.isEmpty())
+                {
+                    continue;
+                }
+
                 Set<DecoderType> decoders = siteDecoders != null ? siteDecoders.apply(candidate) : null;
                 DecoderType decoder = null;
 
@@ -164,7 +147,7 @@ public record HoverListenPlan(Channel channel, String title, String detail, bool
                 channel.setDecodeConfiguration(configuration);
                 return new HoverListenPlan(channel, name, decoder + " · " +
                     RadioReferenceLayerText.megahertz(candidate.frequencyHz()) + " · trunked system frequency, plays " +
-                    "the call that is on it", false);
+                    "the call that is on it", false, List.of());
             }
 
             if(RadioReferencePlaylistActions.getDecoderType(candidate) == null)
@@ -178,28 +161,32 @@ public record HoverListenPlan(Channel channel, String title, String detail, bool
                 continue;
             }
 
-            boolean unitedStates = RadioReferenceNarrowband.isUnitedStatesLocation(candidate.latitude(),
-                candidate.longitude());
-            Channel channel = RadioReferenceChannelFactory.conventional(ModeDecoderType.fromName(candidate.mode()),
-                candidate.frequencyHz(), SYSTEM, null, name, candidate.tone(), unitedStates);
+            //Every listing sdrtrunk can decode is kept; the nearest decides the decoder to start with
+            listed.add(candidate);
+        }
+
+        if(!listed.isEmpty())
+        {
+            FrequencyCandidate nearest = listed.get(0);
+            Channel channel = createChannel(nearest);
 
             if(channel != null)
             {
-                String tone = candidate.tone() != null && !candidate.tone().isBlank() ? " · " + candidate.tone() : "";
-                return new HoverListenPlan(channel, name, channel.getDecodeConfiguration().getDecoderType() + " · " +
-                    RadioReferenceLayerText.megahertz(candidate.frequencyHz()) + tone, false);
+                String more = listed.size() > 1 ? " · " + listed.size() + " listings share this frequency" : "";
+                return new HoverListenPlan(channel, name(nearest), channel.getDecodeConfiguration().getDecoderType() +
+                    " · " + RadioReferenceLayerText.megahertz(nearest.frequencyHz()) + more, false, List.copyOf(listed));
             }
         }
 
         if(unsupported != null)
         {
-            return new HoverListenPlan(null, "Can't listen", unsupported, false);
+            return new HoverListenPlan(null, "Can't listen", unsupported, false, List.of());
         }
 
         if(hertzPerPixel > UNLISTED_MAXIMUM_HERTZ_PER_PIXEL)
         {
             return new HoverListenPlan(null, "Zoom in to listen", "No Radio Reference listing here - zoom in so the " +
-                "mouse can point at the signal", false);
+                "mouse can point at the signal", false, List.of());
         }
 
         long tuned = Math.round((double)frequency / UNLISTED_STEP_HERTZ) * UNLISTED_STEP_HERTZ;
@@ -207,18 +194,83 @@ public record HoverListenPlan(Channel channel, String title, String detail, bool
         Channel channel = RadioReferenceChannelFactory.conventional(ModeDecoderType.FMN, tuned, SYSTEM, null, name, null,
             true);
         return new HoverListenPlan(channel, name, "NBFM · no Radio Reference listing, played as narrowband FM unless " +
-            "a digital signal is recognised", true);
+            "a digital signal is recognised", true, List.of());
     }
 
     /**
-     * Plan for a digital signal recognised on an unlisted frequency: the same frequency with the signal's decoder.
-     * @param unlisted plan that was playing the frequency as FM
-     * @param type recognised
-     * @return plan, or null when the unlisted plan has no tuner frequency
+     * Name of a listing: its alpha tag, title or frequency
      */
-    public static HoverListenPlan forRecognised(HoverListenPlan unlisted, SignalType type)
+    static String name(FrequencyCandidate candidate)
     {
-        if(unlisted.channel() == null || !(unlisted.channel().getSourceConfiguration() instanceof SourceConfigTuner tuner))
+        return candidate.alphaTag() != null ? candidate.alphaTag() : candidate.title() != null ? candidate.title() :
+            RadioReferenceLayerText.megahertz(candidate.frequencyHz());
+    }
+
+    /**
+     * Channel for a conventional listing with no tone or access code filter, or null when sdrtrunk has no decoder
+     */
+    private static Channel createChannel(FrequencyCandidate candidate)
+    {
+        boolean unitedStates = RadioReferenceNarrowband.isUnitedStatesLocation(candidate.latitude(),
+            candidate.longitude());
+        return RadioReferenceChannelFactory.conventional(ModeDecoderType.fromName(candidate.mode()),
+            candidate.frequencyHz(), SYSTEM, null, name(candidate), null, unitedStates);
+    }
+
+    /**
+     * The listing that the identifier of the transmission belongs to: the first whose listed tone, NAC, color code or
+     * RAN is the identifier.
+     * @param identifier decoded from the transmission
+     * @return listing, or null when no listing has it
+     */
+    public FrequencyCandidate match(RadioReferenceTone identifier)
+    {
+        if(identifier == null)
+        {
+            return null;
+        }
+
+        for(FrequencyCandidate listing: listings)
+        {
+            RadioReferenceTone listed = RadioReferenceTone.parse(listing.tone());
+
+            if(listed != null && (listed.equals(identifier) || isSameAccessCode(listed, identifier)))
+            {
+                return listing;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Radio Reference lists an NXDN RAN as a RAN or as a color code
+     */
+    private static boolean isSameAccessCode(RadioReferenceTone listed, RadioReferenceTone identifier)
+    {
+        return identifier.type() == RadioReferenceTone.Type.RAN && listed.type() == RadioReferenceTone.Type.COLOR_CODE &&
+            listed.accessCode() == identifier.accessCode();
+    }
+
+    /**
+     * Indicates if the channel is an FM channel, which is watched for a digital signal while it plays
+     */
+    public boolean watchesSignalType()
+    {
+        return channel != null && channel.getDecodeConfiguration() != null &&
+            channel.getDecodeConfiguration().getDecoderType() == DecoderType.NBFM;
+    }
+
+    /**
+     * Plan for a digital signal recognised on a frequency being played as FM: the same frequency with the signal's
+     * decoder, named for the first listing of that kind when there is one.
+     * @param fm plan that was playing the frequency as FM
+     * @param type recognised
+     * @return plan, or null when the plan has no tuner frequency
+     */
+    public static HoverListenPlan forRecognised(HoverListenPlan fm, SignalType type)
+    {
+        if(fm.channel() == null || !(fm.channel().getSourceConfiguration() instanceof SourceConfigTuner tuner))
         {
             return null;
         }
@@ -231,9 +283,54 @@ public record HoverListenPlan(Channel channel, String title, String detail, bool
             case NXDN_4800 -> ModeDecoderType.NXDN48;
         };
 
-        Channel channel = RadioReferenceChannelFactory.conventional(mode, tuner.getFrequency(), SYSTEM, null,
-            unlisted.title(), null, true);
-        return new HoverListenPlan(channel, unlisted.title(), type + " · recognised from the signal, no Radio " +
-            "Reference listing", false);
+        String title = fm.title();
+        boolean listed = false;
+
+        for(FrequencyCandidate listing: fm.listings())
+        {
+            if(RadioReferencePlaylistActions.getDecoderType(listing) == mode.getDecoderType())
+            {
+                title = name(listing);
+                listed = true;
+                break;
+            }
+        }
+
+        Channel channel = RadioReferenceChannelFactory.conventional(mode, tuner.getFrequency(), SYSTEM, null, title, null,
+            true);
+        return new HoverListenPlan(channel, title, type + " · recognised from the signal" + (listed ? "" :
+            fm.listings().isEmpty() ? ", no Radio Reference listing" : ", not what the listings here say"), false,
+            fm.listings());
+    }
+
+    /**
+     * Indicates if the channel is a P25 Phase 1 channel started with C4FM, which is replaced with a simulcast (LSM)
+     * channel when a P25 signal on the frequency goes undecoded.  Radio Reference doesn't list the modulation.
+     */
+    public boolean watchesModulation()
+    {
+        return channel != null && channel.getDecodeConfiguration() instanceof DecodeConfigP25Phase1 p25 &&
+            p25.getModulation() == Modulation.C4FM;
+    }
+
+    /**
+     * Plan for the same P25 Phase 1 frequency with simulcast (LSM) modulation
+     * @param plan with C4FM that didn't decode
+     * @return plan, or null when the plan isn't a P25 Phase 1 tuner channel
+     */
+    public static HoverListenPlan forSimulcast(HoverListenPlan plan)
+    {
+        if(plan.channel() == null || !(plan.channel().getSourceConfiguration() instanceof SourceConfigTuner tuner) ||
+            !(plan.channel().getDecodeConfiguration() instanceof DecodeConfigP25Phase1))
+        {
+            return null;
+        }
+
+        Channel channel = RadioReferenceChannelFactory.conventional(ModeDecoderType.APCO25, tuner.getFrequency(), SYSTEM,
+            null, plan.title(), null, true);
+        ((DecodeConfigP25Phase1)channel.getDecodeConfiguration()).setModulation(Modulation.CQPSK);
+        return new HoverListenPlan(channel, plan.title(), "P25 Phase 1 · LSM (simulcast) · " +
+            RadioReferenceLayerText.megahertz(tuner.getFrequency()) + " · C4FM did not decode it", false,
+            plan.listings());
     }
 }
