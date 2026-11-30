@@ -5,6 +5,32 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-33] - 2026-11-30
+
+Hover Listen fixes from the Audubon log of 2026-11-29 (89 hovers on ap-32).  Builds on ap-32.
+
+### Confirmed on Audubon (ap-32)
+- Medford PD with a DMR user on the frequency: recognised as DMR in half a second, twice, color code 7.
+- LSM fallback on Lowell PD three times (NAC 366).  Reading PD stayed P25 and NAC 944 picked it out of two listings.
+- Tone matched to the listing on Salem FD (146.2), Beverly FD (131.8) and Ashland PD (123.0).
+- NEMLEC 3 (FM listing) carrying P25 switched to the BAPERN NW TAC listing four times, NAC 537.
+- First real signals for the DMR color code (BC Dining, CC 7) and the NXDN RAN (RAN 1 on 472.2625).
+- Not seen yet: Medford Police itself transmitting, and any DCS channel.
+
+### Fixed
+- **A hover a few kHz off a signal missed its listing.**  The mouse had to be within 3 kHz of the listed frequency
+  and five hovers rested 3.75 to 5 kHz off (beside Medford PD, Lowell PD, Salem FD, NEMLEC 3 and Beverly FD), so
+  they were played as unlisted FM tuned off the signal.  The distance is now 6.25 kHz, half a 12.5 kHz channel.
+  That can reach two neighbouring channels (482.6500 and 482.6625 from 482.6550), so only the listings of the
+  nearest frequency are used.
+- **A tone that wandered.**  The off-centre hover beside Beverly FD showed 136.5, 131.8 and 127.3 PL in turn,
+  eight changes in six seconds; the real tone is 131.8.  A tone or DCS code that a listing on the frequency has is
+  still shown as soon as it is detected.  Any other must stay the detected one for 1.25 seconds of carrier first.
+- **A false 67.0 PL on a P25 signal.**  NEMLEC 3 showed "67.0 PL - not among the listings here" for a quarter of a
+  second before the signal was recognised as P25.  The same 1.25 second rule covers it: the channel has been
+  replaced by then.
+- Not tried on a machine.
+
 ## [1.0.0-ap-32] - 2026-11-29
 
 Hover Listen recognises another user's digital signal on a frequency that is listed as digital.  Builds on ap-31.

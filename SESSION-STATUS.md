@@ -3,6 +3,17 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-11-30 00:15 - `1.0.0-ap-33` delivered as `logs\ap-1.0.0-ap-33.patch` (not yet applied when written)
+
+- On ap-32 (`3fa256be`, tree `64cca145`, applied, built, pushed and running on Audubon 11-29 22:32).  1077 tests.
+- Audubon log 11-29 (in the session uploads, not on the PC): ap-32 confirmed for Medford PD/DMR, Lowell LSM, Reading
+  PD NAC, FM tones, NEMLEC 3 to BAPERN NW TAC, DMR color code and NXDN RAN.  See CHANGELOG for the list.
+- ap-33: listing lookup distance 3 kHz to 6.25 kHz with `HoverListenPlan.nearestFrequency()`; `SignalIdentifierProbe`
+  holds a tone no listing has for `UNLISTED_TONE_SECONDS` (1.25).
+- Still unseen on a machine: Medford Police itself (P25 LSM) transmitting, any DCS channel.
+- Armen thought Audubon had more log files than it does; not followed up at his request.  sdrtrunk keeps 10 days
+  (`ApplicationLog.APPLICATION_LOG_MAX_HISTORY`, upstream), older days are `yyyyMMdd_sdrtrunk_app.log`.
+
 ## 2026-11-29 22:35 - `1.0.0-ap-32` delivered as `logs\ap-1.0.0-ap-32.patch` (not yet applied when written)
 
 - On ap-31 (`adf39e27`, tree `a3e0bfe3`, applied, built, pushed and running on Audubon 11-29 22:15).  1074 tests.
