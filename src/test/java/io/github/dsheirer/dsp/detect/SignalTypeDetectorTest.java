@@ -275,4 +275,38 @@ public class SignalTypeDetectorTest
         assertFalse(SignalTypeDetector.isRecognised(new ArrayList<>(List.of(100, 1200, 2511)), 144, 3), "not frames apart");
         assertFalse(SignalTypeDetector.isRecognised(new ArrayList<>(List.of(100, 1545, 2990)), 144, 3), "half a symbol off");
     }
+
+    @Test
+    public void theProbeReportsOnlyASignalTheChannelIsNotDecoding()
+    {
+        Random random = new Random(7);
+        float[][] dmr = modulate(frames(dibits(DMR_BASE_DATA, 48), 144, 54, 60, random), 4800, 1944, 25_000, 0.1,
+            random);
+
+        for(boolean expected: new boolean[]{true, false})
+        {
+            List<SignalType> reported = new ArrayList<>();
+            SignalTypeProbe probe = new SignalTypeProbe(25_000,
+                expected ? java.util.Set.of(SignalType.DMR) : java.util.Set.of(SignalType.P25_PHASE1), reported::add);
+            int buffer = 500;
+
+            for(int start = 0; start + buffer <= dmr[0].length; start += buffer)
+            {
+                float[] i = new float[buffer];
+                float[] q = new float[buffer];
+                System.arraycopy(dmr[0], start, i, 0, buffer);
+                System.arraycopy(dmr[1], start, q, 0, buffer);
+                probe.getComplexSamplesListener().receive(new io.github.dsheirer.sample.complex.ComplexSamples(i, q, 0));
+            }
+
+            if(expected)
+            {
+                assertTrue(reported.isEmpty(), "a DMR channel isn't told about DMR");
+            }
+            else
+            {
+                assertEquals(List.of(SignalType.DMR), reported, "a P25 channel is told once");
+            }
+        }
+    }
 }

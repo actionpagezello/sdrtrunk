@@ -25,26 +25,33 @@ import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.sample.complex.IComplexSamplesListener;
 import io.github.dsheirer.source.ISourceEventListener;
 import io.github.dsheirer.source.SourceEvent;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
- * AP-fork (ap-29): channel module that watches the channel's complex baseband for a digital voice signal and reports
- * the first one it recognises, once.  Added to a hover listening channel that is playing an unlisted frequency as FM.
+ * AP-fork (ap-29): channel module that watches the channel's complex baseband for a digital voice signal and reports,
+ * once, the first one it recognises that the channel isn't already decoding.  Added to every hover listening channel
+ * (ap-32): an FM channel expects none of them, and a digital channel expects its own, so that another user's signal
+ * on the frequency is recognised whatever the Radio Reference listing says (Medford Police on Audubon, 2026-11-29:
+ * listed as P25, with a DMR user on the frequency at the time).
  */
 public class SignalTypeProbe extends Module implements IComplexSamplesListener, ISourceEventListener
 {
     private final SignalTypeDetector mDetector;
     private final Consumer<SignalType> mListener;
+    private final Set<SignalType> mExpected;
     private volatile boolean mReported;
 
     /**
      * Constructs an instance
      * @param sampleRate of the channel in Hertz
+     * @param expected signal types that the channel's own decoder handles, which aren't reported
      * @param listener called once, on the channel's thread, with the signal type recognised
      */
-    public SignalTypeProbe(double sampleRate, Consumer<SignalType> listener)
+    public SignalTypeProbe(double sampleRate, Set<SignalType> expected, Consumer<SignalType> listener)
     {
         mDetector = new SignalTypeDetector(sampleRate);
+        mExpected = expected;
         mListener = listener;
     }
 
@@ -61,7 +68,7 @@ public class SignalTypeProbe extends Module implements IComplexSamplesListener, 
                     type = mDetector.process(samples.i(), samples.q());
                 }
 
-                if(type != null)
+                if(type != null && !mExpected.contains(type))
                 {
                     mReported = true;
                     mListener.accept(type);

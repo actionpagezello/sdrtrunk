@@ -326,4 +326,32 @@ public class HoverListenTest
         assertEquals("Swampscott Police", p25.title());
         assertTrue(p25.detail().contains("not what the listings here say"), p25.detail());
     }
+
+    @Test
+    public void everyChannelExpectsOnlyItsOwnKindOfSignal()
+    {
+        //Medford Police on Audubon: listed as P25, with a DMR user on the frequency
+        HoverListenPlan p25 = HoverListenPlan.create(470_587_500L, HZ_PER_PIXEL,
+            List.of(conventional(470_587_500L, "Medford PD", "P25", null)), null);
+        assertEquals(Set.of(SignalType.P25_PHASE1), p25.expectedSignalTypes());
+
+        HoverListenPlan dmr = HoverListenPlan.forRecognised(p25, SignalType.DMR);
+        assertEquals(DecoderType.DMR, dmr.channel().getDecodeConfiguration().getDecoderType());
+        assertEquals("Medford PD", dmr.title(), "no DMR listing to take a name from");
+        assertTrue(dmr.detail().contains("not what the listings here say"), dmr.detail());
+        assertEquals(Set.of(SignalType.DMR), dmr.expectedSignalTypes());
+
+        //When Medford Police transmits again the channel goes back to P25, named from its listing
+        HoverListenPlan back = HoverListenPlan.forRecognised(dmr, SignalType.P25_PHASE1);
+        assertEquals(DecoderType.P25_PHASE1, back.channel().getDecodeConfiguration().getDecoderType());
+        assertEquals("Medford PD", back.title());
+        assertTrue(back.watchesModulation(), "and tries LSM again if C4FM doesn't decode it");
+
+        HoverListenPlan unlisted = HoverListenPlan.create(461_000_000L, HZ_PER_PIXEL, List.of(), null);
+        assertTrue(unlisted.expectedSignalTypes().isEmpty(), "FM expects no digital signal");
+        assertEquals(Set.of(SignalType.NXDN_9600),
+            HoverListenPlan.forRecognised(unlisted, SignalType.NXDN_9600).expectedSignalTypes());
+        assertEquals(Set.of(SignalType.NXDN_4800),
+            HoverListenPlan.forRecognised(unlisted, SignalType.NXDN_4800).expectedSignalTypes());
+    }
 }

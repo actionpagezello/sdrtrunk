@@ -28,6 +28,8 @@ import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceTone;
 import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
+import io.github.dsheirer.module.decode.nxdn.DecodeConfigNXDN;
+import io.github.dsheirer.module.decode.nxdn.layer3.type.TransmissionMode;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
 import io.github.dsheirer.module.decode.p25.phase1.Modulation;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
@@ -262,9 +264,33 @@ public record HoverListenPlan(Channel channel, String title, String detail, bool
     }
 
     /**
-     * Plan for a digital signal recognised on a frequency being played as FM: the same frequency with the signal's
-     * decoder, named for the first listing of that kind when there is one.
-     * @param fm plan that was playing the frequency as FM
+     * The signal types that the channel's own decoder handles.  Any other digital signal recognised on the frequency
+     * replaces the channel (ap-32), whatever the listing says: none for FM, and for a digital channel its own type.
+     */
+    public Set<SignalType> expectedSignalTypes()
+    {
+        if(channel == null || channel.getDecodeConfiguration() == null)
+        {
+            return Set.of();
+        }
+
+        DecodeConfiguration configuration = channel.getDecodeConfiguration();
+
+        return switch(configuration.getDecoderType())
+        {
+            case P25_PHASE1 -> Set.of(SignalType.P25_PHASE1);
+            case DMR -> Set.of(SignalType.DMR);
+            case NXDN -> configuration instanceof DecodeConfigNXDN nxdn &&
+                nxdn.getTransmissionMode() == TransmissionMode.M4800 ? Set.of(SignalType.NXDN_4800) :
+                Set.of(SignalType.NXDN_9600);
+            default -> Set.of();
+        };
+    }
+
+    /**
+     * Plan for a digital signal recognised on a frequency that was being played as something else: the same
+     * frequency with the signal's decoder, named for the first listing of that kind when there is one.
+     * @param fm plan that was playing the frequency
      * @param type recognised
      * @return plan, or null when the plan has no tuner frequency
      */

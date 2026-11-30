@@ -281,12 +281,10 @@ public class HoverListenLayer extends SpectralDisplayLayer
                 else
                 {
                     addIdentifierProbe(plan);
+                    //Every channel is watched for a digital signal that isn't its own (ap-32)
+                    addProbe(plan);
 
-                    if(plan.watchesSignalType())
-                    {
-                        addProbe(plan);
-                    }
-                    else if(plan.watchesModulation())
+                    if(plan.watchesModulation())
                     {
                         addModulationProbe(plan);
                     }
@@ -348,7 +346,7 @@ public class HoverListenLayer extends SpectralDisplayLayer
     }
 
     /**
-     * Watches an FM plan's channel for a digital signal
+     * Watches the plan's channel for a digital signal that its decoder doesn't handle
      */
     private void addProbe(HoverListenPlan plan)
     {
@@ -357,7 +355,7 @@ public class HoverListenLayer extends SpectralDisplayLayer
         if(chain != null)
         {
             double sampleRate = chain.getSource() != null ? chain.getSource().getSampleRate() : 0;
-            chain.addModule(new SignalTypeProbe(sampleRate > 0 ? sampleRate : 25_000,
+            chain.addModule(new SignalTypeProbe(sampleRate > 0 ? sampleRate : 25_000, plan.expectedSignalTypes(),
                 type -> Platform.runLater(() -> recognised(plan, type))));
         }
     }
@@ -404,7 +402,7 @@ public class HoverListenLayer extends SpectralDisplayLayer
     }
 
     /**
-     * Replaces the FM channel of an unlisted frequency with the decoder for the digital signal recognised on it
+     * Replaces the channel with one for the digital signal recognised on its frequency
      */
     private void recognised(HoverListenPlan plan, SignalType type)
     {
