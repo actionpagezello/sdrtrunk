@@ -27,6 +27,8 @@ import io.github.dsheirer.gui.playlist.radioreference.RadioReferencePlaylistActi
 import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
+import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
+import io.github.dsheirer.module.decode.p25.phase1.Modulation;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import java.util.List;
@@ -65,6 +67,36 @@ public record HoverListenPlan(Channel channel, String title, String detail, bool
     public boolean canListen()
     {
         return channel != null;
+    }
+
+    /**
+     * Indicates if the channel is a P25 Phase 1 channel started with C4FM, which is replaced with a simulcast (LSM)
+     * channel when a P25 signal on the frequency goes undecoded.  Radio Reference doesn't list the modulation.
+     */
+    public boolean watchesModulation()
+    {
+        return channel != null && channel.getDecodeConfiguration() instanceof DecodeConfigP25Phase1 p25 &&
+            p25.getModulation() == Modulation.C4FM;
+    }
+
+    /**
+     * Plan for the same P25 Phase 1 frequency with simulcast (LSM) modulation
+     * @param plan with C4FM that didn't decode
+     * @return plan, or null when the plan isn't a P25 Phase 1 tuner channel
+     */
+    public static HoverListenPlan forSimulcast(HoverListenPlan plan)
+    {
+        if(plan.channel() == null || !(plan.channel().getSourceConfiguration() instanceof SourceConfigTuner tuner) ||
+            !(plan.channel().getDecodeConfiguration() instanceof DecodeConfigP25Phase1))
+        {
+            return null;
+        }
+
+        Channel channel = RadioReferenceChannelFactory.conventional(ModeDecoderType.APCO25, tuner.getFrequency(), SYSTEM,
+            null, plan.title(), null, true);
+        ((DecodeConfigP25Phase1)channel.getDecodeConfiguration()).setModulation(Modulation.CQPSK);
+        return new HoverListenPlan(channel, plan.title(), "P25 Phase 1 · LSM (simulcast) · " +
+            RadioReferenceLayerText.megahertz(tuner.getFrequency()) + " · C4FM did not decode it", false);
     }
 
     /**
@@ -123,6 +155,12 @@ public record HoverListenPlan(Channel channel, String title, String detail, bool
                 source.setFrequency(candidate.frequencyHz());
                 channel.setSourceConfiguration(source);
                 DecodeConfiguration configuration = DecoderFactory.getDecodeConfiguration(decoder);
+
+                if(configuration instanceof DecodeConfigP25Phase1 p25)
+                {
+                    p25.setModulation(Modulation.C4FM);
+                }
+
                 channel.setDecodeConfiguration(configuration);
                 return new HoverListenPlan(channel, name, decoder + " · " +
                     RadioReferenceLayerText.megahertz(candidate.frequencyHz()) + " · trunked system frequency, plays " +

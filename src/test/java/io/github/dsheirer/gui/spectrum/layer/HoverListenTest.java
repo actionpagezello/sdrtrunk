@@ -23,6 +23,8 @@ import io.github.dsheirer.dsp.detect.SignalTypeDetector.SignalType;
 import io.github.dsheirer.gui.spectrum.layer.HoverListenTracker.Action;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
+import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
+import io.github.dsheirer.module.decode.p25.phase1.Modulation;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import java.util.List;
@@ -240,5 +242,34 @@ public class HoverListenTest
         HoverListenPlan listed = HoverListenPlan.create(154_235_000L, HZ_PER_PIXEL,
             List.of(conventional(154_235_000L, "Bridgton Fire", "FMN", null)), null);
         assertFalse(listed.unlisted());
+    }
+
+    @Test
+    public void p25StartsAsC4fmAndFallsBackToSimulcastOnce()
+    {
+        HoverListenPlan listed = HoverListenPlan.create(470_587_500L, HZ_PER_PIXEL,
+            List.of(conventional(470_587_500L, "Medford Police", "P25", null)), null);
+        assertTrue(listed.watchesModulation(), "Radio Reference doesn't say C4FM or LSM");
+        assertEquals(Modulation.C4FM, ((DecodeConfigP25Phase1)listed.channel().getDecodeConfiguration()).getModulation());
+
+        HoverListenPlan simulcast = HoverListenPlan.forSimulcast(listed);
+        assertTrue(simulcast.canListen());
+        assertEquals(Modulation.CQPSK,
+            ((DecodeConfigP25Phase1)simulcast.channel().getDecodeConfiguration()).getModulation());
+        assertEquals(470_587_500L, ((SourceConfigTuner)simulcast.channel().getSourceConfiguration()).getFrequency());
+        assertEquals("Medford Police", simulcast.title());
+        assertTrue(simulcast.detail().contains("LSM"), simulcast.detail());
+        assertFalse(simulcast.watchesModulation(), "one change, not back and forth");
+
+        //A P25 signal recognised on an unlisted frequency and a P25 trunked system frequency are watched too
+        HoverListenPlan unlisted = HoverListenPlan.create(470_587_500L, HZ_PER_PIXEL, List.of(), null);
+        assertTrue(HoverListenPlan.forRecognised(unlisted, SignalType.P25_PHASE1).watchesModulation());
+        assertTrue(HoverListenPlan.create(160_350_000L, HZ_PER_PIXEL, List.of(site(160_350_000L, "Denmark")),
+            candidate -> Set.of(DecoderType.P25_PHASE1)).watchesModulation());
+
+        //Other decoders aren't
+        assertFalse(HoverListenPlan.forRecognised(unlisted, SignalType.DMR).watchesModulation());
+        assertFalse(unlisted.watchesModulation());
+        assertNull(HoverListenPlan.forSimulcast(unlisted));
     }
 }

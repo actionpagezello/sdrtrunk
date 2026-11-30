@@ -23,6 +23,7 @@ import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.ChannelException;
 import io.github.dsheirer.controller.channel.ChannelProcessingManager;
 import io.github.dsheirer.dsp.detect.SignalTypeDetector.SignalType;
+import io.github.dsheirer.dsp.detect.P25ModulationProbe;
 import io.github.dsheirer.dsp.detect.SignalTypeProbe;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferencePlaylistActions;
 import io.github.dsheirer.service.radioreference.SiteRecord;
@@ -274,6 +275,10 @@ public class HoverListenLayer extends SpectralDisplayLayer
                 {
                     addProbe(plan);
                 }
+                else if(plan.watchesModulation())
+                {
+                    addModulationProbe(plan);
+                }
             }
             catch(ChannelException | RuntimeException e)
             {
@@ -313,6 +318,45 @@ public class HoverListenLayer extends SpectralDisplayLayer
             chain.addModule(new SignalTypeProbe(sampleRate > 0 ? sampleRate : 25_000,
                 type -> Platform.runLater(() -> recognised(plan, type))));
         }
+    }
+
+    /**
+     * Watches a C4FM P25 channel for a P25 signal that its decoder doesn't decode
+     */
+    private void addModulationProbe(HoverListenPlan plan)
+    {
+        ProcessingChain chain = mChannelProcessingManager.getProcessingChain(plan.channel());
+
+        if(chain != null)
+        {
+            double sampleRate = chain.getSource() != null ? chain.getSource().getSampleRate() : 0;
+            chain.addModule(new P25ModulationProbe(sampleRate > 0 ? sampleRate : 25_000,
+                () -> Platform.runLater(() -> undecoded(plan))));
+        }
+    }
+
+    /**
+     * Replaces a C4FM P25 channel that isn't decoding the P25 signal on its frequency with a simulcast (LSM) one
+     */
+    private void undecoded(HoverListenPlan plan)
+    {
+        if(mPlan != plan || !mTracker.isListening())
+        {
+            return;
+        }
+
+        HoverListenPlan simulcast = HoverListenPlan.forSimulcast(plan);
+
+        if(simulcast == null || !simulcast.canListen())
+        {
+            return;
+        }
+
+        LOG.info("Hover listen: P25 on [" + plan.title() + "] isn't decoding as C4FM - trying LSM");
+        stopChannel();
+        mPlan = simulcast;
+        requestRender();
+        startChannel(simulcast);
     }
 
     /**
