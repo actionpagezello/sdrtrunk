@@ -5,6 +5,20 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-32] - 2026-11-29
+
+Hover Listen recognises another user's digital signal on a frequency that is listed as digital.  Builds on ap-31.
+
+### Fixed
+- **Hover Listen played nothing when the signal wasn't what the listing says** (Medford Police on Audubon,
+  2026-11-29 22:15).  The frequency is listed as P25, a DMR user was transmitting on it, and the P25 channel that
+  Hover Listen started decoded nothing.  Hovering a few kHz to the side, where there is no listing, recognised the
+  same signal as DMR in half a second.  The check for a digital signal ran only on a channel started as FM.  It now
+  runs on every Hover Listen channel: a P25, DMR or NXDN signal that the channel's own decoder doesn't handle
+  replaces the channel with one that does, and the hover card says "recognised from the signal, not what the
+  listings here say".  When the listed user transmits again the channel goes back, by the same check.
+- Not tried on a machine.
+
 ## [1.0.0-ap-31] - 2026-11-29
 
 Hover Listen tells apart several listings on one frequency by the transmission's own tone, NAC, color code or RAN.

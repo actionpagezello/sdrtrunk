@@ -3,6 +3,16 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-11-29 22:35 - `1.0.0-ap-32` delivered as `logs\ap-1.0.0-ap-32.patch` (not yet applied when written)
+
+- On ap-31 (`adf39e27`, tree `a3e0bfe3`, applied, built, pushed and running on Audubon 11-29 22:15).  1074 tests.
+- Armen: Medford Police not playing on ap-31.  Audubon "Hover listen:" log lines: `playing [Medford PD] P25 Phase 1
+  · 470.58750 MHz` three times with no LSM line and no NAC line, and between them `playing [470.58375 MHz] NBFM`
+  then `recognised DMR` 0.55 s later.  So a DMR user was on Medford's frequency and the P25-listed channel had no
+  signal type check.  The same log shows the ap-30 LSM fallback working on Lowell PD at 21:51.
+- Fix: `SignalTypeProbe` takes the signal types the channel expects and is added to every hover channel;
+  `HoverListenPlan.expectedSignalTypes()`.
+
 ## 2026-11-29 22:20 - `1.0.0-ap-31` delivered as `logs\ap-1.0.0-ap-31.patch` (not yet applied when written)
 
 - On ap-30 (`7c939f8a`, built and pushed 11-29 21:39 with the 0.75 s C4FM-to-LSM wait, tree `b5bd8629` expected -
