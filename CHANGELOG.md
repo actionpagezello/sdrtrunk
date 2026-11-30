@@ -29,7 +29,15 @@ Hover Listen fixes from the Audubon log of 2026-11-29 (89 hovers on ap-32).  Bui
 - **A false 67.0 PL on a P25 signal.**  NEMLEC 3 showed "67.0 PL - not among the listings here" for a quarter of a
   second before the signal was recognised as P25.  The same 1.25 second rule covers it: the channel has been
   replaced by then.
-- Not tried on a machine.
+- Not tried on a machine when written.  On Audubon 11-30 00:19-00:23: tones that match a listing still appear in
+  about 0.3 seconds (Concord PD 146.2, Everett PD, MBTA Transit PD1 and Braintree PD 131.8), 123.0 PL picked
+  Westboro PD out of the two listings on 482.3625, and nothing wandered or showed a false tone.  No hover in that
+  log rested a few kHz off a listing, so the wider reach is not yet seen working.
+
+### Upstream
+- Hover Listen as of ap-33 was sent upstream as **PR #2861** (2026-11-30).  The PR version reads the FM tone with
+  upstream's CTCSS detector and DCS decoder; the rest is the same code.  The fork keeps its own version until the
+  PR is merged.
 
 ## [1.0.0-ap-32] - 2026-11-29
 

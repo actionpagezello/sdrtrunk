@@ -3,6 +3,31 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-11-30 07:10 - end of session: ap-33 on Audubon, Hover Listen upstream as PR #2861
+
+- **Fork:** `ap-1.0` = `c4919b33` (ap-33, tree `48c9de78`, 1077 tests), applied, built and pushed.  Audubon runs
+  ap-33.  Daly, Denmark, Somerville, Summit 800 and Cambridge are still on ap-26.
+- **Upstream:** Hover Listen posted as **PR #2861** (DSheirer/sdrtrunk) from `origin/hover-listen`, one commit on
+  upstream `750e5536`, tree `95006330`, 843 tests.  It differs from the fork only in `SignalIdentifierProbe`, which
+  uses upstream's CTCSS detector and DCS decoder on the NBFM decoder's demodulated audio.  The PR build ran on
+  Audubon 11-30 01:15-01:20 (tones, LSM, FM listings carrying P25, NAC matching all good).  PR #2771 (Mute) still
+  awaits review.
+- **Decided:** Hover Listen stays off by default.
+- **Open, Hover Listen:** Watertown FD and EssexHOC 2 switched to LSM and then decoded nothing (the transmission
+  may have ended).  If it recurs: alternate back to C4FM when LSM decodes nothing while P25 is still recognised;
+  fork first, then a follow-up commit on the PR.  Not seen on a machine: Medford Police itself (LSM), any DCS
+  channel, DMR direct mode, an off-centre hover snapping to its listing.  Offered and not asked for: log every
+  "can't listen" with its reason.
+- **Open, before ap-33 goes to the rest of the fleet:** nobody has listened to the ap-27 equalizer (20 bands
+  280-3000 Hz, cut outside) yet.  Try it on one machine that uses the graphic EQ, with the playlist backed up
+  first; going back to ap-26 with a playlist saved by ap-27 or later is untested.
+- **Open, other:** Bridgton Fire interference (needs a long baseband recording with a real call, plus the Denmark
+  log); tone-coverage rule for the Naples Fire TDMA false cut (undecided); MASCO 464.6000 protocol; CCSO South to
+  C4FM on Denmark; Denmark RF One back to Linearity 9; Paxton stalled tuner; upstream PRs #2852, #2853, #2854,
+  #2789, #2858 to take once merged.
+- Upstream `runtimeZipWindows` fails on the dev PC (jlink build mismatch); on an upstream branch use
+  `.\gradlew runtimeZipCurrent`, zip in `build\image\`.  `gh` is installed and logged in on the dev PC.
+
 ## 2026-11-30 00:15 - `1.0.0-ap-33` delivered as `logs\ap-1.0.0-ap-33.patch` (not yet applied when written)
 
 - On ap-32 (`3fa256be`, tree `64cca145`, applied, built, pushed and running on Audubon 11-29 22:32).  1077 tests.
