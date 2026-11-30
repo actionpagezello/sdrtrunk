@@ -5,6 +5,24 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-30] - 2026-11-29
+
+Hover Listen plays simulcast (LSM) P25 systems.  Builds on ap-29.
+
+### Fixed
+- **Hover Listen played nothing on a P25 LSM system** (Medford Police on Audubon, 2026-11-29).  Radio Reference
+  lists a frequency as P25 without saying C4FM or LSM, and Hover Listen started every P25 channel as C4FM.  A P25
+  channel is still started as C4FM, and when a P25 signal has been on the frequency for 0.75 seconds without the
+  decoder producing a single message, the channel is replaced with an LSM one.  The hover card then reads "P25 Phase
+  1 · LSM (simulcast) · ... · C4FM did not decode it", which is also the setting to use if the channel is added to
+  the playlist.  It changes once and doesn't change back.  This covers listed P25 frequencies, P25 trunked system
+  frequencies and P25 recognised on an unlisted frequency.
+- Measured on recordings with the fork's decoders: Medford Police, C4FM decoded nothing in 647 s and LSM decoded 93
+  voice frames, and the change happens 0.8 s after the transmission is recognised (about 1.5 s of it is lost); Waltham and Burlington Police and CCSO
+  South decode as C4FM and are never changed.  Woburn Police is changed to LSM during an 18 second P25-like signal
+  that C4FM doesn't decode, and decodes the same in either setting (111 and 115 voice frames).
+- Not tried on a machine.
+
 ## [1.0.0-ap-29] - 2026-11-29
 
 Hover listening, second stage: a digital signal with no Radio Reference listing is recognised and played with its

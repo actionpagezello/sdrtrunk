@@ -3,6 +3,22 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-11-29 21:20 - `1.0.0-ap-30` delivered as `logs\ap-1.0.0-ap-30.patch` (not yet applied when written)
+
+- On ap-29 (`35565b4c`, tree `568998ea`, applied, built and pushed 11-29 20:29; Armen: "seems to be working on
+  Audubon").  1068 tests.
+- **P25 C4FM to LSM fallback for Hover Listen.**  `dsp/detect/P25ModulationProbe` (baseband to `SignalTypeDetector`,
+  decoded messages through `IMessageListener`; reports once when P25 has been recognised for 0.75 s with no valid
+  `P25P1Message` - 1.5 s at first, shortened at Armen's request before he applied it), `HoverListenPlan.watchesModulation()` and `forSimulcast()`, `HoverListenLayer.undecoded()`.
+- Harnesses, not in the repo: `/tmp/p25h/P25Compare.java` (C4FM v LSM frame counts), `/tmp/det/ModRun.java` (probe
+  with the C4FM decoder).  Medford Police baseband `logs\20261129_204712_470587500_...Medford-Police_3_baseband.wav`
+  is the only true LSM recording.
+- Marshfield 463.91875 (OneVoice, Audubon) is NXDN 4800: recognised by the ap-29 detector in 72% of checks, the
+  first real recording of that type.  BearCom RDC Trunk 471.2250 had no usable signal.  Only DMR direct mode is
+  still untried on a recording.
+- Woburn Police 482.8125 at 215-233 s carries a P25-patterned signal (about 61 matches a second) that neither
+  decoder turns into messages - not identified.
+
 ## 2026-11-29 20:10 - `1.0.0-ap-29` delivered as `logs\ap-1.0.0-ap-29.patch` (not yet applied when written)
 
 - On ap-28 (`a9b6275f`, tree `cb98cbba`), whose Hover Listen stage 1 Armen confirmed on Somerville 11-29 (plays on
