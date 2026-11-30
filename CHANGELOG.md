@@ -5,6 +5,31 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-31] - 2026-11-29
+
+Hover Listen tells apart several listings on one frequency by the transmission's own tone, NAC, color code or RAN.
+Builds on ap-30.
+
+### Changed
+- **Hover Listen plays whoever transmits.**  The temporary channel no longer takes the nearest listing's tone or NAC
+  as a filter, so a transmission from any user of the frequency is heard.  Before, a second department on the same
+  frequency with a different tone or NAC was silent.
+- **The transmission names its listing.**  While it plays, the channel reads what identifies the transmission: the
+  CTCSS tone or DCS code of an FM signal, the NAC of P25, the color code of DMR, the RAN of NXDN.  The hover card
+  shows it, takes the name of the listing that has it ("Listening: Fryeburg Fire · 131.8 PL · the listing with that
+  tone"), or says it isn't among the listings here, and lists the other listings on the frequency.  The card follows
+  the next transmission if it is a different listing's.
+- **A listed FM frequency is watched for a digital signal too**, as an unlisted one already was.  When P25, DMR or
+  NXDN is recognised the channel changes to that decoder and takes the name of the listing of that kind, if there
+  is one.
+- **Measured on recordings, with this code:** FM tones Wenham Police 118.8 Hz, Newton Police 131.8 Hz, Swampscott
+  Police 131.8 Hz and Bridgton Police 225.7 Hz, each the tone measured separately in the recording, with none
+  reported between calls or on the Bridgton Fire carriers; NAC from Waltham Police (C4FM) and Medford Police (LSM).
+  The FM tone is read with the fork's CTCSS and DCS detectors, given every code, and only while a carrier is
+  present: on noise alone they reported 67.0 Hz now and then (Newton).
+- **Not tried on a recording:** DCS, and the color code and RAN paths (the decoders supply them; the DMR and NXDN
+  decoders weren't run here).  **Not tried on a machine:** any of it.
+
 ## [1.0.0-ap-30] - 2026-11-29
 
 Hover Listen plays simulcast (LSM) P25 systems.  Builds on ap-29.

@@ -3,6 +3,19 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-11-29 22:20 - `1.0.0-ap-31` delivered as `logs\ap-1.0.0-ap-31.patch` (not yet applied when written)
+
+- On ap-30 (`7c939f8a`, built and pushed 11-29 21:39 with the 0.75 s C4FM-to-LSM wait, tree `b5bd8629` expected -
+  Armen pasted only the build and push; he reported "everything appears to be working").  1072 tests.
+- **Armen 11-29: "Can't it detect the NAC if two P25 departments are on the same frequency.  Same should happen for
+  CTCSS and DCS" - "yes build 31".**  `dsp/detect/SignalIdentifierProbe` (NAC, color code and RAN from decoded
+  messages, three alike in a row; FM tone from the baseband through the fork's `CTCSSDetector` and `DCSDetector`
+  with every code as a target, 8 kHz audio by averaging, gated on a carrier: RMS phase step under 1.0 rad),
+  `HoverListenPlan.listings` / `match()` / `watchesSignalType()`, `HoverListenLayer.identified()` and the card.
+  Identifiers are `RadioReferenceTone` records so they compare directly with `RadioReferenceTone.parse(listing.tone())`.
+- Hover channels are now always created with no tone or access code filter.
+- Harness, not in the repo: `/tmp/det/IdRun.java` (FM, C4FM or LSM).
+
 ## 2026-11-29 21:20 - `1.0.0-ap-30` delivered as `logs\ap-1.0.0-ap-30.patch` (not yet applied when written)
 
 - On ap-29 (`35565b4c`, tree `568998ea`, applied, built and pushed 11-29 20:29; Armen: "seems to be working on
