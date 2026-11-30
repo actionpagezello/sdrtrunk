@@ -20,6 +20,7 @@ package io.github.dsheirer.alias;
 
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import io.github.dsheirer.alias.id.AliasID;
+import io.github.dsheirer.alias.id.ITetraNetworkAlias;
 import io.github.dsheirer.alias.id.broadcast.BroadcastChannel;
 import io.github.dsheirer.alias.id.ctcss.Ctcss;
 import io.github.dsheirer.alias.id.dcs.Dcs;
@@ -53,6 +54,8 @@ import io.github.dsheirer.identifier.tone.ToneIdentifier;
 import io.github.dsheirer.identifier.tone.ToneSequence;
 import io.github.dsheirer.module.decode.ctcss.CTCSSCode;
 import io.github.dsheirer.module.decode.dcs.DCSCode;
+import io.github.dsheirer.module.decode.tetra.identifier.TetraRadioIdentifier;
+import io.github.dsheirer.module.decode.tetra.identifier.TetraTalkgroupIdentifier;
 import io.github.dsheirer.protocol.Protocol;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -141,6 +144,7 @@ public class AliasList
                 switch(id.getType())
                 {
                     case TALKGROUP:
+                    case TETRA_TALKGROUP:
                     case NXDN_TYPE_D_TALKGROUP:
                         Talkgroup talkgroup = (Talkgroup)id;
 
@@ -196,6 +200,7 @@ public class AliasList
                         break;
                     case RADIO_ID:
                     case NXDN_TYPE_D_RADIO_ID:
+                    case TETRA_RADIO_ID:
                         Radio radio = (Radio)id;
 
                         RadioAliasList radioAliasList = mRadioProtocolMap.get(radio.getProtocol());
@@ -745,6 +750,18 @@ public class AliasList
                 return null;
             }
 
+            //Match a TETRA network specific alias first
+            if(identifier instanceof TetraTalkgroupIdentifier tetra && tetra.isFullyQualified())
+            {
+                Alias alias = mFullyQualifiedTalkgroupAliasMap.get(tetra.getMcc() + "." + tetra.getMnc() + "." +
+                    tetra.getValue());
+
+                if(alias != null)
+                {
+                    return alias;
+                }
+            }
+
             //Attempt to match the talkgroup value
             int value = identifier.getValue();
 
@@ -768,7 +785,20 @@ public class AliasList
 
         public void add(Talkgroup talkgroup, Alias alias)
         {
-            if(talkgroup instanceof P25FullyQualifiedTalkgroup fqt)
+            if(talkgroup instanceof ITetraNetworkAlias tetra && tetra.isNetworkSpecific())
+            {
+                Alias existing = mFullyQualifiedTalkgroupAliasMap.get(tetra.getHashKey());
+
+                if(existing != null && !existing.equals(alias))
+                {
+                    talkgroup.setOverlap(true);
+                }
+                else
+                {
+                    mFullyQualifiedTalkgroupAliasMap.put(tetra.getHashKey(), alias);
+                }
+            }
+            else if(talkgroup instanceof P25FullyQualifiedTalkgroup fqt)
             {
                 //Detect collisions
                 if(mFullyQualifiedTalkgroupAliasMap.containsKey(fqt.getHashKey()))
@@ -839,6 +869,7 @@ public class AliasList
          */
         public void remove(Alias alias)
         {
+            mFullyQualifiedTalkgroupAliasMap.values().removeAll(Collections.singleton(alias));
             mTalkgroupAliasMap.values().removeAll(Collections.singleton(alias));
             mTalkgroupRangeAliasMap.values().removeAll(Collections.singleton(alias));
         }
@@ -904,6 +935,18 @@ public class AliasList
                 return null;
             }
 
+            //Match a TETRA network specific alias first
+            if(identifier instanceof TetraRadioIdentifier tetra && tetra.isFullyQualified())
+            {
+                Alias alias = mFullyQualifiedRadioAliasMap.get(tetra.getMcc() + "." + tetra.getMnc() + "." +
+                    tetra.getValue());
+
+                if(alias != null)
+                {
+                    return alias;
+                }
+            }
+
             //Attempt to match against the radio identifier
             int value = identifier.getValue();
 
@@ -927,7 +970,20 @@ public class AliasList
 
         public void add(Radio radio, Alias alias)
         {
-            if(radio instanceof P25FullyQualifiedRadio fqr)
+            if(radio instanceof ITetraNetworkAlias tetra && tetra.isNetworkSpecific())
+            {
+                Alias existing = mFullyQualifiedRadioAliasMap.get(tetra.getHashKey());
+
+                if(existing != null && !existing.equals(alias))
+                {
+                    radio.setOverlap(true);
+                }
+                else
+                {
+                    mFullyQualifiedRadioAliasMap.put(tetra.getHashKey(), alias);
+                }
+            }
+            else if(radio instanceof P25FullyQualifiedRadio fqr)
             {
                 //Detect collisions
                 if(mFullyQualifiedRadioAliasMap.containsKey(fqr.getHashKey()))
@@ -998,6 +1054,7 @@ public class AliasList
          */
         public void remove(Alias alias)
         {
+            mFullyQualifiedRadioAliasMap.values().removeAll(Collections.singleton(alias));
             mRadioAliasMap.values().removeAll(Collections.singleton(alias));
             mRadioRangeAliasMap.values().removeAll(Collections.singleton(alias));
         }

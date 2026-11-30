@@ -55,6 +55,8 @@ public enum TalkgroupFormat
         "Motorola Type II talkgroup valid range is 0 to 65,535"),
     EDACS("*****", 0, 0xFFFF, "0 to 65,535",
         "EDACS Extended Addressing group valid range is 0 to 65,535"),
+    TETRA("********", 0, 0xFFFFFF, "0 to 16,777,215",
+        "<html>TETRA GSSI valid range is 0 to 16,777,215"),
     UNKNOWN("********", 1, 0xFFFFFF, "1 to 16,777,215",
         "Unknown protocol valid value range is 1-16,777,215");
 
@@ -150,6 +152,8 @@ public enum TalkgroupFormat
                 return SMARTNET;
             case EDACS:
                 return EDACS;
+            case TETRA:
+                return TETRA;
             default:
                 return UNKNOWN;
         }

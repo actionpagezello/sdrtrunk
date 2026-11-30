@@ -35,6 +35,7 @@ import io.github.dsheirer.alias.id.AliasID;
 import io.github.dsheirer.alias.id.AliasIDType;
 import io.github.dsheirer.alias.id.INXDNTypeD;
 import io.github.dsheirer.alias.id.INXDNTypeDRange;
+import io.github.dsheirer.alias.id.ITetraNetworkAlias;
 import io.github.dsheirer.alias.id.broadcast.BroadcastChannel;
 import io.github.dsheirer.alias.id.ctcss.Ctcss;
 import io.github.dsheirer.alias.id.dcs.Dcs;
@@ -48,6 +49,7 @@ import io.github.dsheirer.alias.id.radio.Radio;
 import io.github.dsheirer.alias.id.radio.RadioFormat;
 import io.github.dsheirer.alias.id.radio.RadioFormatter;
 import io.github.dsheirer.alias.id.radio.RadioRange;
+import io.github.dsheirer.alias.id.radio.TetraRadio;
 import io.github.dsheirer.alias.id.status.UnitStatusID;
 import io.github.dsheirer.alias.id.status.UserStatusID;
 import io.github.dsheirer.alias.id.talkgroup.NXDNTypeDTalkgroup;
@@ -57,6 +59,7 @@ import io.github.dsheirer.alias.id.talkgroup.StreamAsTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupFormatter;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupRange;
+import io.github.dsheirer.alias.id.talkgroup.TetraTalkgroup;
 import io.github.dsheirer.alias.id.tone.TonesID;
 import io.github.dsheirer.audio.broadcast.ConfiguredBroadcast;
 import io.github.dsheirer.eventbus.MyEventBus;
@@ -876,11 +879,19 @@ public class AliasItemEditor extends Editor<Alias>
             Menu taitMenu = new ProtocolMenu(Protocol.TAIT1200);
             taitMenu.setDisable(true);  //tbd
 
+            Menu tetraMenu = new ProtocolMenu(Protocol.TETRA);
+            tetraMenu.getItems().add(new AddTalkgroupItem(Protocol.TETRA));
+            tetraMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.TETRA));
+            tetraMenu.getItems().add(new AddTetraIdentifierItem("TETRA Talkgroup (MCC/MNC)", TetraTalkgroup::new));
+            tetraMenu.getItems().add(new AddRadioIdItem(Protocol.TETRA));
+            tetraMenu.getItems().add(new AddRadioIdRangeItem(Protocol.TETRA));
+            tetraMenu.getItems().add(new AddTetraIdentifierItem("TETRA Radio ID (MCC/MNC)", TetraRadio::new));
+
             Menu lojackMenu = new ProtocolMenu(Protocol.LOJACK);
             lojackMenu.getItems().add(new AddLojackItem());
 
             mAddIdentifierButton.getItems().addAll(amMenu, p25Menu, dmrMenu, fleetsyncMenu, flexMenu, ltrMenu, mdcMenu,
-                mptMenu, nbfmMenu, nxdnMenu, passportMenu, pocsagMenu, smartNetMenu, edacsMenu, taitMenu,
+                mptMenu, nbfmMenu, nxdnMenu, passportMenu, pocsagMenu, smartNetMenu, edacsMenu, taitMenu, tetraMenu,
                 new SeparatorMenuItem(), lojackMenu);
         }
 
@@ -1645,6 +1656,24 @@ public class AliasItemEditor extends Editor<Alias>
     }
 
     /**
+     * Menu Item for adding a new TETRA network qualified talkgroup or radio alias identifier
+     */
+    public class AddTetraIdentifierItem extends MenuItem
+    {
+        public AddTetraIdentifierItem(String label, Supplier<AliasID> supplier)
+        {
+            super(label);
+            setOnAction(event -> {
+                AliasID aliasID = supplier.get();
+                getIdentifiersList().getItems().add(aliasID);
+                getIdentifiersList().getSelectionModel().select(aliasID);
+                getIdentifiersList().scrollTo(aliasID);
+                modifiedProperty().set(true);
+            });
+        }
+    }
+
+    /**
      * Menu Item for adding a new protocol-specific Radio ID range alias identifier
      */
     public class AddRadioIdRangeItem extends MenuItem
@@ -1848,7 +1877,7 @@ public class AliasItemEditor extends Editor<Alias>
 
             if(item != null)
             {
-                if(item instanceof INXDNTypeD || item instanceof INXDNTypeDRange)
+                if(item instanceof INXDNTypeD || item instanceof INXDNTypeDRange || item instanceof ITetraNetworkAlias)
                 {
                     setText(item.overlapProperty().get() ? item + " - Error: Overlap" : item.toString());
                 }

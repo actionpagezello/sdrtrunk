@@ -37,6 +37,7 @@ import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25;
 import io.github.dsheirer.module.decode.passport.DecodeConfigPassport;
 import io.github.dsheirer.module.decode.smartnet.DecodeConfigSmartNet;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.tetra.DecodeConfigTetra;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -52,7 +53,8 @@ import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
     @JsonSubTypes.Type(value = DecodeConfigP25.class, name = "decodeConfigP25"),
     @JsonSubTypes.Type(value = DecodeConfigPassport.class, name = "decodeConfigPassport"),
     @JsonSubTypes.Type(value = DecodeConfigSmartNet.class, name = "decodeConfigSmartNet"),
-    @JsonSubTypes.Type(value = DecodeConfigEDACS.class, name = "decodeConfigEDACS")
+    @JsonSubTypes.Type(value = DecodeConfigEDACS.class, name = "decodeConfigEDACS"),
+    @JsonSubTypes.Type(value = DecodeConfigTetra.class, name = "decodeConfigTetra")
 })
 @JacksonXmlRootElement(localName = "decode_configuration")
 public abstract class DecodeConfiguration extends Configuration

@@ -50,6 +50,7 @@ public enum Protocol
     EDACS("EDACS", "EDACS", 9600), //AP-fork: EDACS Extended Addressing
     POCSAG("POCSAG", "POCSAG", 1200),
     TAIT1200("Tait 1200", "TAIT1200", 1200),
+    TETRA("TETRA", "TETRA", 36000),
     UDP("UDP", "UDP", 0),
     UNKNOWN("Unknown", "UNKNOWN", 0);
 
@@ -65,10 +66,10 @@ public enum Protocol
     }
 
     public static EnumSet<Protocol> TALKGROUP_PROTOCOLS = EnumSet.of(AM, APCO25, DMR, FLEETSYNC, LTR, LTR_NET,
-        MPT1327, NBFM, NXDN, PASSPORT, SMARTNET, EDACS);
+        MPT1327, NBFM, NXDN, PASSPORT, SMARTNET, EDACS, TETRA);
 
     public static EnumSet<Protocol> RADIO_ID_PROTOCOLS = EnumSet.of(APCO25, DMR, FLEX, MDC1200, NXDN, PASSPORT,
-        POCSAG, SMARTNET, EDACS);
+        POCSAG, SMARTNET, EDACS, TETRA);
 
     public static final EnumSet<Protocol> IDENTIFIER_FORMAT_PROTOCOLS = EnumSet.copyOf(TALKGROUP_PROTOCOLS);
 
