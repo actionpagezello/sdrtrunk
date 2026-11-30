@@ -19,6 +19,7 @@
 package io.github.dsheirer.gui.spectrum.layer;
 
 import io.github.dsheirer.controller.channel.Channel;
+import io.github.dsheirer.dsp.detect.SignalTypeDetector.SignalType;
 import io.github.dsheirer.gui.spectrum.layer.HoverListenTracker.Action;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
@@ -206,9 +207,38 @@ public class HoverListenTest
         assertEquals(DecodeConfigNBFM.Bandwidth.BW_12_5, nbfm.getBandwidth());
         assertNotNull(plan.detail());
 
+        assertTrue(plan.unlisted(), "watched for a digital signal");
+
         //Zoomed out: a pixel is wider than a channel, so the mouse can't point at the signal
         plan = HoverListenPlan.create(154_236_100L, 10_000, List.of(), null);
         assertFalse(plan.canListen());
         assertTrue(plan.title().contains("Zoom in"));
+    }
+
+    @Test
+    public void recognisedDigitalSignalReplacesTheFmChannelOnTheSameFrequency()
+    {
+        HoverListenPlan unlisted = HoverListenPlan.create(461_712_600L, HZ_PER_PIXEL, List.of(), null);
+        assertTrue(unlisted.unlisted());
+
+        HoverListenPlan dmr = HoverListenPlan.forRecognised(unlisted, SignalType.DMR);
+        assertTrue(dmr.canListen());
+        assertFalse(dmr.unlisted(), "not watched again");
+        assertEquals(DecoderType.DMR, dmr.channel().getDecodeConfiguration().getDecoderType());
+        assertEquals(461_712_500L, ((SourceConfigTuner)dmr.channel().getSourceConfiguration()).getFrequency());
+        assertEquals(HoverListenPlan.SYSTEM, dmr.channel().getSystem());
+        assertTrue(dmr.detail().contains("recognised"), dmr.detail());
+
+        assertEquals(DecoderType.P25_PHASE1, HoverListenPlan.forRecognised(unlisted, SignalType.P25_PHASE1).channel()
+            .getDecodeConfiguration().getDecoderType());
+        assertEquals(DecoderType.NXDN, HoverListenPlan.forRecognised(unlisted, SignalType.NXDN_9600).channel()
+            .getDecodeConfiguration().getDecoderType());
+        assertEquals(DecoderType.NXDN, HoverListenPlan.forRecognised(unlisted, SignalType.NXDN_4800).channel()
+            .getDecodeConfiguration().getDecoderType());
+
+        //A listed frequency is played as listed and never watched
+        HoverListenPlan listed = HoverListenPlan.create(154_235_000L, HZ_PER_PIXEL,
+            List.of(conventional(154_235_000L, "Bridgton Fire", "FMN", null)), null);
+        assertFalse(listed.unlisted());
     }
 }

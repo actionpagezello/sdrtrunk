@@ -22,6 +22,8 @@ import io.github.dsheirer.channel.metadata.ChannelMetadata;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.ChannelException;
 import io.github.dsheirer.controller.channel.ChannelProcessingManager;
+import io.github.dsheirer.dsp.detect.SignalTypeDetector.SignalType;
+import io.github.dsheirer.dsp.detect.SignalTypeProbe;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferencePlaylistActions;
 import io.github.dsheirer.service.radioreference.SiteRecord;
 import io.github.dsheirer.gui.spectrum.ChannelCardEntry;
@@ -33,6 +35,7 @@ import io.github.dsheirer.gui.spectrum.SpectralDisplay;
 import io.github.dsheirer.gui.spectrum.SpectralDisplayLayer;
 import io.github.dsheirer.gui.spectrum.SpectralDisplayModel;
 import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.module.ProcessingChain;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
 import io.github.dsheirer.service.radioreference.RadioReferenceFrequencyIndex;
@@ -58,8 +61,9 @@ import org.slf4j.LoggerFactory;
  *
  * The signal is played by a temporary channel that is started for it and stopped afterwards.  The channel is never
  * added to the playlist, has no alias list, streams nowhere and records nothing.  Its decoder comes from the nearest
- * Radio Reference listing (see {@link HoverListenPlan}); a frequency with no listing is played as narrowband FM.  A
- * frequency that a running channel already decodes is left to that channel.
+ * Radio Reference listing (see {@link HoverListenPlan}); a frequency with no listing is played as narrowband FM, and
+ * when a P25, DMR or NXDN signal is recognised on it (ap-29, see SignalTypeDetector) the channel is replaced with one
+ * for that decoder.  A frequency that a running channel already decodes is left to that channel.
  *
  * The Channels hover card lists what is being played, with the decoder's state and the identifiers it has decoded.
  */
@@ -233,6 +237,14 @@ public class HoverListenLayer extends SpectralDisplayLayer
             return;
         }
 
+        startChannel(plan);
+    }
+
+    /**
+     * Starts the plan's temporary channel.  An unlisted frequency is watched for a digital signal while it plays.
+     */
+    private void startChannel(HoverListenPlan plan)
+    {
         Channel channel = plan.channel();
 
         synchronized(mChannelLock)
@@ -258,6 +270,10 @@ public class HoverListenLayer extends SpectralDisplayLayer
                 {
                     stop(channel);
                 }
+                else if(plan.unlisted())
+                {
+                    addProbe(plan);
+                }
             }
             catch(ChannelException | RuntimeException e)
             {
@@ -275,12 +291,53 @@ public class HoverListenLayer extends SpectralDisplayLayer
                     if(mPlan == plan)
                     {
                         mTracker.startFailed();
-                        mPlan = new HoverListenPlan(null, "Can't listen", "No tuner channel is free for " + plan.title());
+                        mPlan = new HoverListenPlan(null, "Can't listen", "No tuner channel is free for " + plan.title(),
+                            false);
                         requestRender();
                     }
                 });
             }
         });
+    }
+
+    /**
+     * Watches the unlisted plan's channel for a digital signal
+     */
+    private void addProbe(HoverListenPlan plan)
+    {
+        ProcessingChain chain = mChannelProcessingManager.getProcessingChain(plan.channel());
+
+        if(chain != null)
+        {
+            double sampleRate = chain.getSource() != null ? chain.getSource().getSampleRate() : 0;
+            chain.addModule(new SignalTypeProbe(sampleRate > 0 ? sampleRate : 25_000,
+                type -> Platform.runLater(() -> recognised(plan, type))));
+        }
+    }
+
+    /**
+     * Replaces the FM channel of an unlisted frequency with the decoder for the digital signal recognised on it
+     */
+    private void recognised(HoverListenPlan plan, SignalType type)
+    {
+        //Only while that plan is still the one playing
+        if(mPlan != plan || !mTracker.isListening())
+        {
+            return;
+        }
+
+        HoverListenPlan digital = HoverListenPlan.forRecognised(plan, type);
+
+        if(digital == null || !digital.canListen())
+        {
+            return;
+        }
+
+        LOG.info("Hover listen: recognised " + type + " on [" + plan.title() + "]");
+        stopChannel();
+        mPlan = digital;
+        requestRender();
+        startChannel(digital);
     }
 
     /**

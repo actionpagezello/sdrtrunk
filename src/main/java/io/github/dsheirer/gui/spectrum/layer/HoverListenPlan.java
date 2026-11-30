@@ -19,6 +19,7 @@
 package io.github.dsheirer.gui.spectrum.layer;
 
 import io.github.dsheirer.controller.channel.Channel;
+import io.github.dsheirer.dsp.detect.SignalTypeDetector.SignalType;
 import io.github.dsheirer.gui.playlist.radioreference.ModeDecoderType;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceChannelFactory;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceNarrowband;
@@ -42,8 +43,9 @@ import java.util.function.Function;
  * @param channel to start, or null
  * @param title for the hover card
  * @param detail for the hover card: the decoder and where it came from, or why nothing is played
+ * @param unlisted true when the frequency has no listing and is played as FM until a digital signal is recognised
  */
-public record HoverListenPlan(Channel channel, String title, String detail)
+public record HoverListenPlan(Channel channel, String title, String detail, boolean unlisted)
 {
     public static final String SYSTEM = "Listen";
     /**
@@ -124,7 +126,7 @@ public record HoverListenPlan(Channel channel, String title, String detail)
                 channel.setDecodeConfiguration(configuration);
                 return new HoverListenPlan(channel, name, decoder + " · " +
                     RadioReferenceLayerText.megahertz(candidate.frequencyHz()) + " · trunked system frequency, plays " +
-                    "the call that is on it");
+                    "the call that is on it", false);
             }
 
             if(RadioReferencePlaylistActions.getDecoderType(candidate) == null)
@@ -147,25 +149,53 @@ public record HoverListenPlan(Channel channel, String title, String detail)
             {
                 String tone = candidate.tone() != null && !candidate.tone().isBlank() ? " · " + candidate.tone() : "";
                 return new HoverListenPlan(channel, name, channel.getDecodeConfiguration().getDecoderType() + " · " +
-                    RadioReferenceLayerText.megahertz(candidate.frequencyHz()) + tone);
+                    RadioReferenceLayerText.megahertz(candidate.frequencyHz()) + tone, false);
             }
         }
 
         if(unsupported != null)
         {
-            return new HoverListenPlan(null, "Can't listen", unsupported);
+            return new HoverListenPlan(null, "Can't listen", unsupported, false);
         }
 
         if(hertzPerPixel > UNLISTED_MAXIMUM_HERTZ_PER_PIXEL)
         {
             return new HoverListenPlan(null, "Zoom in to listen", "No Radio Reference listing here - zoom in so the " +
-                "mouse can point at the signal");
+                "mouse can point at the signal", false);
         }
 
         long tuned = Math.round((double)frequency / UNLISTED_STEP_HERTZ) * UNLISTED_STEP_HERTZ;
         String name = RadioReferenceLayerText.megahertz(tuned);
         Channel channel = RadioReferenceChannelFactory.conventional(ModeDecoderType.FMN, tuned, SYSTEM, null, name, null,
             true);
-        return new HoverListenPlan(channel, name, "NBFM · no Radio Reference listing, played as narrowband FM");
+        return new HoverListenPlan(channel, name, "NBFM · no Radio Reference listing, played as narrowband FM unless " +
+            "a digital signal is recognised", true);
+    }
+
+    /**
+     * Plan for a digital signal recognised on an unlisted frequency: the same frequency with the signal's decoder.
+     * @param unlisted plan that was playing the frequency as FM
+     * @param type recognised
+     * @return plan, or null when the unlisted plan has no tuner frequency
+     */
+    public static HoverListenPlan forRecognised(HoverListenPlan unlisted, SignalType type)
+    {
+        if(unlisted.channel() == null || !(unlisted.channel().getSourceConfiguration() instanceof SourceConfigTuner tuner))
+        {
+            return null;
+        }
+
+        ModeDecoderType mode = switch(type)
+        {
+            case P25_PHASE1 -> ModeDecoderType.APCO25;
+            case DMR -> ModeDecoderType.DMR;
+            case NXDN_9600 -> ModeDecoderType.NXDN96;
+            case NXDN_4800 -> ModeDecoderType.NXDN48;
+        };
+
+        Channel channel = RadioReferenceChannelFactory.conventional(mode, tuner.getFrequency(), SYSTEM, null,
+            unlisted.title(), null, true);
+        return new HoverListenPlan(channel, unlisted.title(), type + " · recognised from the signal, no Radio " +
+            "Reference listing", false);
     }
 }
