@@ -40,12 +40,17 @@ import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * AP-fork (ap-31): channel module for a hover listening channel that reports what identifies the transmission on the
  * air, each time it changes: the NAC of a P25 signal, the color code of DMR, the RAN of NXDN and, on an FM channel,
  * the CTCSS tone or DCS code.  Radio Reference lists the same things, so the listing that is transmitting can be
  * named when several share a frequency.
+ *
+ * A tone or code that a listing on the frequency has is reported as soon as it is detected.  Any other has to stay
+ * the detected one for {@link #UNLISTED_TONE_SECONDS} of carrier first (ap-33): a signal tuned off its centre gives
+ * a tone that wanders between neighbours, and the first moments of a digital signal can pass for a low tone.
  *
  * The digital identifiers come from the channel's decoded messages.  The FM tone comes from the channel's baseband,
  * demodulated here and given to the fork's CTCSS and DCS detectors with every code as a target, since the hover
@@ -64,9 +69,19 @@ public class SignalIdentifierProbe extends Module implements IComplexSamplesList
      * 1.5 to 1.8 radians and a voice transmission under 0.5.
      */
     static final double CARRIER_MAXIMUM_RMS_RADIANS = 1.0;
+    /**
+     * Seconds of carrier that a tone or code no listing has must stay the detected one before it is reported.  On
+     * Audubon (2026-11-29 23:40) a signal 3.75 kHz off centre changed tone every 0.5 to 1.0 seconds, and a P25 signal
+     * on an FM listing read as 67.0 Hz for the 0.25 seconds before it was recognised.
+     */
+    static final double UNLISTED_TONE_SECONDS = 1.25;
 
     private final Consumer<RadioReferenceTone> mListener;
     private final boolean mDetectTones;
+    private final Predicate<RadioReferenceTone> mListed;
+    //A detected tone or code that no listing has, and the carrier audio samples since it was detected
+    private RadioReferenceTone mPending;
+    private int mPendingSamples;
     private CTCSSDetector mCTCSSDetector;
     private DCSDetector mDCSDetector;
     private double mSampleRate;
@@ -94,8 +109,22 @@ public class SignalIdentifierProbe extends Module implements IComplexSamplesList
      */
     public SignalIdentifierProbe(double sampleRate, boolean detectTones, Consumer<RadioReferenceTone> listener)
     {
+        this(sampleRate, detectTones, null, listener);
+    }
+
+    /**
+     * Constructs an instance
+     * @param sampleRate of the channel in Hertz
+     * @param detectTones true for an FM channel, to look for a CTCSS tone or DCS code in the baseband
+     * @param listed indicates a tone or code that a listing on the frequency has, or null when there are no listings
+     * @param listener called on the channel's thread with each new identifier
+     */
+    public SignalIdentifierProbe(double sampleRate, boolean detectTones, Predicate<RadioReferenceTone> listed,
+                                 Consumer<RadioReferenceTone> listener)
+    {
         mSampleRate = sampleRate;
         mDetectTones = detectTones;
+        mListed = listed;
         mListener = listener;
 
         if(detectTones)
@@ -111,7 +140,7 @@ public class SignalIdentifierProbe extends Module implements IComplexSamplesList
                 {
                     if(code != null && code != CTCSSCode.UNKNOWN)
                     {
-                        report(new RadioReferenceTone(RadioReferenceTone.Type.CTCSS, code, null, 0));
+                        detected(new RadioReferenceTone(RadioReferenceTone.Type.CTCSS, code, null, 0));
                     }
                 }
 
@@ -123,6 +152,7 @@ public class SignalIdentifierProbe extends Module implements IComplexSamplesList
                 @Override
                 public void ctcssLost()
                 {
+                    lost(RadioReferenceTone.Type.CTCSS);
                 }
             });
 
@@ -137,7 +167,7 @@ public class SignalIdentifierProbe extends Module implements IComplexSamplesList
                 {
                     if(code != null && code != DCSCode.UNKNOWN)
                     {
-                        report(new RadioReferenceTone(RadioReferenceTone.Type.DCS, null, code, 0));
+                        detected(new RadioReferenceTone(RadioReferenceTone.Type.DCS, null, code, 0));
                     }
                 }
 
@@ -149,8 +179,38 @@ public class SignalIdentifierProbe extends Module implements IComplexSamplesList
                 @Override
                 public void dcsLost()
                 {
+                    lost(RadioReferenceTone.Type.DCS);
                 }
             });
+        }
+    }
+
+    /**
+     * A tone or code from the detectors: reported now when a listing has it, and otherwise once it has stayed the
+     * detected one for long enough
+     */
+    private void detected(RadioReferenceTone identifier)
+    {
+        if(identifier.equals(mReported) || mListed != null && mListed.test(identifier))
+        {
+            mPending = null;
+            report(identifier);
+        }
+        else if(!identifier.equals(mPending))
+        {
+            mPending = identifier;
+            mPendingSamples = 0;
+        }
+    }
+
+    /**
+     * The detector no longer has its tone or code
+     */
+    private void lost(RadioReferenceTone.Type type)
+    {
+        if(mPending != null && mPending.type() == type)
+        {
+            mPending = null;
         }
     }
 
@@ -223,11 +283,24 @@ public class SignalIdentifierProbe extends Module implements IComplexSamplesList
                         {
                             mCTCSSDetector.process(audio);
                             mDCSDetector.process(audio);
+
+                            if(mPending != null)
+                            {
+                                mPendingSamples += audio.length;
+
+                                if(mPendingSamples >= UNLISTED_TONE_SECONDS * AUDIO_SAMPLE_RATE)
+                                {
+                                    RadioReferenceTone pending = mPending;
+                                    mPending = null;
+                                    report(pending);
+                                }
+                            }
                         }
                         else if(mCarrier)
                         {
                             mCTCSSDetector.reset();
                             mDCSDetector.reset();
+                            mPending = null;
                         }
 
                         mCarrier = rms < CARRIER_MAXIMUM_RMS_RADIANS;

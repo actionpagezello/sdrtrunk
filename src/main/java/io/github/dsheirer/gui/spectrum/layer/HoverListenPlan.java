@@ -33,6 +33,7 @@ import io.github.dsheirer.module.decode.nxdn.layer3.type.TransmissionMode;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
 import io.github.dsheirer.module.decode.p25.phase1.Modulation;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
+import io.github.dsheirer.service.radioreference.RadioReferenceFrequencyIndex.RankedCandidate;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import java.util.ArrayList;
 import java.util.List;
@@ -197,6 +198,38 @@ public record HoverListenPlan(Channel channel, String title, String detail, bool
             true);
         return new HoverListenPlan(channel, name, "NBFM · no Radio Reference listing, played as narrowband FM unless " +
             "a digital signal is recognised", true, List.of());
+    }
+
+    /**
+     * The listings of one frequency from a lookup: the frequency nearest to the looked up one, in the lookup's order.
+     * The lookup reaches half a channel to each side and so can return two neighbouring channels (482.6500 and
+     * 482.6625 MHz from 482.6550); listings of different frequencies don't share a channel.
+     */
+    static List<FrequencyCandidate> nearestFrequency(List<RankedCandidate> ranked)
+    {
+        List<FrequencyCandidate> nearest = new ArrayList<>();
+        RankedCandidate best = null;
+
+        for(RankedCandidate candidate: ranked)
+        {
+            if(best == null || Math.abs(candidate.offsetHz()) < Math.abs(best.offsetHz()))
+            {
+                best = candidate;
+            }
+        }
+
+        if(best != null)
+        {
+            for(RankedCandidate candidate: ranked)
+            {
+                if(candidate.candidate().frequencyHz() == best.candidate().frequencyHz())
+                {
+                    nearest.add(candidate.candidate());
+                }
+            }
+        }
+
+        return nearest;
     }
 
     /**

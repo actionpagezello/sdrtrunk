@@ -27,6 +27,7 @@ import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
 import io.github.dsheirer.module.decode.p25.phase1.Modulation;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
+import io.github.dsheirer.service.radioreference.RadioReferenceFrequencyIndex.RankedCandidate;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import java.util.List;
 import java.util.Set;
@@ -353,5 +354,33 @@ public class HoverListenTest
             HoverListenPlan.forRecognised(unlisted, SignalType.NXDN_9600).expectedSignalTypes());
         assertEquals(Set.of(SignalType.NXDN_4800),
             HoverListenPlan.forRecognised(unlisted, SignalType.NXDN_4800).expectedSignalTypes());
+    }
+
+    /**
+     * ap-33: the mouse reaches half a channel to each side, which can take in two neighbouring channels (Audubon:
+     * Franklin PD on 482.6500 and Tewksbury PD on 482.6625 from 482.6550).  Only the nearer channel's listings count.
+     */
+    @Test
+    public void theListingsOfTheNearestFrequencyAreKept()
+    {
+        FrequencyCandidate franklin = conventional(482_650_000L, "Franklin PD", "P25", "339 NAC");
+        FrequencyCandidate mutualAid = conventional(482_650_000L, "Mutual Aid", "FMN", "131.8 PL");
+        FrequencyCandidate tewksbury = conventional(482_662_500L, "Tewksbury PD", "P25", "851 NAC");
+        long hovered = 482_655_000L;
+        //Ranked nearest to the user first, which is not nearest in frequency
+        List<RankedCandidate> ranked = List.of(
+            new RankedCandidate(tewksbury, 5.0, tewksbury.frequencyHz() - hovered),
+            new RankedCandidate(franklin, 40.0, franklin.frequencyHz() - hovered),
+            new RankedCandidate(mutualAid, 60.0, mutualAid.frequencyHz() - hovered));
+
+        assertEquals(List.of(franklin, mutualAid), HoverListenPlan.nearestFrequency(ranked));
+        assertTrue(HoverListenPlan.nearestFrequency(List.of()).isEmpty());
+
+        HoverListenPlan plan = HoverListenPlan.create(hovered, HZ_PER_PIXEL, HoverListenPlan.nearestFrequency(ranked),
+            null);
+        assertEquals("Franklin PD", plan.title());
+        assertEquals(482_650_000L, ((SourceConfigTuner)plan.channel().getSourceConfiguration()).getFrequency(),
+            "tuned to the listing, not to the mouse");
+        assertEquals(2, plan.listings().size());
     }
 }

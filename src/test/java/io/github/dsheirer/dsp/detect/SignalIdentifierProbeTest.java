@@ -41,8 +41,21 @@ public class SignalIdentifierProbeTest
 
     private static List<RadioReferenceTone> run(float[][] samples)
     {
+        return run(samples, null, new ArrayList<>());
+    }
+
+    /**
+     * @param listed tone of a listing on the frequency, or null
+     * @param seconds receives the seconds into the samples of each report
+     */
+    private static List<RadioReferenceTone> run(float[][] samples, RadioReferenceTone listed, List<Double> seconds)
+    {
         List<RadioReferenceTone> reported = new ArrayList<>();
-        SignalIdentifierProbe probe = new SignalIdentifierProbe(RATE, true, reported::add);
+        int[] position = new int[1];
+        SignalIdentifierProbe probe = new SignalIdentifierProbe(RATE, true, tone -> tone.equals(listed), tone -> {
+            reported.add(tone);
+            seconds.add(position[0] / RATE);
+        });
         int buffer = 500;
 
         for(int start = 0; start + buffer <= samples[0].length; start += buffer)
@@ -51,6 +64,7 @@ public class SignalIdentifierProbeTest
             float[] q = new float[buffer];
             System.arraycopy(samples[0], start, i, 0, buffer);
             System.arraycopy(samples[1], start, q, 0, buffer);
+            position[0] = start + buffer;
             probe.getComplexSamplesListener().receive(new ComplexSamples(i, q, 0));
         }
 
@@ -62,12 +76,22 @@ public class SignalIdentifierProbeTest
      */
     private static float[][] transmission(double toneHertz, double seconds, Random random)
     {
+        return transmission(new double[]{toneHertz}, seconds, seconds, random);
+    }
+
+    /**
+     * FM carrier with a voice-band tone that wanders and a squelch tone that changes to the next of the tones every
+     * so many seconds
+     */
+    private static float[][] transmission(double[] tones, double secondsPerTone, double seconds, Random random)
+    {
         int length = (int)(RATE * seconds);
         float[][] samples = new float[2][length];
         double phase = 0, audioPhase = 0, tonePhase = 0;
 
         for(int x = 0; x < length; x++)
         {
+            double toneHertz = tones[(int)(x / RATE / secondsPerTone) % tones.length];
             double pitch = 500 + 1500 * (0.5 + 0.5 * Math.sin(2 * Math.PI * 1.3 * x / RATE));
             audioPhase += 2 * Math.PI * pitch / RATE;
             tonePhase += 2 * Math.PI * toneHertz / RATE;
@@ -103,5 +127,46 @@ public class SignalIdentifierProbeTest
         }
 
         assertTrue(run(noise).isEmpty());
+    }
+
+    /**
+     * ap-33: a tone that a listing on the frequency has is reported as soon as it is detected, and any other tone
+     * only after it has stayed the detected one for {@link SignalIdentifierProbe#UNLISTED_TONE_SECONDS}.
+     */
+    @Test
+    public void aToneNoListingHasIsReportedLater()
+    {
+        RadioReferenceTone tone = RadioReferenceTone.parse("131.8 PL");
+        List<Double> listed = new ArrayList<>();
+        List<Double> unlisted = new ArrayList<>();
+        assertEquals(List.of(tone), run(transmission(131.8, 6, new Random(3)), tone, listed));
+        assertEquals(List.of(tone), run(transmission(131.8, 6, new Random(3)), null, unlisted));
+        double later = unlisted.get(0) - listed.get(0);
+        assertTrue(later >= SignalIdentifierProbe.UNLISTED_TONE_SECONDS - 0.1 &&
+            later <= SignalIdentifierProbe.UNLISTED_TONE_SECONDS + 0.3, "later by " + later + " s");
+    }
+
+    /**
+     * ap-33: a signal tuned off its centre gave a tone that changed every 0.5 to 1.0 seconds (Audubon 482.44125 MHz,
+     * 3.75 kHz above Beverly FD: 136.5, 131.8, 127.3, 131.8 ...).  None of those is reported; the tone it settles on
+     * is.
+     */
+    @Test
+    public void aWanderingToneIsNotReportedUntilItSettles()
+    {
+        float[][] wandering = transmission(new double[]{136.5, 131.8, 127.3, 131.8}, 0.75, 6, new Random(4));
+        float[][] settled = transmission(131.8, 4, new Random(5));
+        float[][] samples = new float[2][wandering[0].length + settled[0].length];
+
+        for(int channel = 0; channel < 2; channel++)
+        {
+            System.arraycopy(wandering[channel], 0, samples[channel], 0, wandering[channel].length);
+            System.arraycopy(settled[channel], 0, samples[channel], wandering[channel].length, settled[channel].length);
+        }
+
+        List<Double> seconds = new ArrayList<>();
+        List<RadioReferenceTone> reported = run(samples, null, seconds);
+        assertEquals(List.of(RadioReferenceTone.parse("131.8 PL")), reported, seconds.toString());
+        assertTrue(seconds.get(0) > 6.0, "reported at " + seconds.get(0) + " s");
     }
 }

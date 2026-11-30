@@ -42,7 +42,6 @@ import io.github.dsheirer.module.ProcessingChain;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
 import io.github.dsheirer.service.radioreference.RadioReferenceFrequencyIndex;
-import io.github.dsheirer.service.radioreference.RadioReferenceFrequencyIndex.RankedCandidate;
 import io.github.dsheirer.util.ThreadPool;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -74,7 +73,11 @@ public class HoverListenLayer extends SpectralDisplayLayer
 {
     private static final Logger LOG = LoggerFactory.getLogger(HoverListenLayer.class);
     private static final Duration POLL_INTERVAL = Duration.millis(150);
-    private static final long MIN_TOLERANCE_HZ = 3_000;
+    /**
+     * The mouse plays a listing that is within this distance: half of a 12.5 kHz channel (ap-33, was 3 kHz).  On
+     * Audubon five hovers of 89 rested 3.75 to 5 kHz off a listing and were played as unlisted.
+     */
+    private static final long MIN_TOLERANCE_HZ = 6_250;
     private static final double TOLERANCE_PIXELS = 3.0;
     /**
      * A running channel within this distance already decodes the frequency
@@ -223,15 +226,8 @@ public class HoverListenLayer extends SpectralDisplayLayer
         }
 
         long tolerance = Math.max(MIN_TOLERANCE_HZ, Math.round(TOLERANCE_PIXELS * hertzPerPixel));
-        List<FrequencyCandidate> candidates = new ArrayList<>();
-
-        if(mIndex != null)
-        {
-            for(RankedCandidate ranked: mIndex.lookup(frequency, tolerance))
-            {
-                candidates.add(ranked.candidate());
-            }
-        }
+        List<FrequencyCandidate> candidates = mIndex != null ?
+            HoverListenPlan.nearestFrequency(mIndex.lookup(frequency, tolerance)) : new ArrayList<>();
 
         HoverListenPlan plan = HoverListenPlan.create(frequency, hertzPerPixel, candidates, this::getSiteDecoders);
         mIdentifier = null;
@@ -326,7 +322,7 @@ public class HoverListenLayer extends SpectralDisplayLayer
         {
             double sampleRate = chain.getSource() != null ? chain.getSource().getSampleRate() : 0;
             chain.addModule(new SignalIdentifierProbe(sampleRate > 0 ? sampleRate : 25_000, plan.watchesSignalType(),
-                identifier -> Platform.runLater(() -> identified(plan, identifier))));
+                tone -> plan.match(tone) != null, identifier -> Platform.runLater(() -> identified(plan, identifier))));
         }
     }
 
