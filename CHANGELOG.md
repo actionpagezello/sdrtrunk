@@ -5,6 +5,30 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-29] - 2026-11-29
+
+Hover listening, second stage: a digital signal with no Radio Reference listing is recognised and played with its
+own decoder.  Builds on ap-28.
+
+### Added
+- **Hover Listen recognises P25, DMR and NXDN.**  A frequency with no Radio Reference listing is still started as
+  narrowband FM, and while it plays the channel is watched for the frame pattern each digital protocol repeats.
+  When one is recognised the FM channel is replaced with a channel for that decoder on the same frequency, and the
+  hover card says, for example, "DMR · recognised from the signal".  A listed frequency is played as listed and is
+  not watched.
+- **How it decides.**  Three matches of a protocol's pattern, each a whole number of that protocol's frames from the
+  first, within a second; when more than one protocol qualifies, the one with the most.  A stray burst or two from
+  another user of the frequency doesn't count.
+- **Measured on recordings from Audubon (2026-11-29), with this code:** NXDN 9600 (Georgetown control and voice),
+  DMR (OneVoice Boston, Medford Tier 3 and Connect Plus voice) recognised at the first check, 0.55 s; P25 (Burlington,
+  Woburn and Waltham Police) recognised when a call starts; analog FM (Wenham and Marblehead Police) and the steady
+  carriers on Bridgton Fire never recognised as digital.  Brief DMR and P25 transmissions from other users of the
+  same frequency are recognised as what they are (Waltham, Swampscott, Newton, Salem State).
+- **Not tried on a recording:** NXDN 4800 and DMR between radios with no repeater, which use the published patterns
+  and pass on generated signals only.
+- **Not tried on a machine:** replacing the FM channel with the digital one while the mouse rests.  Expect a moment
+  of digital noise from the FM channel before the change.
+
 ## [1.0.0-ap-28] - 2026-11-29
 
 Hover listening, first stage.  Builds on ap-27.

@@ -3,6 +3,27 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-11-29 20:10 - `1.0.0-ap-29` delivered as `logs\ap-1.0.0-ap-29.patch` (not yet applied when written)
+
+- On ap-28 (`a9b6275f`, tree `cb98cbba`), whose Hover Listen stage 1 Armen confirmed on Somerville 11-29 (plays on
+  hover, stops on leaving, sweep starts nothing, nothing saved).  1064 tests.
+- **Hover Listen stage 2.**  `dsp/detect/SignalTypeDetector` (low pass 5.5 kHz, FM demodulate, ten timings a
+  symbol, normalised correlation with the P25, DMR base/mobile and NXDN sync patterns at 0.90 / 0.97, three matches
+  whole frames apart - units 36, 144 and 192 symbols - most aligned wins), `SignalTypeProbe` (channel module added
+  to the running FM chain with `ProcessingChain.addModule`), `HoverListenPlan.unlisted` and `forRecognised`,
+  `HoverListenLayer.recognised` (stops the FM channel, starts the digital one).
+- **Lessons from building it.**  Without its own low pass the detector matched P25 on idle FM noise hundreds of
+  times (Newton) - the Python measurement had filtered first.  Two matches were not enough (stray co-channel DMR
+  bursts on Newton).  P25 before DMR in a fixed order was wrong (repeating DMR bursts resemble P25 at a spacing that
+  is a multiple of 36 symbols).
+- Validation harness (not in the repo): `/tmp/det/DetRun.java` over the Audubon basebands in `logs` and
+  `logs\audubon`.  T-band channels at Audubon carry co-channel DMR: Waltham Police (P25), Swampscott Police (NBFM),
+  Newton Police (FM) and Salem State (DMR, with a brief P25) all show it.
+- CCSO South (Denmark P25): C4FM decodes 22% more voice frames than LSM on his recording.
+- Still open: Bridgton Fire carriers (waiting for a baseband with a real call plus the Denmark log), the Naples
+  Fire TDMA false cut (tone-coverage rule proposed), MASCO 464.6000 (DMR bursts found, playlist says NXDN),
+  Medford T3 939.2875 mostly idle.
+
 ## 2026-11-29 16:50 - `1.0.0-ap-28` delivered as `logs\ap-1.0.0-ap-28.patch` (not yet applied when written)
 
 - On ap-27 (`e325391f`, tree `af8988a8`, applied, built and pushed 11-29 13:45; not yet reported on a machine).
