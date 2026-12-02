@@ -3,6 +3,30 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-02 09:30 - `1.0.0-ap-35` delivered as `logs\ap-1.0.0-ap-35.patch` (not yet applied when written)
+
+- On ap-34 (`639e5736`, tree `d3fc5d24`).  Fixes the diagnostic, nothing else.
+- **Monson ap-34 run 12-02:** started 08:43, restarted 08:45:02, `Memory diagnostic unavailable` at 08:50:41
+  (`javax.management.ReflectionException`), stopped 09:12:27.  No report was logged.  27 minutes is too short to read
+  the leak from the heap figure: lowest use per 5 minutes went 12% to 16% of 2 GB, against 14% to about 24% over the
+  same span on 11-29.
+- **Cause, reproduced in the workspace:** `jlink` with the release module list gives a runtime whose
+  `com.sun.management:type=DiagnosticCommand` MBean has 1 operation (`jfrConfigure`); adding `jdk.jfr` gives 54
+  including `gcClassHistogram`.  Tried and no help: `jdk.management.agent`, `jdk.jcmd`, `jdk.attach`, `java.naming`,
+  `java.rmi`, `java.sql`, `java.security.jgss`.  Plain `gradlew runtime` builds a different image (default modules);
+  the release list is only applied by the `runtimeZip*` tasks, so test with `jlink` directly.
+- **Upstream 12-02:** master `44e5992d` = TETRA + #2650 Motorola Type II decoder (farewell-ladmin, analog voice only,
+  package `module/decode/moto`, `MOTOROLA_TYPE_II`, `decodeConfigMotorolaTypeII`) + #2852 + #2853 + #2854.  None
+  taken.  Onto `ap-1.0`: #2650 conflicts in 8 files, #2854 in 1 (`HDUMessage.java`), #2852/#2853 clean.  Dennis
+  commented on #2707 asking Armen to evaluate #2650 against his decoder and send a follow-up PR with what his adds.
+- **Type II comparison (source only, nothing run):** the fork adds P25 digital voice on digital grants, a site
+  number per channel, the low-speed data filter and a call time limit; upstream has about 50 message types, more
+  band plans (900 MHz, international, other-band), Radio Reference import, selectable de-emphasis, 13 test classes.
+  Demodulators differ (fork: Gardner timing recovery; upstream: five fixed phases).  Armen wants testing before any
+  reply: ap-33 on Summit 800 and Cambridge with baseband recording of the Type II control and traffic channels,
+  distant SmartZone sites added for weak-signal recordings, then an upstream build replayed over the same files.
+  No digital grants in the Cambridge 12-01 or Summit 800 11-26 logs.
+
 ## 2026-12-01 22:00 - `1.0.0-ap-34` delivered as `logs\ap-1.0.0-ap-34.patch` (not yet applied when written)
 
 - On ap-33 plus the docs commit (`566e34f3`, tree `0e884918`).  Diagnostic build for Monson only.

@@ -5,6 +5,25 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-35] - 2026-12-02
+
+Makes the ap-34 memory diagnostic work in the release build.  No other change.
+
+### Fixed
+- **The memory diagnostic logged nothing on Monson.**  ap-34 started there at 08:45 and at 08:50 logged
+  `Memory diagnostic unavailable ... javax.management.ReflectionException`.  The release runtime image is linked
+  from a fixed module list that did not include `jdk.jfr`, and without that module the JVM's diagnostic command
+  interface offers a single command (`jfrConfigure`) and not the class histogram.  A full JDK has the module, which
+  is why the unit test passed on the development PC and in the workspace.  Reproduced by linking a runtime with the
+  release module list: one command without `jdk.jfr`, 54 with it.  `jdk.jfr` is now in the list (about 1 MB).
+
+### Changed
+- The diagnostic checks at start-up whether the command is offered and says so in its first log line
+  ("enabled and available", or "unavailable" with what the runtime offers), so a run that can't report is known in
+  the first minute instead of after five.
+- A failure is logged with its causes.
+- Not tried on a machine.  The linked-runtime check was done on Linux, the release image is Windows.
+
 ## [1.0.0-ap-34] - 2026-12-01
 
 Diagnostic build to find a memory leak on Monson.  Builds on ap-33.  No change to decoding, audio or streaming.
