@@ -30,6 +30,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.management.MBeanOperationInfo;
 import javax.management.ObjectName;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,6 +53,8 @@ public class MemoryHistogramLogger
     private static final int GROWTH_COUNT = 20;
     private static final int APPLICATION_COUNT = 25;
     private static final String[] APPLICATION_PACKAGES = {"io.github.dsheirer.", "jmbe."};
+    private static final String DIAGNOSTIC_COMMAND = "com.sun.management:type=DiagnosticCommand";
+    private static final String HISTOGRAM_OPERATION = "gcClassHistogram";
     //Example:    1:        123456       7890123  [B (java.base@27.0.1)
     private static final Pattern ROW = Pattern.compile("^\\s*\\d+:\\s+(\\d+)\\s+(\\d+)\\s+(\\S+).*$");
 
@@ -74,7 +77,16 @@ public class MemoryHistogramLogger
     public void start()
     {
         stop();
-        LOGGER.info("Memory diagnostic enabled - heap contents are logged " + FIRST_REPORT_MINUTES +
+        String problem = unavailableReason();
+
+        if(problem != null)
+        {
+            mUnavailableLogged = true;
+            LOGGER.warn("Memory diagnostic unavailable - no reports will be logged: " + problem);
+            return;
+        }
+
+        LOGGER.info("Memory diagnostic enabled and available - heap contents are logged " + FIRST_REPORT_MINUTES +
             " minutes after start and then every " + REPORT_INTERVAL_MINUTES + " minutes");
         mHandle = ThreadPool.SCHEDULED.scheduleAtFixedRate(this::report, FIRST_REPORT_MINUTES,
             REPORT_INTERVAL_MINUTES, TimeUnit.MINUTES);
@@ -129,8 +141,56 @@ public class MemoryHistogramLogger
         catch(Throwable t)
         {
             mUnavailableLogged = true;
-            LOGGER.warn("Memory diagnostic unavailable - no further reports will be attempted: " + t);
+            LOGGER.warn("Memory diagnostic unavailable - no further reports will be attempted: " + describe(t));
         }
+    }
+
+    /**
+     * Checks, without taking a histogram, that the JVM offers the class histogram command.  A runtime image linked
+     * without the jdk.jfr module offers only one diagnostic command and not this one.
+     * @return null when the command is available, otherwise the reason that it is not
+     */
+    static String unavailableReason()
+    {
+        try
+        {
+            ObjectName name = new ObjectName(DIAGNOSTIC_COMMAND);
+            StringBuilder offered = new StringBuilder();
+
+            for(MBeanOperationInfo operation: ManagementFactory.getPlatformMBeanServer().getMBeanInfo(name)
+                .getOperations())
+            {
+                if(HISTOGRAM_OPERATION.equals(operation.getName()))
+                {
+                    return null;
+                }
+
+                offered.append(offered.length() == 0 ? "" : ", ").append(operation.getName());
+            }
+
+            return "this Java runtime does not offer the " + HISTOGRAM_OPERATION + " diagnostic command (it offers: " +
+                (offered.length() == 0 ? "none" : offered) + ")";
+        }
+        catch(Throwable t)
+        {
+            return describe(t);
+        }
+    }
+
+    /**
+     * An exception with its causes, on one line.
+     */
+    static String describe(Throwable throwable)
+    {
+        StringBuilder sb = new StringBuilder(String.valueOf(throwable));
+
+        for(Throwable cause = throwable.getCause(); cause != null && cause != cause.getCause();
+            cause = cause.getCause())
+        {
+            sb.append(" - caused by ").append(cause);
+        }
+
+        return sb.toString();
     }
 
     /**
@@ -140,8 +200,8 @@ public class MemoryHistogramLogger
      */
     static String histogram() throws Exception
     {
-        ObjectName name = new ObjectName("com.sun.management:type=DiagnosticCommand");
-        Object result = ManagementFactory.getPlatformMBeanServer().invoke(name, "gcClassHistogram",
+        ObjectName name = new ObjectName(DIAGNOSTIC_COMMAND);
+        Object result = ManagementFactory.getPlatformMBeanServer().invoke(name, HISTOGRAM_OPERATION,
             new Object[]{null}, new String[]{String[].class.getName()});
         return result == null ? "" : result.toString();
     }

@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class MemoryHistogramLoggerTest
@@ -111,6 +112,21 @@ public class MemoryHistogramLoggerTest
         String application = report.substring(report.indexOf("SDRTRUNK CLASSES"));
         assertTrue(application.indexOf("AudioSegment") < application.indexOf("tuner.Tuner"), application);
         assertFalse(application.contains("float[]"), application);
+    }
+
+    @Test
+    void commandIsAvailableOnAFullJdk()
+    {
+        assertNull(MemoryHistogramLogger.unavailableReason());
+    }
+
+    @Test
+    void describeIncludesTheCauses()
+    {
+        Exception exception = new IllegalStateException("outer", new NoSuchMethodException("inner"));
+        String described = MemoryHistogramLogger.describe(exception);
+        assertTrue(described.contains("outer"), described);
+        assertTrue(described.contains("caused by java.lang.NoSuchMethodException: inner"), described);
     }
 
     @Test
