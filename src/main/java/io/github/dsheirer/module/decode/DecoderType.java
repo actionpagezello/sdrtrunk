@@ -40,6 +40,7 @@ public enum DecoderType
     TETRA("TETRA", "TETRA", Protocol.TETRA),
     P25_PHASE1("P25 Phase 1", "P25-1", Protocol.APCO25),
     P25_PHASE2("P25 Phase 2", "P25-2", Protocol.APCO25_PHASE2),
+    MOTOROLA_TYPE_II("Motorola Type II", "Moto T2", Protocol.MOTOROLA_TYPE_II),
 
     //Auxiliary Decoders
     CTCSS("Continuous Tone-Coded Squelch (CTCSS)", "CTCSS", Protocol.CTCSS),
@@ -76,6 +77,7 @@ public enum DecoderType
         DecoderType.P25_PHASE1,
         DecoderType.P25_PHASE2,
         DecoderType.PASSPORT,
+        DecoderType.MOTOROLA_TYPE_II,
         DecoderType.SMARTNET,
         DecoderType.EDACS,
         DecoderType.TETRA);
@@ -89,7 +91,7 @@ public enum DecoderType
     /**
      * Decoders that produce a (recordable) bitstream
      */
-    public static final EnumSet<DecoderType> BITSTREAM_DECODERS = EnumSet.of(DecoderType.DMR,
+    public static final EnumSet<DecoderType> BITSTREAM_DECODERS = EnumSet.of(DecoderType.DMR, DecoderType.MOTOROLA_TYPE_II,
         DecoderType.MPT1327, DecoderType.NXDN, DecoderType.P25_PHASE1, DecoderType.P25_PHASE2, DecoderType.TETRA);
 
     /**
