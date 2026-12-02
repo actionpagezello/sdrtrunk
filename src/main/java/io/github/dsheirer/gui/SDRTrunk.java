@@ -37,6 +37,7 @@ import io.github.dsheirer.log.ApplicationLog;
 import io.github.dsheirer.map.MapService;
 import io.github.dsheirer.module.log.EventLogManager;
 import io.github.dsheirer.monitor.DiagnosticMonitor;
+import io.github.dsheirer.monitor.MemoryHistogramLogger;
 import io.github.dsheirer.monitor.ResourceMonitor;
 import io.github.dsheirer.playlist.PlaylistManager;
 import io.github.dsheirer.settings.Settings;
@@ -72,6 +73,7 @@ public class SDRTrunk implements Listener<TunerEvent>
     private AudioRecordingManager mAudioRecordingManager;
     private AudioStreamingManager mAudioStreamingManager;
     private DiagnosticMonitor mDiagnosticMonitor;
+    private final MemoryHistogramLogger mMemoryHistogramLogger = new MemoryHistogramLogger();
     private IconModel mIconModel = new IconModel();
     private PlaylistManager mPlaylistManager;
     private MainWindow mMainWindow;
@@ -143,6 +145,7 @@ public class SDRTrunk implements Listener<TunerEvent>
         mDiagnosticMonitor = new DiagnosticMonitor(mSettings, mPlaylistManager.getChannelProcessingManager(),
                 mTunerManager, headless);
         mDiagnosticMonitor.start();
+        mMemoryHistogramLogger.start();
 
         if(!headless)
         {
@@ -306,6 +309,7 @@ public class SDRTrunk implements Listener<TunerEvent>
     {
         mLog.info("Application shutdown started ...");
         mDiagnosticMonitor.stop();
+        mMemoryHistogramLogger.stop();
         mLog.info("Stopping spectral display ...");
 
         if(mMainWindow != null)
