@@ -3,6 +3,30 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-01 22:00 - `1.0.0-ap-34` delivered as `logs\ap-1.0.0-ap-34.patch` (not yet applied when written)
+
+- On ap-33 plus the docs commit (`566e34f3`, tree `0e884918`).  Diagnostic build for Monson only.
+- **Monson memory leak (ap-27, 11-29).**  Measured from the heap figure on every log line: lowest use per 20 minutes
+  rose from 14% of 2 GB at 14:11 to 96% of 4 GB at 20:40, about 570 MB an hour and steady while the hourly call count
+  doubled and halved.  22 `OutOfMemoryError` from 20:55:22, last log line 20:57:02, nothing until the restart on 12-01
+  17:35.  Rolled back to ap-14 at 17:40 on 12-01 (channels started by hand at 18:21); flat since.  Sample drops, queue
+  overflows and "unable to allocate new tuner channel" all began after 90% and are effects.
+- **Clean elsewhere:** Cambridge ap-26 11-29 11:59 to 12-01 21:23 at 11-12% of 1 GB; Audubon ap-33 11-30 07:15 to
+  12-01 21:21 at 12-19% of 1 GB (few calls); Denmark ap-26 16-19% of 2 GB over 2 h 40 min.
+- **Ruled out:** the ap-27 patch (equalizer bands and fixed filters only); Code 3 Stream backlog (queue depth never
+  above 2, 943 of 943 uploads accepted).  Not ruled out: JMBE 2.1.1 under the JMBE 3 interface, LTR, FM beside
+  Type II, Virtual Audio Cable output, anything else between ap-15 and ap-26 that only Monson's playlist exercises.
+- **ap-34:** `monitor/MemoryHistogramLogger` (the JVM's `gcClassHistogram` diagnostic command through the platform
+  MBean server, first report at 5 minutes, then every 30), started and stopped in `SDRTrunk`.  The runtime image
+  already contains `jdk.management` (ResourceMonitor uses `com.sun.management`), which provides the command.
+- **Next:** run ap-34 on Monson for about two hours with the playlist folder backed up, send the log, read the
+  "GREW THE MOST" section of the last report, then put Monson back on ap-14.
+- Upstream 12-01: master still `5a98ab4c` (TETRA, #2862), not taken.  PRs #2861 and #2771 no response.  New open
+  PRs from Matthew Kaufman: #2864, #2866, #2868, #2869.  #2706 and #2707 conflict with master.
+- Workspace this session: `/home/claude/w/sdrtrunk`, JDK from
+  `https://download.bell-sw.com/java/27.0.1+11/bellsoft-jdk27.0.1+11-linux-amd64-full.tar.gz` at `/home/claude/jdk27`,
+  `/home/claude/gw.sh`.  Scripts and harnesses from the session before are in `logs\workspace-handoff`.
+
 ## 2026-11-30 07:10 - end of session: ap-33 on Audubon, Hover Listen upstream as PR #2861
 
 - **Fork:** `ap-1.0` = `c4919b33` (ap-33, tree `48c9de78`, 1077 tests), applied, built and pushed.  Audubon runs

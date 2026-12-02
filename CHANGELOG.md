@@ -5,6 +5,31 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-34] - 2026-12-01
+
+Diagnostic build to find a memory leak on Monson.  Builds on ap-33.  No change to decoding, audio or streaming.
+
+### Why
+- Monson ran out of memory on ap-27 (2026-11-29): memory in use after each collection rose by about 570 MB an hour
+  from the start at 14:11, the first `OutOfMemoryError: Java heap space` came at 20:55 with the heap at its 4 GB
+  limit, and the application then logged nothing for 44 hours 38 minutes without exiting.  The same machine was flat
+  on ap-9 and ap-14 before and after.
+- Not seen elsewhere: Cambridge on ap-26 was flat for 57 hours (about 63,000 calls a day), Audubon on ap-33 flat for
+  38 hours (about 130 calls a day), Denmark on ap-26 flat for 2 hours 40 minutes.
+- The ap-27 change itself holds no data.  What leaks was not found from the logs.  Monson differs from the clean
+  machines in the JMBE library (2.1.1), LTR channels, FM channels beside Type II trunking, audio to a Virtual Audio
+  Cable line, and Code 3 Stream uploads.
+
+### Added
+- **Memory diagnostic in the application log.**  Five minutes after start and then every 30 minutes, a
+  `MemoryHistogramLogger` entry lists what is in memory after a full collection: the 20 classes using the most
+  memory, the 20 that grew the most since the previous report, and the 25 sdrtrunk classes with the most instances,
+  each with its change since the previous report.
+- Taking the report pauses the application for the length of a full collection (logged as "took N ms").  It is meant
+  for the machine under test, not for the fleet.  It is always on in this build and is to be removed or put behind a
+  setting once the leak is found.
+- Not tried on a machine.
+
 ## [1.0.0-ap-33] - 2026-11-30
 
 Hover Listen fixes from the Audubon log of 2026-11-29 (89 hovers on ap-32).  Builds on ap-32.
