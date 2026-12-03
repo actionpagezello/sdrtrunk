@@ -90,6 +90,11 @@ public class SampleDropMonitorTest
         {
             return mMonitor.getTotalDroppedSamples();
         }
+
+        void reset()
+        {
+            mMonitor.reset();
+        }
     }
 
     @Test
@@ -143,6 +148,27 @@ public class SampleDropMonitorTest
         stream.pause(10);
         stream.run(20);
         assertEquals(0, stream.dropped());
+    }
+
+    /**
+     * Upstream #2858 (ap-37): a tuner that only carries traffic channels stops its stream between calls and often
+     * starts it again within the 2 second restart gap.  The stopped time is dropped samples unless the monitor is reset.
+     */
+    @Test
+    void aStreamStoppedForLessThanTheRestartGapIsADropUnlessTheMonitorIsReset()
+    {
+        Stream withoutReset = new Stream(0, 0);
+        withoutReset.run(20);
+        withoutReset.pause(1);
+        withoutReset.run(20);
+        assertTrue(withoutReset.dropped() > 0);
+
+        Stream withReset = new Stream(0, 0);
+        withReset.run(20);
+        withReset.pause(1);
+        withReset.reset();
+        withReset.run(20);
+        assertEquals(0, withReset.dropped());
     }
 
     /**

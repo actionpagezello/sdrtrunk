@@ -857,6 +857,13 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
 
         try
         {
+            //Tuners stop the sample stream when the last listener is removed and start it again for the first
+            //listener, so the time the stream was stopped isn't dropped samples (upstream #2858).
+            if(mSampleDropMonitor != null && !mNativeBufferBroadcaster.hasListeners())
+            {
+                mSampleDropMonitor.reset();
+            }
+
             mNativeBufferBroadcaster.addListener(listener);
         }
         finally
