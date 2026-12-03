@@ -20,6 +20,8 @@
 package io.github.dsheirer.monitor;
 
 import io.github.dsheirer.monitor.MemoryHistogramLogger.Entry;
+import io.github.dsheirer.settings.diagnostics.DiagnosticsCategory;
+import io.github.dsheirer.settings.diagnostics.LogLevelController;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -136,5 +138,42 @@ public class MemoryHistogramLoggerTest
         assertTrue(entries.size() > 50, "classes in the live histogram: " + entries.size());
         assertTrue(entries.stream().anyMatch(entry -> entry.className().equals("java.lang.String")));
         assertTrue(entries.stream().anyMatch(entry -> entry.className().equals("byte[]")));
+    }
+
+    @Test
+    void theReportIsOffUntilSwitchedOnAndStopsWhenSwitchedOff()
+    {
+        assertFalse(MemoryHistogramLogger.isEnabled(), "Nothing is scheduled by default");
+        MemoryHistogramLogger.setEnabled(true);
+
+        try
+        {
+            assertTrue(MemoryHistogramLogger.isEnabled());
+            MemoryHistogramLogger.setEnabled(true);
+            assertTrue(MemoryHistogramLogger.isEnabled());
+        }
+        finally
+        {
+            MemoryHistogramLogger.setEnabled(false);
+        }
+
+        assertFalse(MemoryHistogramLogger.isEnabled());
+    }
+
+    @Test
+    void theDiagnosticsSwitchStartsAndStopsTheReportInsteadOfChangingALogLevel()
+    {
+        LogLevelController.apply(DiagnosticsCategory.MEMORY_REPORT, true);
+
+        try
+        {
+            assertTrue(MemoryHistogramLogger.isEnabled());
+        }
+        finally
+        {
+            LogLevelController.apply(DiagnosticsCategory.MEMORY_REPORT, false);
+        }
+
+        assertFalse(MemoryHistogramLogger.isEnabled());
     }
 }

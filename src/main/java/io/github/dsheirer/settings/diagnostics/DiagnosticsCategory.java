@@ -42,7 +42,9 @@ public enum DiagnosticsCategory
     EDACS("EDACS / ProVoice decoder", "io.github.dsheirer.module.decode.edacs"),
     NBFM_AUDIO("NBFM / audio output", "io.github.dsheirer.audio"),
     CTCSS_DCS("CTCSS / DCS squelch codes", "io.github.dsheirer.module.decode.nbfm"),
-    HUM_ANALYSIS("Mains hum analysis (audio)", "io.github.dsheirer.dsp.audio");
+    HUM_ANALYSIS("Mains hum analysis (audio)", "io.github.dsheirer.dsp.audio"),
+    //ap-36: not a debug logging subsystem - turns the memory report itself on and off, see LogLevelController
+    MEMORY_REPORT("Memory report", "io.github.dsheirer.monitor.MemoryHistogramLogger");
 
     private final String mDisplayName;
     private final String mLoggerName;

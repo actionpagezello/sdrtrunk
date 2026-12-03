@@ -56,6 +56,11 @@ public class DiagnosticsSettingsPage extends SettingsPage
 
         for(DiagnosticsCategory category: DiagnosticsCategory.values())
         {
+            if(category == DiagnosticsCategory.MEMORY_REPORT)
+            {
+                continue; //Not debug logging: it has its own section below and All Subsystems leaves it alone
+            }
+
             ToggleSwitch toggle = new ToggleSwitch();
             toggle.setSelected(mDiagnosticsSettings.isEnabled(category));
             toggle.selectedProperty().addListener((observable, oldValue, enabled) -> {
@@ -70,6 +75,18 @@ public class DiagnosticsSettingsPage extends SettingsPage
             mToggles.put(category, toggle);
             categories.addRow(category.getDisplayName(), toggle).help("Logger " + category.getLoggerName());
         }
+
+        SettingsSection memory = addSection("Memory");
+        memory.addHelp("For finding a memory leak.  When on, the log gets a report of what is using memory 5 minutes " +
+            "after it is switched on and then every 30 minutes.  Each report pauses the application for a fraction " +
+            "of a second.  Off, nothing runs and nothing is logged.  Takes effect immediately.");
+        ToggleSwitch memoryToggle = new ToggleSwitch();
+        memoryToggle.setSelected(mDiagnosticsSettings.isEnabled(DiagnosticsCategory.MEMORY_REPORT));
+        memoryToggle.selectedProperty().addListener((observable, oldValue, enabled) -> {
+            mDiagnosticsSettings.setEnabled(DiagnosticsCategory.MEMORY_REPORT, enabled);
+            LogLevelController.apply(DiagnosticsCategory.MEMORY_REPORT, enabled);
+        });
+        memory.addRow(DiagnosticsCategory.MEMORY_REPORT.getDisplayName(), memoryToggle);
 
         syncAllToggle();
     }
@@ -111,7 +128,7 @@ public class DiagnosticsSettingsPage extends SettingsPage
     {
         boolean allOn = true;
 
-        for(DiagnosticsCategory category: DiagnosticsCategory.values())
+        for(DiagnosticsCategory category: mToggles.keySet())
         {
             if(!mDiagnosticsSettings.isEnabled(category))
             {

@@ -73,7 +73,6 @@ public class SDRTrunk implements Listener<TunerEvent>
     private AudioRecordingManager mAudioRecordingManager;
     private AudioStreamingManager mAudioStreamingManager;
     private DiagnosticMonitor mDiagnosticMonitor;
-    private final MemoryHistogramLogger mMemoryHistogramLogger = new MemoryHistogramLogger();
     private IconModel mIconModel = new IconModel();
     private PlaylistManager mPlaylistManager;
     private MainWindow mMainWindow;
@@ -145,7 +144,6 @@ public class SDRTrunk implements Listener<TunerEvent>
         mDiagnosticMonitor = new DiagnosticMonitor(mSettings, mPlaylistManager.getChannelProcessingManager(),
                 mTunerManager, headless);
         mDiagnosticMonitor.start();
-        mMemoryHistogramLogger.start();
 
         if(!headless)
         {
@@ -309,7 +307,7 @@ public class SDRTrunk implements Listener<TunerEvent>
     {
         mLog.info("Application shutdown started ...");
         mDiagnosticMonitor.stop();
-        mMemoryHistogramLogger.stop();
+        MemoryHistogramLogger.setEnabled(false);
         mLog.info("Stopping spectral display ...");
 
         if(mMainWindow != null)

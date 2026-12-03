@@ -58,6 +58,7 @@ public class MemoryHistogramLogger
     //Example:    1:        123456       7890123  [B (java.base@27.0.1)
     private static final Pattern ROW = Pattern.compile("^\\s*\\d+:\\s+(\\d+)\\s+(\\d+)\\s+(\\S+).*$");
 
+    private static final MemoryHistogramLogger INSTANCE = new MemoryHistogramLogger();
     private ScheduledFuture<?> mHandle;
     private Map<String,Entry> mPrevious;
     private long mPreviousTimestamp;
@@ -72,11 +73,47 @@ public class MemoryHistogramLogger
     public record Entry(String className, long instances, long bytes) {}
 
     /**
+     * Turns the application's memory report on or off (Settings > Diagnostics).  Off, the default, nothing is
+     * scheduled and nothing is logged.  On, the first report follows FIRST_REPORT_MINUTES later.
+     * @param enabled true to start the periodic reports, false to stop them
+     */
+    public static void setEnabled(boolean enabled)
+    {
+        synchronized(INSTANCE)
+        {
+            if(enabled)
+            {
+                if(INSTANCE.mHandle == null)
+                {
+                    INSTANCE.start();
+                }
+            }
+            else if(INSTANCE.mHandle != null)
+            {
+                INSTANCE.stop();
+                LOGGER.info("Memory diagnostic disabled");
+            }
+        }
+    }
+
+    /**
+     * @return true while the application's periodic reports are scheduled
+     */
+    public static boolean isEnabled()
+    {
+        synchronized(INSTANCE)
+        {
+            return INSTANCE.mHandle != null;
+        }
+    }
+
+    /**
      * Starts the periodic reports.
      */
     public void start()
     {
         stop();
+        mUnavailableLogged = false;
         String problem = unavailableReason();
 
         if(problem != null)
@@ -102,6 +139,8 @@ public class MemoryHistogramLogger
             mHandle.cancel(false);
             mHandle = null;
         }
+
+        mPrevious = null;
     }
 
     /**

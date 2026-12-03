@@ -23,6 +23,7 @@ package io.github.dsheirer.settings.diagnostics;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
+import io.github.dsheirer.monitor.MemoryHistogramLogger;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -57,6 +58,13 @@ public final class LogLevelController
      */
     public static void apply(DiagnosticsCategory category, boolean enabled)
     {
+        if(category == DiagnosticsCategory.MEMORY_REPORT)
+        {
+            //ap-36: this one is not a log level - it starts and stops the half-hourly memory report
+            MemoryHistogramLogger.setEnabled(enabled);
+            return;
+        }
+
         try
         {
             LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
