@@ -24,6 +24,7 @@ import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
+import io.github.dsheirer.module.decode.moto.type.NoiseReduction;
 import io.github.dsheirer.module.decode.moto.type.BandplanType;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 
@@ -41,6 +42,7 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
     public static final AnalogDeemphasis ANALOG_DEEMPHASIS_DEFAULT = AnalogDeemphasis.US_150;
     public static final int SITE_ANY = 0;
     public static final int SITE_MAXIMUM = 64;
+    public static final NoiseReduction NOISE_REDUCTION_DEFAULT = NoiseReduction.OFF;
 
     private BandplanType mBandplanType = BandplanType.EIGHT_HUNDRED_REBANDED;
     private double mObtBaseFrequency;
@@ -50,6 +52,7 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
     private AnalogDeemphasis mAnalogDeemphasis = ANALOG_DEEMPHASIS_DEFAULT;
     private int mSite = SITE_ANY;
     private boolean mDigitalVoice;
+    private NoiseReduction mNoiseReduction = NOISE_REDUCTION_DEFAULT;
 
     /**
      * Constructs an instance
@@ -180,6 +183,20 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
     public void setDigitalVoice(boolean digitalVoice)
     {
         mDigitalVoice = digitalVoice;
+    }
+
+    /**
+     * Background noise reduction applied to analog voice on the traffic channels.
+     */
+    @JacksonXmlProperty(isAttribute = false, localName = "noise_reduction")
+    public NoiseReduction getNoiseReduction()
+    {
+        return mNoiseReduction;
+    }
+
+    public void setNoiseReduction(NoiseReduction noiseReduction)
+    {
+        mNoiseReduction = noiseReduction != null ? noiseReduction : NOISE_REDUCTION_DEFAULT;
     }
 
     @JsonIgnore
