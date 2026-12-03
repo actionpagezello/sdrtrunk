@@ -3,6 +3,14 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-03 10:50 - `1.0.0-ap-37` delivered as `logs\ap-1.0.0-ap-37.patch` (not yet applied when written)
+
+- On `9e1c7039` (ap-36 plus the docs commit).  Three commits: upstream #2858 fitted by hand, the noise reduction
+  strength, the version commit.  1122 tests in the workspace.
+- Noise reduction: `NoiseReduction` enum (Off / Gentle 9 dB / Strong 18 dB), playlist attribute `noise_reduction`;
+  ap-36's `background_noise_reduction="true"` is read as Strong and no longer written.
+- Not yet run on a machine.  Summit 800's Metro Boston channel should open as Strong after the update.
+
 ## 2026-12-03 10:30 - ap-36 running on Summit 800; waiting on Dennis; ap-37 list started
 
 - `ap-1.0` = `ce6345d5` (ap-36), applied, built and pushed 12-02 22:39.  This entry is a docs-only commit on top.

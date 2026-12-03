@@ -5,6 +5,26 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-37] - 2026-12-03
+
+The Type II background noise reduction gets a strength, and one upstream fix.  Builds on ap-36.
+
+### Changed
+- **Background noise reduction is now Off / Gentle / Strong** in the Type II channel editor, in place of the on/off
+  switch.  Gentle turns the background down by up to 9 dB and Strong by up to 18 dB; Strong is what "on" was in ap-36.
+  A channel saved with the switch on by ap-36 opens as Strong, and off as Off.  The setting belongs to the control
+  channel, so it covers every analog call of that site; it is not per talkgroup.  P25 digital calls are not touched.
+- Why both: on clean calls Armen preferred Strong (two calls, 12-03: pauses 15.8 and 7.5 dB quieter, against 8.7 and
+  5.8 dB for Gentle).  On a call whose own background changes while it plays (BAPERN C, 12-02 21:30:35) every
+  version sounded slightly pixelated and Gentle was the least bad.  A site with a lot of such audio can be set to
+  Gentle.
+- Note: a playlist saved by ap-37 and opened again in ap-36 comes up with the noise reduction off.
+
+### Upstream fix taken
+- **#2858** Sample drop monitor: a tuner that stops its sample stream between calls and starts it again within two
+  seconds no longer has the stopped time counted as dropped samples.  The fork's monitor differs from upstream's, so
+  the change was fitted by hand: `SampleDropMonitor.reset()`, called when a tuner's first listener is added.
+
 ## [1.0.0-ap-36] - 2026-12-02
 
 Background noise reduction for Motorola Type II analog voice (off by default), the memory report moved behind a
