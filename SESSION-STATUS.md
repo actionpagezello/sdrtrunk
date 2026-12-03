@@ -3,6 +3,23 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-02 22:30 - `1.0.0-ap-36` delivered as `logs\ap-1.0.0-ap-36.patch` (not yet applied when written)
+
+- On ap-35 (`0b86e13b`, tree `39d05e41`).  Four commits: upstream #2852, upstream #2853, the noise reduction and
+  memory switch, and the version commit.
+- **Background noise reduction** (Type II analog voice, switch in the channel editor, off by default):
+  `BackgroundNoiseProfile` (one per system/site/channel name, shared by the site's voice channels) and
+  `BackgroundNoiseReducer` (in `FMDemodulatorModule` after the low-speed data filter, before the equalizer).
+  Figures in CHANGELOG.  Not yet run on a machine: turn it on for Metro Boston on Summit 800 first and listen.
+- **Memory report** is now Settings > Diagnostics (Logging) > Memory, off by default.
+- **What led here (2026-12-02):** the background "whirl" on MSP analog Type II calls is at 350 to 500 Hz and is in
+  the transmitted signal: a Motorola MX800 on the same system has it too, with the same tones (272, 328, 360, 480,
+  720 Hz).  It does not repeat and cannot be predicted from the data, so it cannot be cancelled; a filter that
+  removes it (stop 400 / pass 500 Hz) makes the voice tinny.  Armen's choices by ear: the current filter for voice,
+  +4 dB of treble above 1.5 kHz (set in the equalizer: 1100 +0.5, 1250 +1, 1400 +1.5, 1600 +2.5, 1800 +3, 2050
+  +3.5, 2350 to 3000 +4), and the noise reduction at its strong setting.
+- **Still open:** reply to Dennis on #2707 (drafted, not posted); TETRA, #2650 and #2854 not taken.
+
 ## 2026-12-02 09:30 - `1.0.0-ap-35` delivered as `logs\ap-1.0.0-ap-35.patch` (not yet applied when written)
 
 - On ap-34 (`639e5736`, tree `d3fc5d24`).  Fixes the diagnostic, nothing else.

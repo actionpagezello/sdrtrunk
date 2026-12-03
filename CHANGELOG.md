@@ -5,6 +5,50 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-36] - 2026-12-02
+
+Background noise reduction for Motorola Type II analog voice (off by default), the memory report moved behind a
+switch (off by default), and two upstream fixes.  Builds on ap-35.
+
+### Added
+- **Background noise reduction on Type II analog voice channels.**  A switch in the Type II channel editor, off by
+  default.  When on, the fork learns the site's steady background sound (the low-speed data that reaches into the
+  voice band, transmitter hum, hiss) from the ends of calls, where the transmitter is still up and nobody is
+  talking, and turns that sound down by up to 18 dB wherever the voice is not louder than it.
+  - It learns per site and keeps learning.  The first calls after the channel starts are not changed: two call
+    endings of at least half a second have to be learned first (call 3 to 6 in the recordings below).
+  - An ending more than 6 dB from the learned level is not learned (static, or a voice that ran to the end).  Five
+    such endings in a row start the learning again.
+  - P25 digital calls on the same system are not touched.  The audio is delayed by 64 ms.
+  - The equalizer comes after it, so a treble lift set there is not undone.
+- **Measured** on 132 calls recorded on 2026-12-02, replayed in order through the code of this build: the pauses
+  came out 11.6 dB quieter on Metro Boston (Summit 800, 64 calls processed), 16.1 dB on Central MA (Summit 800, 19)
+  and 14.8 dB on Boston (Cambridge, 38), and the speech level changed by 0.02, 0.23 and 0.07 dB (worst single call
+  2.7 dB, on Central MA).  A transmission with nobody talking matches the background and is turned down whole (two
+  such calls, 14 and 18 dB).
+- **Listened to** by Armen as files made by a prototype with the same method: preferred to the unprocessed audio
+  on Metro Boston, Central MA and Boston.  An earlier test that learned from a 0.14 second ending on Central MA
+  gave a faint broken-up, digital sound in the background; the half-second rule is there for that.  Not yet heard
+  live from this build.
+
+### Changed
+- **The memory report is off unless switched on.**  ap-34 and ap-35 logged the heap contents every 30 minutes on
+  every machine.  It is now a switch, Settings > Diagnostics (Logging) > Memory > Memory report, off by default.
+  Off, nothing is scheduled, nothing is collected and nothing is logged.  Switching it on takes effect at once (first
+  report 5 minutes later, then every 30 minutes) and switching it off stops it at once; no restart.  "All
+  subsystems" on that page does not change it.
+- Monson on ap-35 with JMBE 3.1.0 ran 8 hours 51 minutes on 2026-12-02 with no leak: 207 MB in use after a full
+  collection at the start, 351 MB at the end, of which 80 MB arrived at once when the playlist editor was opened,
+  and about 1 MB an hour over the last three hours.  The leak of ap-27 (about 570 MB an hour) was with JMBE 2.1.1.
+
+### Upstream fixes taken
+- **#2852** P25: the TSBK and PDU header checksum corrects every single-bit error.
+- **#2853** DMR: the CRC-CCITT check applies the inversion and checks the data type mask exactly.
+
+### Not changed
+- The low-speed data filter.  A sharper one (everything below 285 Hz removed, full level by 335 Hz) took 15 to 20 dB
+  more off the tones at 250 to 272 Hz in the pauses; Armen heard no difference, so it was left as it is.
+
 ## [1.0.0-ap-35] - 2026-12-02
 
 Makes the ap-34 memory diagnostic work in the release build.  No other change.
