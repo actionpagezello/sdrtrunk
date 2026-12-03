@@ -24,23 +24,33 @@ import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
 import io.github.dsheirer.protocol.Protocol;
 
 /**
- * AP-fork (EDACS): EDACS Extended Addressing group (16 bits, decimal as Radio Reference lists it).
+ * EDACS talkgroup identifier, a 16-bit value on an Extended Addressing system.  Talkgroup 0 is the system all call.
  */
 public class EDACSTalkgroup extends TalkgroupIdentifier
 {
-    public EDACSTalkgroup(Integer value, Role role)
+    public static final int ALLCALL_TALKGROUP = 0;
+
+    /**
+     * Constructs an instance
+     * @param value of the talkgroup
+     */
+    public EDACSTalkgroup(int value)
     {
-        super(value, role);
+        super(value, Role.TO);
+    }
+
+    /**
+     * Every value is a talkgroup: 0 is the system all call.
+     */
+    @Override
+    public boolean isValid()
+    {
+        return true;
     }
 
     @Override
     public Protocol getProtocol()
     {
         return Protocol.EDACS;
-    }
-
-    public static EDACSTalkgroup createTo(int value)
-    {
-        return new EDACSTalkgroup(value, Role.TO);
     }
 }

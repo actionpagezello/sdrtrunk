@@ -64,6 +64,15 @@ import io.github.dsheirer.module.decode.dmr.channel.DmrRestLsn;
 import io.github.dsheirer.module.decode.dmr.message.DMRMessage;
 import io.github.dsheirer.module.decode.dmr.message.filter.DmrMessageFilterSet;
 import io.github.dsheirer.module.decode.event.DecodeEvent;
+import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.EDACSAnalogTrafficDecoderState;
+import io.github.dsheirer.module.decode.edacs.EDACSDecoder;
+import io.github.dsheirer.module.decode.edacs.EDACSDecoderState;
+import io.github.dsheirer.module.decode.edacs.EDACSMessageFilter;
+import io.github.dsheirer.module.decode.edacs.EDACSProVoiceAudioModule;
+import io.github.dsheirer.module.decode.edacs.EDACSProVoiceDecoder;
+import io.github.dsheirer.module.decode.edacs.EDACSTrafficChannelManager;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.decode.fleetsync2.Fleetsync2Decoder;
 import io.github.dsheirer.module.decode.fleetsync2.Fleetsync2DecoderState;
 import io.github.dsheirer.module.decode.fleetsync2.FleetsyncMessageFilter;
@@ -123,12 +132,6 @@ import io.github.dsheirer.module.decode.p25.phase2.message.P25P2Message;
 import io.github.dsheirer.module.decode.p25.phase2.message.filter.P25P2MessageFilterSet;
 import io.github.dsheirer.dsp.filter.equalizer.GraphicEqualizer;
 import io.github.dsheirer.dsp.squelch.NoiseSquelch;
-import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
-import io.github.dsheirer.module.decode.edacs.EDACSDecoder;
-import io.github.dsheirer.module.decode.edacs.EDACSDecoderState;
-import io.github.dsheirer.module.decode.edacs.EDACSTrafficChannelManager;
-import io.github.dsheirer.module.decode.edacs.provoice.ProVoiceAudioModule;
-import io.github.dsheirer.module.decode.edacs.provoice.ProVoiceDecoder;
 import io.github.dsheirer.module.decode.smartnet.BackgroundNoiseProfile;
 import io.github.dsheirer.module.decode.smartnet.BackgroundNoiseReducer;
 import io.github.dsheirer.module.decode.smartnet.DecodeConfigSmartNet;
@@ -223,6 +226,10 @@ public class DecoderFactory
                 processDMR(channel, settings, modules, aliasList, (DecodeConfigDMR)decodeConfig,
                     trafficChannelManager, channelDescriptor);
                 break;
+            case EDACS:
+                processEDACS(settings, channel, modules, aliasList, decodeConfig, trafficChannelManager,
+                    channelDescriptor);
+                break;
             case LTR:
                 processLTRStandard(channel, modules, aliasList, (DecodeConfigLTRStandard) decodeConfig);
                 break;
@@ -244,10 +251,6 @@ public class DecoderFactory
                 break;
             case SMARTNET: //AP-fork
                 processSmartNet(channel, modules, aliasList, channelType, (DecodeConfigSmartNet)decodeConfig,
-                    settings);
-                break;
-            case EDACS: //AP-fork
-                processEDACS(channel, modules, aliasList, channelType, (DecodeConfigEDACS)decodeConfig,
                     settings);
                 break;
             case P25_PHASE1:
@@ -628,75 +631,6 @@ public class DecoderFactory
     }
 
     /**
-     * AP-fork (EDACS): EDACS Extended Addressing.  The control channel decodes the outbound control channel and starts
-     * a voice (traffic) channel for each call: ProVoice voice decoded through the JMBE IMBE codec, or analog FM.
-     */
-    private static void processEDACS(Channel channel, List<Module> modules, AliasList aliasList,
-                                     ChannelType channelType, DecodeConfigEDACS config, Settings settings)
-    {
-        if(channelType == ChannelType.STANDARD)
-        {
-            modules.add(new EDACSDecoder(config.getSystemKey()));
-            EDACSTrafficChannelManager trafficChannelManager = new EDACSTrafficChannelManager(channel);
-            modules.add(trafficChannelManager);
-            EDACSDecoderState edacsState = new EDACSDecoderState(channelType, trafficChannelManager, config);
-            edacsState.setAliasList(aliasList);
-            modules.add(edacsState);
-
-            if(channel.getSourceConfiguration() instanceof SourceConfigTunerMultipleFrequency sctmf &&
-                sctmf.hasMultipleFrequencies())
-            {
-                List<State> activeStates = new ArrayList<>();
-                activeStates.add(State.CONTROL);
-                modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay()));
-            }
-        }
-        else if(config.getVoiceMode() == DecodeConfigEDACS.VoiceMode.ANALOG)
-        {
-            AudioModule audioModule = new AudioModule(aliasList, AbstractAudioModule.DEFAULT_TIMESLOT,
-                config.getCallTimeoutSeconds() * 1000L + 5000, highPassFilter());
-            audioModule.setAudioHangtimeMs(config.getAudioHangtimeMs());
-            modules.add(audioModule);
-
-            SourceType sourceType = channel.getSourceConfiguration().getSourceType();
-
-            if(sourceType == SourceType.TUNER || sourceType == SourceType.TUNER_MULTIPLE_FREQUENCIES)
-            {
-                FMDemodulatorModule demodulator = new FMDemodulatorModule(FM_CHANNEL_BANDWIDTH, new NoiseSquelch(
-                    NoiseSquelch.DEFAULT_NOISE_OPEN_THRESHOLD, NoiseSquelch.DEFAULT_NOISE_CLOSE_THRESHOLD,
-                    NoiseSquelch.DEFAULT_HYSTERESIS_OPEN_THRESHOLD, NoiseSquelch.DEFAULT_HYSTERESIS_CLOSE_THRESHOLD));
-                demodulator.setCarrierSquelch(true);
-                demodulator.setGraphicEqualizer(edacsEqualizer(config));
-                modules.add(demodulator);
-            }
-
-            modules.add(new EDACSDecoderState(channelType, null, config));
-        }
-        else
-        {
-            modules.add(new ProVoiceDecoder());
-            ProVoiceAudioModule audioModule = new ProVoiceAudioModule(settings, aliasList);
-            audioModule.setAudioHangtimeMs(config.getAudioHangtimeMs());
-            audioModule.setGraphicEqualizer(edacsEqualizer(config));
-            modules.add(audioModule);
-            modules.add(new EDACSDecoderState(channelType, null, config));
-        }
-    }
-
-    private static GraphicEqualizer edacsEqualizer(DecodeConfigEDACS config)
-    {
-        if(!config.isGraphicEQEnabled())
-        {
-            return null;
-        }
-
-        GraphicEqualizer equalizer = new GraphicEqualizer(8000.0);
-        equalizer.setBandGains(config.getGraphicEQBandGains());
-        equalizer.setEnabled(true);
-        return equalizer;
-    }
-
-    /**
      * Creates decoder modules for MPT-1327 decoder
      * @param channelMapModel to use in calculating traffic channel frequencies
      * @param channel configuration
@@ -785,6 +719,70 @@ public class DecoderFactory
         if(channel.getSourceConfiguration().getSourceType() == SourceType.TUNER)
         {
             modules.add(new FMDemodulatorModule(FM_CHANNEL_BANDWIDTH));
+        }
+    }
+
+    /**
+     * Creates decoder modules for an EDACS control channel or traffic channel
+     * @param settings instance
+     * @param channel configuration
+     * @param modules collection to add to
+     * @param aliasList for the channel
+     * @param decodeConfig for the channel
+     * @param trafficChannelManager of the control channel, when this is a traffic channel
+     * @param channelDescriptor to preload into the decoder state as the current channel
+     */
+    private static void processEDACS(Settings settings, Channel channel, List<Module> modules,
+                                     AliasList aliasList, DecodeConfiguration decodeConfig,
+                                     TrafficChannelManager trafficChannelManager,
+                                     IChannelDescriptor channelDescriptor)
+    {
+        if(!(decodeConfig instanceof DecodeConfigEDACS config))
+        {
+            throw new IllegalArgumentException("Can't create EDACS decoder - unrecognized decode config type: " +
+                (decodeConfig != null ? decodeConfig.getClass() : "null/empty"));
+        }
+
+        if(channel.isTrafficChannel())
+        {
+            if(config.getVoiceMode() == VoiceMode.PROVOICE)
+            {
+                //Digital traffic channel: ProVoice framing and IMBE audio via the JMBE library
+                modules.add(new EDACSProVoiceDecoder(config.getProVoiceVoiceMarkerValue()));
+                EDACSDecoderState decoderState = new EDACSDecoderState(channel,
+                    trafficChannelManager instanceof EDACSTrafficChannelManager edacs ? edacs : null);
+                decoderState.setCurrentChannel(channelDescriptor);
+                modules.add(decoderState);
+                modules.add(new EDACSProVoiceAudioModule(settings, aliasList));
+            }
+            else
+            {
+                //Analog traffic channel
+                DecodeConfigNBFM nbfmConfig = new DecodeConfigNBFM();
+                modules.add(new NBFMDecoder(nbfmConfig));
+                modules.add(new EDACSAnalogTrafficDecoderState(channel.getName(), nbfmConfig));
+                List<AbstractAudioFilter> filterList = new ArrayList<>();
+                filterList.add(new HighPassAudioFilter());
+                modules.add(new AudioModule(aliasList, 0, 60000, filterList));
+            }
+        }
+        else
+        {
+            //Control channel: data only, audio is on the traffic channels
+            modules.add(new EDACSDecoder(config.isEsk()));
+            EDACSTrafficChannelManager tcm = new EDACSTrafficChannelManager(config.getTrafficChannelPoolSize());
+            tcm.createTrafficChannels(channel, config);
+            modules.add(tcm);
+            modules.add(new EDACSDecoderState(channel, tcm));
+
+            //Add a channel rotation monitor when we have multiple control channel frequencies specified
+            if(channel.getSourceConfiguration() instanceof SourceConfigTunerMultipleFrequency sctmf &&
+                    sctmf.hasMultipleFrequencies())
+            {
+                List<State> activeStates = new ArrayList<>();
+                activeStates.add(State.CONTROL);
+                modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay()));
+            }
         }
     }
 
@@ -1138,6 +1136,9 @@ public class DecoderFactory
             case DMR:
                 filters.add(new DmrMessageFilterSet());
                 break;
+            case EDACS:
+                filters.add(new EDACSMessageFilter());
+                break;
             case FLEETSYNC2:
                 filters.add(new FleetsyncMessageFilter());
                 break;
@@ -1206,6 +1207,8 @@ public class DecoderFactory
                 return new DecodeConfigLTRNet();
             case MPT1327:
                 return new DecodeConfigMPT1327();
+            case EDACS:
+                return new DecodeConfigEDACS();
             case NBFM:
                 return new DecodeConfigNBFM();
             case NXDN:
@@ -1216,8 +1219,6 @@ public class DecoderFactory
                 return new DecodeConfigPassport();
             case SMARTNET:
                 return new DecodeConfigSmartNet();
-            case EDACS:
-                return new DecodeConfigEDACS();
             case P25_PHASE1:
                 return new DecodeConfigP25Phase1();
             case P25_PHASE2:
@@ -1352,7 +1353,14 @@ public class DecoderFactory
                     copySmartNet.setGraphicEQBandGains(originalSmartNet.getGraphicEQBandGains());
                     return copySmartNet;
                 case EDACS:
-                    return ((DecodeConfigEDACS)config).copy();
+                    DecodeConfigEDACS originalEDACS = (DecodeConfigEDACS)config;
+                    DecodeConfigEDACS copyEDACS = new DecodeConfigEDACS();
+                    copyEDACS.setLcnFrequencies(originalEDACS.getLcnFrequencies());
+                    copyEDACS.setVoiceMode(originalEDACS.getVoiceMode());
+                    copyEDACS.setTrafficChannelPoolSize(originalEDACS.getTrafficChannelPoolSize());
+                    copyEDACS.setProVoiceVoiceMarker(originalEDACS.getProVoiceVoiceMarker());
+                    copyEDACS.setEsk(originalEDACS.isEsk());
+                    return copyEDACS;
                 default:
                     throw new IllegalArgumentException("Unrecognized decoder configuration type:" + config.getDecoderType());
             }

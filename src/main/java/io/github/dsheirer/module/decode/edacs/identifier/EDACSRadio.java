@@ -24,11 +24,16 @@ import io.github.dsheirer.identifier.radio.RadioIdentifier;
 import io.github.dsheirer.protocol.Protocol;
 
 /**
- * AP-fork (EDACS): EDACS Extended Addressing unit (logical ID, 20 bits).
+ * EDACS radio identifier, the 20-bit logical ID of a radio on an Extended Addressing system.
  */
 public class EDACSRadio extends RadioIdentifier
 {
-    public EDACSRadio(Integer value, Role role)
+    /**
+     * Constructs an instance
+     * @param value of the radio
+     * @param role of the radio in the message
+     */
+    public EDACSRadio(int value, Role role)
     {
         super(value, role);
     }
@@ -37,10 +42,5 @@ public class EDACSRadio extends RadioIdentifier
     public Protocol getProtocol()
     {
         return Protocol.EDACS;
-    }
-
-    public static EDACSRadio createFrom(int value)
-    {
-        return new EDACSRadio(value, Role.FROM);
     }
 }

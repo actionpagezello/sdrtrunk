@@ -1,6 +1,6 @@
 /*
  * *****************************************************************************
- * Copyright (C) 2014-2023 Dennis Sheirer
+ * Copyright (C) 2014-2026 Dennis Sheirer
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,7 +19,7 @@
 
 package io.github.dsheirer.gui.playlist.channel;
 
-import io.github.dsheirer.dsp.filter.equalizer.GraphicEqualizer;
+import io.github.dsheirer.gui.control.AccessibleToggleSwitch;
 import io.github.dsheirer.gui.playlist.eventlog.EventLogConfigurationEditor;
 import io.github.dsheirer.gui.playlist.record.RecordConfigurationEditor;
 import io.github.dsheirer.gui.playlist.source.FrequencyEditor;
@@ -28,6 +28,7 @@ import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.AuxDecodeConfiguration;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.log.EventLogType;
 import io.github.dsheirer.module.log.config.EventLogConfiguration;
 import io.github.dsheirer.playlist.PlaylistManager;
@@ -38,35 +39,26 @@ import io.github.dsheirer.source.config.SourceConfiguration;
 import io.github.dsheirer.source.tuner.manager.TunerManager;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import javafx.geometry.HPos;
 import javafx.geometry.Insets;
-import javafx.geometry.VPos;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
-import javafx.scene.control.Slider;
-import javafx.scene.control.TextArea;
-import javafx.scene.control.TextField;
 import javafx.scene.control.Spinner;
 import javafx.scene.control.SpinnerValueFactory;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TextFormatter;
 import javafx.scene.control.TitledPane;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
-import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import org.controlsfx.control.ToggleSwitch;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
-import static io.github.dsheirer.module.decode.config.DecodeConfiguration.CALL_TIMEOUT_MAXIMUM;
-import static io.github.dsheirer.module.decode.config.DecodeConfiguration.CALL_TIMEOUT_MINIMUM;
 
 /**
- * AP-fork (EDACS): editor for an EDACS Extended Addressing control channel.
+ * EDACS channel configuration editor
  */
 public class EDACSConfigurationEditor extends ChannelConfigurationEditor
 {
-    private final static Logger mLog = LoggerFactory.getLogger(EDACSConfigurationEditor.class);
     private TitledPane mDecoderPane;
     private TitledPane mEventLogPane;
     private TitledPane mRecordPane;
@@ -74,25 +66,19 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
     private SourceConfigurationEditor mSourceConfigurationEditor;
     private EventLogConfigurationEditor mEventLogConfigurationEditor;
     private RecordConfigurationEditor mRecordConfigurationEditor;
-    private TextArea mLcnTextArea;
-    private TitledPane mGraphicEQPane;
-    private GraphicEqualizerEditor mGraphicEqualizerEditor;
+    private TextArea mLcnFrequencyEditor;
+    private Label mLcnFrequencyProblemLabel;
+    private ComboBox<VoiceMode> mVoiceModeComboBox;
     private Spinner<Integer> mTrafficChannelPoolSizeSpinner;
-    private Spinner<Integer> mCallTimeoutSpinner;
+    private TextField mVoiceMarkerTextField;
+    private ToggleSwitch mEskButton;
 
-    /**
-     * Constructs an instance
-     * @param playlistManager for playlists
-     * @param tunerManager for tuners
-     * @param settings for preferences
-     */
     public EDACSConfigurationEditor(PlaylistManager playlistManager, TunerManager tunerManager,
-                                    Settings settings, IFilterProcessor filterProcessor)
+                                     Settings settings, IFilterProcessor filterProcessor)
     {
         super(playlistManager, tunerManager, settings, filterProcessor);
         getTitledPanesBox().getChildren().add(getSourcePane());
         getTitledPanesBox().getChildren().add(getDecoderPane());
-        getTitledPanesBox().getChildren().add(getGraphicEQPane());
         getTitledPanesBox().getChildren().add(getEventLogPane());
         getTitledPanesBox().getChildren().add(getRecordPane());
     }
@@ -119,84 +105,164 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         if(mDecoderPane == null)
         {
             mDecoderPane = new TitledPane();
-            mDecoderPane.setText("Decoder: EDACS Extended Addressing (ProVoice and analog)");
-            mDecoderPane.setExpanded(true);
+            mDecoderPane.setText("Decoder: EDACS Extended Addressing");
+            mDecoderPane.setExpanded(false);
 
-            GridPane gridPane = new GridPane();
-            gridPane.setPadding(new Insets(10,10,10,10));
-            gridPane.setHgap(10);
-            gridPane.setVgap(10);
+            VBox vbox = new VBox(5);
+            vbox.setPadding(new Insets(10, 10, 10, 10));
 
-            Label lcnLabel = new Label("LCN Frequencies (MHz)");
-            GridPane.setHalignment(lcnLabel, HPos.RIGHT);
-            GridPane.setValignment(lcnLabel, VPos.TOP);
-            GridPane.setConstraints(lcnLabel, 0, 0);
-            gridPane.getChildren().add(lcnLabel);
+            Label label = new Label("LCN Frequencies (one per line, LCN 1 first, in Hz or as MHz with a decimal " +
+                "point; an empty line is an LCN that is not used):");
+            label.setWrapText(true);
+            vbox.getChildren().add(label);
 
-            GridPane.setConstraints(getLcnTextArea(), 1, 0, 3, 1,
-                HPos.LEFT, VPos.CENTER, Priority.ALWAYS, Priority.SOMETIMES);
-            gridPane.getChildren().add(getLcnTextArea());
+            mLcnFrequencyProblemLabel = new Label();
+            mLcnFrequencyProblemLabel.setWrapText(true);
+            mLcnFrequencyProblemLabel.setStyle("-fx-text-fill: red;");
+            mLcnFrequencyProblemLabel.setVisible(false);
+            mLcnFrequencyProblemLabel.setManaged(false);
 
-            Label poolSizeLabel = new Label("Max Voice Channels");
+            mLcnFrequencyEditor = new TextArea();
+            mLcnFrequencyEditor.setPrefRowCount(12);
+            mLcnFrequencyEditor.setPrefColumnCount(20);
+            mLcnFrequencyEditor.setPromptText("851175000\n851225000\n851425000\n...");
+            mLcnFrequencyEditor.textProperty().addListener((obs, old, val) ->
+            {
+                modifiedProperty().set(true);
+                updateLcnFrequencyProblems();
+            });
+            vbox.getChildren().add(mLcnFrequencyEditor);
+            vbox.getChildren().add(mLcnFrequencyProblemLabel);
+
+            GridPane voiceGrid = new GridPane();
+            voiceGrid.setHgap(10);
+            voiceGrid.setVgap(5);
+            voiceGrid.setPadding(new Insets(8, 0, 0, 0));
+
+            Label voiceModeLabel = new Label("Voice Mode");
+            GridPane.setHalignment(voiceModeLabel, HPos.RIGHT);
+            GridPane.setConstraints(voiceModeLabel, 0, 0);
+            voiceGrid.getChildren().add(voiceModeLabel);
+
+            GridPane.setConstraints(getVoiceModeComboBox(), 1, 0);
+            voiceGrid.getChildren().add(getVoiceModeComboBox());
+
+            Label poolSizeLabel = new Label("Traffic Channels");
             GridPane.setHalignment(poolSizeLabel, HPos.RIGHT);
             GridPane.setConstraints(poolSizeLabel, 0, 1);
-            gridPane.getChildren().add(poolSizeLabel);
+            voiceGrid.getChildren().add(poolSizeLabel);
 
             GridPane.setConstraints(getTrafficChannelPoolSizeSpinner(), 1, 1);
-            gridPane.getChildren().add(getTrafficChannelPoolSizeSpinner());
+            voiceGrid.getChildren().add(getTrafficChannelPoolSizeSpinner());
 
-            Label callTimeoutLabel = new Label("Call Limit Seconds");
-            GridPane.setHalignment(callTimeoutLabel, HPos.RIGHT);
-            GridPane.setConstraints(callTimeoutLabel, 2, 1);
-            gridPane.getChildren().add(callTimeoutLabel);
+            Label voiceMarkerLabel = new Label("ProVoice Voice Marker (hex)");
+            GridPane.setHalignment(voiceMarkerLabel, HPos.RIGHT);
+            GridPane.setConstraints(voiceMarkerLabel, 0, 2);
+            voiceGrid.getChildren().add(voiceMarkerLabel);
 
-            GridPane.setConstraints(getCallTimeoutSpinner(), 3, 1);
-            gridPane.getChildren().add(getCallTimeoutSpinner());
+            GridPane.setConstraints(getVoiceMarkerTextField(), 1, 2);
+            voiceGrid.getChildren().add(getVoiceMarkerTextField());
 
-            Label ignoreLabel = new Label("Ignore Unaliased Talkgroups");
-            GridPane.setHalignment(ignoreLabel, HPos.RIGHT);
-            GridPane.setConstraints(ignoreLabel, 0, 2);
-            gridPane.getChildren().add(ignoreLabel);
+            Label eskLabel = new Label("ESK");
+            GridPane.setHalignment(eskLabel, HPos.RIGHT);
+            GridPane.setConstraints(eskLabel, 0, 3);
+            voiceGrid.getChildren().add(eskLabel);
 
-            GridPane.setConstraints(getIgnoreUnaliasedSwitch(), 1, 2);
-            gridPane.getChildren().add(getIgnoreUnaliasedSwitch());
+            GridPane.setConstraints(getEskButton(), 1, 3);
+            voiceGrid.getChildren().add(getEskButton());
 
-            Label systemKeyLabel = new Label("System Key (ESK 0xA0)");
-            GridPane.setHalignment(systemKeyLabel, HPos.RIGHT);
-            GridPane.setConstraints(systemKeyLabel, 2, 2);
-            gridPane.getChildren().add(systemKeyLabel);
+            vbox.getChildren().add(voiceGrid);
 
-            GridPane.setConstraints(getSystemKeySwitch(), 3, 2);
-            gridPane.getChildren().add(getSystemKeySwitch());
+            Label scopeLabel = new Label("For EDACS Extended Addressing (EA) systems. EDACS Standard, Networked and " +
+                "narrowband systems are not supported.");
+            scopeLabel.setWrapText(true);
+            scopeLabel.setPadding(new Insets(8, 0, 0, 0));
+            vbox.getChildren().add(scopeLabel);
 
-            mDecoderPane.setContent(gridPane);
+            mDecoderPane.setContent(vbox);
         }
 
         return mDecoderPane;
     }
 
-    private TitledPane getGraphicEQPane()
+    /**
+     * The LCN frequency list as it is stored: each line is one LCN, and an empty line is an LCN without a frequency.
+     */
+    private String getLcnFrequencies()
     {
-        if(mGraphicEQPane == null)
-        {
-            mGraphicEQPane = new TitledPane();
-            mGraphicEQPane.setText("20-Band Graphic Equalizer (280 Hz - 3 kHz)");
-            mGraphicEQPane.setExpanded(false);
-            mGraphicEqualizerEditor = new GraphicEqualizerEditor("Apply the 20-band graphic EQ to the voice channel audio");
-            mGraphicEqualizerEditor.setOnModified(() -> modifiedProperty().set(true));
-            mGraphicEQPane.setContent(mGraphicEqualizerEditor);
-        }
-
-        return mGraphicEQPane;
+        return mLcnFrequencyEditor.getText().stripTrailing().replaceAll("\\r?\\n", ",").replaceAll("\\s", "");
     }
 
     /**
-     * Shows the equalizer settings, or flat and disabled for null
+     * Shows which lines of the LCN frequency list are not a frequency, if any.
      */
-    private void setGraphicEQ(boolean enabled, double[] gains)
+    private void updateLcnFrequencyProblems()
     {
-        getGraphicEQPane();
-        mGraphicEqualizerEditor.setSettings(enabled, gains);
+        List<String> problems = DecodeConfigEDACS.getLcnFrequencyProblems(getLcnFrequencies());
+        mLcnFrequencyProblemLabel.setText(String.join("\n", problems));
+        mLcnFrequencyProblemLabel.setVisible(!problems.isEmpty());
+        mLcnFrequencyProblemLabel.setManaged(!problems.isEmpty());
+    }
+
+    private ComboBox<VoiceMode> getVoiceModeComboBox()
+    {
+        if(mVoiceModeComboBox == null)
+        {
+            mVoiceModeComboBox = new ComboBox<>();
+            mVoiceModeComboBox.getItems().addAll(VoiceMode.values());
+            mVoiceModeComboBox.getSelectionModel().select(DecodeConfigEDACS.VOICE_MODE_DEFAULT);
+            mVoiceModeComboBox.getSelectionModel().selectedItemProperty()
+                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mVoiceModeComboBox;
+    }
+
+    private TextField getVoiceMarkerTextField()
+    {
+        if(mVoiceMarkerTextField == null)
+        {
+            mVoiceMarkerTextField = new TextField();
+            mVoiceMarkerTextField.setPrefColumnCount(4);
+            mVoiceMarkerTextField.setPromptText("none");
+            mVoiceMarkerTextField.setTooltip(new Tooltip("Marker value (4 hex digits) of this system's ProVoice voice " +
+                "frames. Frames without it are not played. Leave empty to play every frame."));
+            mVoiceMarkerTextField.setTextFormatter(new TextFormatter<String>(change ->
+                change.getControlNewText().matches("[0-9a-fA-F]{0,4}") ? change : null));
+            mVoiceMarkerTextField.textProperty()
+                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mVoiceMarkerTextField;
+    }
+
+    private ToggleSwitch getEskButton()
+    {
+        if(mEskButton == null)
+        {
+            mEskButton = new AccessibleToggleSwitch();
+            mEskButton.setTooltip(new Tooltip("Turn on for a system that uses EDACS Security Key (ESK)"));
+            mEskButton.selectedProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mEskButton;
+    }
+
+    private Spinner<Integer> getTrafficChannelPoolSizeSpinner()
+    {
+        if(mTrafficChannelPoolSizeSpinner == null)
+        {
+            mTrafficChannelPoolSizeSpinner = new Spinner<>();
+            mTrafficChannelPoolSizeSpinner.setTooltip(new Tooltip("Maximum number of traffic channels that can be created by the decoder"));
+            mTrafficChannelPoolSizeSpinner.getStyleClass().add(Spinner.STYLE_CLASS_SPLIT_ARROWS_HORIZONTAL);
+            SpinnerValueFactory<Integer> svf = new SpinnerValueFactory.IntegerSpinnerValueFactory(0,
+                    DecodeConfigEDACS.TRAFFIC_CHANNEL_LIMIT_DEFAULT, DecodeConfigEDACS.TRAFFIC_CHANNEL_LIMIT_DEFAULT_EDACS);
+            mTrafficChannelPoolSizeSpinner.setValueFactory(svf);
+            mTrafficChannelPoolSizeSpinner.getValueFactory().valueProperty()
+                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mTrafficChannelPoolSizeSpinner;
     }
 
     private TitledPane getEventLogPane()
@@ -239,7 +305,6 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
                 DecodeConfigEDACS.CHANNEL_ROTATION_DELAY_MAXIMUM_MS,
                 DecodeConfigEDACS.CHANNEL_ROTATION_DELAY_DEFAULT_MS);
 
-            //Add a listener so that we can push change notifications up to this editor
             mSourceConfigurationEditor.modifiedProperty()
                 .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
         }
@@ -274,6 +339,7 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
             types.add(RecorderType.DEMODULATED_BIT_STREAM);
             types.add(RecorderType.TRAFFIC_BASEBAND);
             types.add(RecorderType.TRAFFIC_DEMODULATED_BIT_STREAM);
+            types.add(RecorderType.TRAFFIC_MBE_CALL_SEQUENCE);
             mRecordConfigurationEditor = new RecordConfigurationEditor(types);
             mRecordConfigurationEditor.setDisable(true);
             mRecordConfigurationEditor.modifiedProperty()
@@ -283,168 +349,31 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         return mRecordConfigurationEditor;
     }
 
-    private TextArea getLcnTextArea()
-    {
-        if(mLcnTextArea == null)
-        {
-            mLcnTextArea = new TextArea();
-            mLcnTextArea.setDisable(true);
-            mLcnTextArea.setPrefRowCount(5);
-            mLcnTextArea.setWrapText(true);
-            mLcnTextArea.setPromptText("851.175, 851.225, 851.425 ...");
-            mLcnTextArea.setTooltip(new Tooltip("The system's frequencies in LCN order - LCN 1 first - separated by " +
-                "commas, spaces or new lines, as Radio Reference lists them.  The control channel names voice " +
-                "channels by LCN, so the order matters."));
-            mLcnTextArea.textProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
-        }
-
-        return mLcnTextArea;
-    }
-
-    /**
-     * Parses frequencies in MHz (or Hz) separated by commas, spaces, semicolons or new lines
-     * @return frequencies in Hz, in the order entered
-     */
-    static List<Long> parseFrequencies(String text)
-    {
-        List<Long> frequencies = new ArrayList<>();
-
-        if(text != null)
-        {
-            for(String token : text.split("[,;\\s]+"))
-            {
-                if(token.isBlank())
-                {
-                    continue;
-                }
-
-                try
-                {
-                    double value = Double.parseDouble(token.trim());
-                    frequencies.add(value < 10_000 ? Math.round(value * 1_000_000.0) : Math.round(value));
-                }
-                catch(NumberFormatException nfe)
-                {
-                    //skip
-                }
-            }
-        }
-
-        return frequencies;
-    }
-
-    static String formatFrequencies(List<Long> frequencies)
-    {
-        List<String> values = new ArrayList<>();
-
-        for(Long frequency : frequencies)
-        {
-            values.add(String.format(Locale.US, "%.5f", frequency / 1e6).replaceAll("0+$", "").replaceAll("\\.$", ""));
-        }
-
-        return String.join(", ", values);
-    }
-
-    private Spinner<Integer> getTrafficChannelPoolSizeSpinner()
-    {
-        if(mTrafficChannelPoolSizeSpinner == null)
-        {
-            mTrafficChannelPoolSizeSpinner = new Spinner();
-            mTrafficChannelPoolSizeSpinner.setDisable(true);
-            mTrafficChannelPoolSizeSpinner.setTooltip(
-                new Tooltip("Maximum number of calls followed at the same time"));
-            mTrafficChannelPoolSizeSpinner.getStyleClass().add(Spinner.STYLE_CLASS_SPLIT_ARROWS_HORIZONTAL);
-            SpinnerValueFactory<Integer> svf = new SpinnerValueFactory.IntegerSpinnerValueFactory(0, 50);
-            mTrafficChannelPoolSizeSpinner.setValueFactory(svf);
-            mTrafficChannelPoolSizeSpinner.getValueFactory().valueProperty()
-                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
-        }
-
-        return mTrafficChannelPoolSizeSpinner;
-    }
-
-    private ToggleSwitch mIgnoreUnaliasedSwitch;
-    private ToggleSwitch mSystemKeySwitch;
-
-    private ToggleSwitch getSystemKeySwitch()
-    {
-        if(mSystemKeySwitch == null)
-        {
-            mSystemKeySwitch = new ToggleSwitch();
-            mSystemKeySwitch.setDisable(true);
-            mSystemKeySwitch.setTooltip(new Tooltip("Turn on for a system that uses an EDACS System Key (ESK): the " +
-                "control channel messages are XORed with 0xA0.  Leave off for most systems; if the control channel " +
-                "decodes but talkgroups and LCNs make no sense, try turning it on."));
-            mSystemKeySwitch.selectedProperty()
-                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
-        }
-
-        return mSystemKeySwitch;
-    }
-
-    private ToggleSwitch getIgnoreUnaliasedSwitch()
-    {
-        if(mIgnoreUnaliasedSwitch == null)
-        {
-            mIgnoreUnaliasedSwitch = new ToggleSwitch();
-            mIgnoreUnaliasedSwitch.setDisable(true);
-            mIgnoreUnaliasedSwitch.setTooltip(new Tooltip("Calls to a talkgroup with no alias in this channel's alias " +
-                "list are listed but not followed - no voice channel, no audio"));
-            mIgnoreUnaliasedSwitch.selectedProperty()
-                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
-        }
-
-        return mIgnoreUnaliasedSwitch;
-    }
-
-    private Spinner<Integer> getCallTimeoutSpinner()
-    {
-        if(mCallTimeoutSpinner == null)
-        {
-            mCallTimeoutSpinner = new Spinner<>();
-            mCallTimeoutSpinner.setDisable(true);
-            mCallTimeoutSpinner.setTooltip(new Tooltip("Longest a followed call may last.  Calls normally end when the control channel stops " +
-                "announcing them."));
-            mCallTimeoutSpinner.getStyleClass().add(Spinner.STYLE_CLASS_SPLIT_ARROWS_HORIZONTAL);
-            var svf = new SpinnerValueFactory.IntegerSpinnerValueFactory(CALL_TIMEOUT_MINIMUM, CALL_TIMEOUT_MAXIMUM);
-            mCallTimeoutSpinner.setValueFactory(svf);
-            mCallTimeoutSpinner.getValueFactory().valueProperty()
-                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
-        }
-
-        return mCallTimeoutSpinner;
-    }
-
     @Override
     protected void setDecoderConfiguration(DecodeConfiguration config)
     {
-        getLcnTextArea().setDisable(config == null);
-        getCallTimeoutSpinner().setDisable(config == null);
+        mLcnFrequencyEditor.setDisable(config == null);
+        getVoiceModeComboBox().setDisable(config == null);
         getTrafficChannelPoolSizeSpinner().setDisable(config == null);
-        getIgnoreUnaliasedSwitch().setDisable(config == null);
-        getSystemKeySwitch().setDisable(config == null);
+        getVoiceMarkerTextField().setDisable(config == null);
+        getEskButton().setDisable(config == null);
 
-        if(config instanceof DecodeConfigEDACS edacs)
+        if(config instanceof DecodeConfigEDACS decodeConfigEDACS)
         {
-            getLcnTextArea().setText(formatFrequencies(edacs.getLcnFrequencies()));
-            getCallTimeoutSpinner().getValueFactory().setValue(edacs.getCallTimeoutSeconds());
-            getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(edacs.getTrafficChannelPoolSize());
-            getIgnoreUnaliasedSwitch().setSelected(edacs.getIgnoreUnaliasedTalkgroups());
-            getSystemKeySwitch().setSelected(edacs.getSystemKey() != 0);
-            setGraphicEQ(edacs.isGraphicEQEnabled(), edacs.getGraphicEQBandGains());
-        }
-        else if(config != null)
-        {
-            getLcnTextArea().setText("");
-            getCallTimeoutSpinner().getValueFactory().setValue(DecodeConfigEDACS.CALL_TIMEOUT_DEFAULT_SECONDS);
-            getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(DecodeConfigEDACS.TRAFFIC_CHANNEL_LIMIT_DEFAULT);
-            getIgnoreUnaliasedSwitch().setSelected(false);
-            getSystemKeySwitch().setSelected(false);
-            setGraphicEQ(false, null);
+            getVoiceMarkerTextField().setText(decodeConfigEDACS.getProVoiceVoiceMarker());
+            String freqs = decodeConfigEDACS.getLcnFrequencies();
+            mLcnFrequencyEditor.setText(freqs != null ? freqs.replace(",", "\n") : "");
+            getVoiceModeComboBox().getSelectionModel().select(decodeConfigEDACS.getVoiceMode());
+            getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(decodeConfigEDACS.getTrafficChannelPoolSize());
+            getEskButton().setSelected(decodeConfigEDACS.isEsk());
         }
         else
         {
-            setGraphicEQ(false, null);
+            mLcnFrequencyEditor.setText("");
+            getVoiceMarkerTextField().setText(DecodeConfigEDACS.PROVOICE_VOICE_MARKER_DEFAULT);
+            getVoiceModeComboBox().getSelectionModel().select(DecodeConfigEDACS.VOICE_MODE_DEFAULT);
+            getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(DecodeConfigEDACS.TRAFFIC_CHANNEL_LIMIT_DEFAULT_EDACS);
+            getEskButton().setSelected(false);
         }
     }
 
@@ -453,23 +382,20 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
     {
         DecodeConfigEDACS config;
 
-        if(getItem().getDecodeConfiguration() instanceof DecodeConfigEDACS existing)
+        if(getItem().getDecodeConfiguration() instanceof DecodeConfigEDACS)
         {
-            config = existing;
+            config = (DecodeConfigEDACS)getItem().getDecodeConfiguration();
         }
         else
         {
             config = new DecodeConfigEDACS();
         }
 
-        config.setLcnFrequencies(parseFrequencies(getLcnTextArea().getText()));
-        config.setCallTimeoutSeconds(getCallTimeoutSpinner().getValue());
+        config.setLcnFrequencies(getLcnFrequencies());
+        config.setVoiceMode(getVoiceModeComboBox().getSelectionModel().getSelectedItem());
         config.setTrafficChannelPoolSize(getTrafficChannelPoolSizeSpinner().getValue());
-        config.setIgnoreUnaliasedTalkgroups(getIgnoreUnaliasedSwitch().isSelected());
-        config.setSystemKey(getSystemKeySwitch().isSelected() ? 0xA0 : 0);
-
-        config.setGraphicEQEnabled(mGraphicEqualizerEditor.isEqualizerEnabled());
-        config.setGraphicEQBandGains(mGraphicEqualizerEditor.getGains());
+        config.setProVoiceVoiceMarker(getVoiceMarkerTextField().getText());
+        config.setEsk(getEskButton().isSelected());
 
         getItem().setDecodeConfiguration(config);
     }

@@ -20,46 +20,60 @@
 package io.github.dsheirer.module.decode.edacs;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlElementWrapper;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
-import io.github.dsheirer.dsp.filter.equalizer.GraphicEqualizer;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
-import io.github.dsheirer.module.decode.config.WithCallTimeout;
+import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressingMessage;
+import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
- * AP-fork (EDACS): EDACS Extended Addressing control channel configuration.
+ * EDACS decode configuration.
  *
- * The control channel names voice channels by logical channel number (LCN), so the configuration holds the system's
- * frequencies in LCN order (LCN 1 first), as Radio Reference lists them.
- *
- * Only this fork knows this type, so PlaylistCompatibility keeps channels using it out of the playlist file that
- * upstream SDRTrunk reads (they are kept in the companion file).
+ * The decoder is for EDACS Extended Addressing (EA) wideband (9600 baud) systems with ProVoice digital voice.  An
+ * analog call is sent to the NBFM decoder, which has not been tested on a live system.  EDACS Standard and Networked
+ * addressing and EDACS narrowband are not supported.
  */
-public class DecodeConfigEDACS extends DecodeConfiguration implements WithCallTimeout
+public class DecodeConfigEDACS extends DecodeConfiguration
 {
-    public static final int CALL_TIMEOUT_DEFAULT_SECONDS = 180;
-    public static final int CHANNEL_ROTATION_DELAY_MINIMUM_MS = 500;
-    public static final int CHANNEL_ROTATION_DELAY_DEFAULT_MS = 1000;
-    public static final int CHANNEL_ROTATION_DELAY_MAXIMUM_MS = 5000;
+    public static final int TRAFFIC_CHANNEL_LIMIT_DEFAULT_EDACS = 4;
+    public static final int CHANNEL_ROTATION_DELAY_MINIMUM_MS = 400;
+    public static final int CHANNEL_ROTATION_DELAY_DEFAULT_MS = 2000;
+    public static final int CHANNEL_ROTATION_DELAY_MAXIMUM_MS = 2000;
 
-    /** What a voice (traffic) channel started by the control channel carries */
-    public enum VoiceMode {CONTROL, ANALOG, PROVOICE}
+    public static final VoiceMode VOICE_MODE_DEFAULT = VoiceMode.AUTO;
 
-    private List<Long> mLcnFrequencies = new ArrayList<>();
-    private int mCallTimeoutSeconds = CALL_TIMEOUT_DEFAULT_SECONDS;
-    private int mTrafficChannelPoolSize = TRAFFIC_CHANNEL_LIMIT_DEFAULT;
-    private VoiceMode mVoiceMode = VoiceMode.CONTROL;
-    private boolean mIgnoreUnaliasedTalkgroups = false;
-    private int mSystemKey = 0;
-    private boolean mGraphicEQEnabled = false;
-    private double[] mGraphicEQBandGains = new double[GraphicEqualizer.BAND_COUNT];
-    //Which saved element the gains came from: 0 none, 1 the 10-band, 2 the 170 Hz - 3.5 kHz 20-band, 3 the current
-    private int mGraphicEQBandGainsSource;
+    /**
+     * Default ProVoice voice marker.  Other systems may use another value.
+     */
+    public static final String PROVOICE_VOICE_MARKER_DEFAULT = "2175";
 
+    /**
+     * Value of an LCN frequency entry that is not a frequency
+     */
+    public static final long NOT_A_FREQUENCY = -1;
+
+    private static final String FREQUENCY_SEPARATOR = ",";
+
+    //Frequencies in Hertz are at most 10 digits, which also keeps the value within the range of a long
+    private static final Pattern HERTZ = Pattern.compile("\\d{1,10}");
+    private static final Pattern MEGAHERTZ = Pattern.compile("\\d{1,4}\\.\\d{1,6}");
+
+    private String mLcnFrequencies = "";
+    private long[] mFrequencies = new long[0];
+    private VoiceMode mVoiceMode = VOICE_MODE_DEFAULT;
+    private int mTrafficChannelPoolSize = TRAFFIC_CHANNEL_LIMIT_DEFAULT_EDACS;
+    private String mProVoiceVoiceMarker = PROVOICE_VOICE_MARKER_DEFAULT;
+    private boolean mEsk = false;
+
+    /**
+     * Constructs an instance
+     */
     public DecodeConfigEDACS()
     {
     }
@@ -71,235 +85,203 @@ public class DecodeConfigEDACS extends DecodeConfiguration implements WithCallTi
     }
 
     /**
-     * Frequencies in Hz in LCN order: index 0 is LCN 1
+     * Frequency of each logical channel number (LCN), as a comma separated list that starts with LCN 1.  An entry is
+     * a whole number of Hertz, or megahertz with a decimal point.  An LCN without a frequency is an empty or zero
+     * entry.
      */
-    @JacksonXmlElementWrapper(localName = "lcn_frequencies")
-    @JacksonXmlProperty(localName = "frequency")
-    public List<Long> getLcnFrequencies()
+    @JacksonXmlProperty(isAttribute = false, localName = "lcnFrequencies")
+    public String getLcnFrequencies()
     {
         return mLcnFrequencies;
     }
 
-    public void setLcnFrequencies(List<Long> frequencies)
+    /**
+     * Sets the frequency of each logical channel number (LCN).  An entry that is not a frequency leaves its LCN
+     * without one.
+     * @param frequencies as a comma separated list that starts with LCN 1
+     */
+    public void setLcnFrequencies(String frequencies)
     {
-        mLcnFrequencies = frequencies != null ? new ArrayList<>(frequencies) : new ArrayList<>();
+        mLcnFrequencies = frequencies != null ? frequencies : "";
+        String[] values = mLcnFrequencies.split(FREQUENCY_SEPARATOR);
+        long[] parsed = new long[Math.min(values.length, EDACSExtendedAddressingMessage.MAXIMUM_LCN)];
+
+        for(int x = 0; x < parsed.length; x++)
+        {
+            parsed[x] = Math.max(0, parseFrequency(values[x]));
+        }
+
+        mFrequencies = parsed;
     }
 
     /**
-     * Frequency of a logical channel number, or 0 when the LCN is not in the list
+     * Parses one entry of the LCN frequency list.
+     * @param entry to parse: a whole number of Hertz, or megahertz with a decimal point
+     * @return frequency in Hertz, 0 for an empty or zero entry, or NOT_A_FREQUENCY
      */
-    @JsonIgnore
+    public static long parseFrequency(String entry)
+    {
+        String value = entry != null ? entry.trim() : "";
+
+        long frequency = NOT_A_FREQUENCY;
+
+        if(value.isEmpty())
+        {
+            return 0;
+        }
+        else if(HERTZ.matcher(value).matches())
+        {
+            frequency = Long.parseLong(value);
+        }
+        else if(MEGAHERTZ.matcher(value).matches())
+        {
+            frequency = new BigDecimal(value).movePointRight(6).longValueExact();
+        }
+
+        //A value below 1 MHz is megahertz or kilohertz that was typed without a decimal point
+        return (frequency == 0 || frequency >= 1_000_000) ? frequency : NOT_A_FREQUENCY;
+    }
+
+    /**
+     * Describes each entry of an LCN frequency list that is not a frequency.
+     * @param frequencies as a comma separated list that starts with LCN 1
+     * @return descriptions, empty when every entry is a frequency
+     */
+    public static List<String> getLcnFrequencyProblems(String frequencies)
+    {
+        List<String> problems = new ArrayList<>();
+        String[] values = (frequencies != null ? frequencies : "").split(FREQUENCY_SEPARATOR);
+
+        for(int x = 0; x < values.length; x++)
+        {
+            if(parseFrequency(values[x]) == NOT_A_FREQUENCY)
+            {
+                problems.add("LCN " + (x + 1) + ": [" + values[x].trim() + "] is not a frequency");
+            }
+        }
+
+        return problems;
+    }
+
+    /**
+     * Frequency for a logical channel number (LCN).
+     * @param lcn logical channel number, 1-25
+     * @return frequency in Hertz, or 0 if the LCN has no frequency
+     */
     public long getFrequency(int lcn)
     {
-        if(lcn >= 1 && lcn <= mLcnFrequencies.size())
-        {
-            Long frequency = mLcnFrequencies.get(lcn - 1);
-            return frequency != null ? frequency : 0;
-        }
-
-        return 0;
-    }
-
-    @JacksonXmlProperty(isAttribute = true, localName = "call_timeout")
-    public int getCallTimeoutSeconds()
-    {
-        return mCallTimeoutSeconds;
-    }
-
-    public void setCallTimeoutSeconds(int timeout)
-    {
-        if(CALL_TIMEOUT_MINIMUM <= timeout && timeout <= CALL_TIMEOUT_MAXIMUM)
-        {
-            mCallTimeoutSeconds = timeout;
-        }
-        else
-        {
-            mCallTimeoutSeconds = CALL_TIMEOUT_DEFAULT_SECONDS;
-        }
+        return (0 < lcn && lcn <= mFrequencies.length) ? mFrequencies[lcn - 1] : 0;
     }
 
     /**
-     * When true, a call to a talkgroup that has no alias in the channel's alias list is listed but not followed.
+     * Voice mode for traffic channels
      */
-    @JacksonXmlProperty(isAttribute = true, localName = "ignore_unaliased_talkgroups")
-    public boolean getIgnoreUnaliasedTalkgroups()
+    @JacksonXmlProperty(isAttribute = false, localName = "voiceMode")
+    public VoiceMode getVoiceMode()
     {
-        return mIgnoreUnaliasedTalkgroups;
-    }
-
-    public void setIgnoreUnaliasedTalkgroups(boolean ignore)
-    {
-        mIgnoreUnaliasedTalkgroups = ignore;
+        return mVoiceMode;
     }
 
     /**
-     * EDACS System Key (ESK): some systems XOR the top 8 bits of each control channel message with this value.  0 for
-     * none (most systems); 0xA0 is the value in use.
+     * Sets the voice mode for traffic channels.
+     * @param mode to use, or null for the default
      */
-    @JacksonXmlProperty(isAttribute = true, localName = "system_key")
-    public int getSystemKey()
+    public void setVoiceMode(VoiceMode mode)
     {
-        return mSystemKey;
+        mVoiceMode = mode != null ? mode : VOICE_MODE_DEFAULT;
     }
 
-    public void setSystemKey(int systemKey)
+    /**
+     * Voice mode for the traffic channel of a call.
+     * @param digital true if the channel grant is for a digital (ProVoice) call
+     * @return the configured voice mode, or in auto mode the voice mode of the grant
+     */
+    public VoiceMode resolveVoiceMode(boolean digital)
     {
-        mSystemKey = systemKey & 0xFF;
+        if(mVoiceMode == VoiceMode.AUTO)
+        {
+            return digital ? VoiceMode.PROVOICE : VoiceMode.ANALOG;
+        }
+
+        return mVoiceMode;
     }
 
+    /**
+     * Maximum number of simultaneous traffic channels
+     */
     @JacksonXmlProperty(isAttribute = true, localName = "traffic_channel_pool_size")
     public int getTrafficChannelPoolSize()
     {
         return mTrafficChannelPoolSize;
     }
 
+    /**
+     * Sets the maximum number of simultaneous traffic channels.
+     * @param size of the traffic channel pool
+     */
     public void setTrafficChannelPoolSize(int size)
     {
-        mTrafficChannelPoolSize = size;
+        mTrafficChannelPoolSize = Math.max(0, size);
     }
 
     /**
-     * Graphic equalizer (20-band, 280 Hz - 3 kHz) applied to voice channel audio
+     * The 16-bit marker, as up to 4 hexadecimal digits, that every ProVoice voice frame on the system carries.  Frames
+     * without it are signalling and are not treated as voice.  Empty to treat every frame as voice.
      */
-    @JacksonXmlProperty(isAttribute = true, localName = "graphic_eq_enabled")
-    public boolean isGraphicEQEnabled()
+    @JacksonXmlProperty(isAttribute = true, localName = "provoice_voice_marker")
+    public String getProVoiceVoiceMarker()
     {
-        return mGraphicEQEnabled;
-    }
-
-    public void setGraphicEQEnabled(boolean enabled)
-    {
-        mGraphicEQEnabled = enabled;
+        return mProVoiceVoiceMarker;
     }
 
     /**
-     * Graphic equalizer band gains in dB, one per band of the 20-band GraphicEqualizer (280 Hz - 3 kHz, ap-27).
+     * Sets the ProVoice voice marker.  A value that is not 1-4 hexadecimal digits is stored as empty.  A null value,
+     * as when loading a playlist that has no voice marker, leaves the default in place.
+     * @param marker as hexadecimal digits
      */
-    @JacksonXmlElementWrapper(localName = "graphic_eq_band_gains_280_3000")
-    @JacksonXmlProperty(localName = "gain_db")
-    public double[] getGraphicEQBandGains()
+    public void setProVoiceVoiceMarker(String marker)
     {
-        return mGraphicEQBandGains;
-    }
-
-    /**
-     * Sets the graphic equalizer band gains.  Gains for the 10-band equalizer (10 values) are converted.
-     * @param gains in dB (-12 to +12)
-     */
-    @JacksonXmlElementWrapper(localName = "graphic_eq_band_gains_280_3000")
-    @JacksonXmlProperty(localName = "gain_db")
-    public void setGraphicEQBandGains(double[] gains)
-    {
-        if(gains != null && gains.length > 0)
+        if(marker != null)
         {
-            mGraphicEQBandGains = GraphicEqualizer.normalizeGains(gains);
-            mGraphicEQBandGainsSource = 3;
+            String trimmed = marker.trim().toUpperCase();
+            mProVoiceVoiceMarker = trimmed.matches("[0-9A-F]{1,4}") ? trimmed : "";
         }
     }
 
     /**
-     * Gains for the 20-band equalizer of ap-11 to ap-26 (170 Hz - 3.5 kHz), still written so that a playlist opened
-     * in one of those versions keeps an approximation of the settings.  Read only when the playlist has no gains for
-     * the current equalizer.
-     */
-    @JacksonXmlElementWrapper(localName = "graphic_eq_band_gains_20")
-    @JacksonXmlProperty(localName = "band_gain")
-    public double[] getPreviousGraphicEQBandGains()
-    {
-        return GraphicEqualizer.toPreviousGains(mGraphicEQBandGains);
-    }
-
-    @JacksonXmlElementWrapper(localName = "graphic_eq_band_gains_20")
-    @JacksonXmlProperty(localName = "band_gain")
-    public void setPreviousGraphicEQBandGains(double[] gains)
-    {
-        if(mGraphicEQBandGainsSource < 2 && gains != null && gains.length > 0)
-        {
-            mGraphicEQBandGains = gains.length == GraphicEqualizer.LEGACY_BAND_COUNT ?
-                GraphicEqualizer.fromLegacyGains(gains) : GraphicEqualizer.fromPreviousGains(gains);
-            mGraphicEQBandGainsSource = 2;
-        }
-    }
-
-    /**
-     * Gains for the 10-band equalizer of ap-15.10.6 to ap-10, still written so that a playlist opened in one of those
-     * versions keeps an approximation of the settings.  Read only when the playlist has no 20-band gains.
-     */
-    @JacksonXmlElementWrapper(localName = "graphic_eq_band_gains_200_3500")
-    @JacksonXmlProperty(localName = "gain")
-    public double[] getLegacyGraphicEQBandGains()
-    {
-        return GraphicEqualizer.toLegacyGains(mGraphicEQBandGains);
-    }
-
-    @JacksonXmlElementWrapper(localName = "graphic_eq_band_gains_200_3500")
-    @JacksonXmlProperty(localName = "gain")
-    public void setLegacyGraphicEQBandGains(double[] gains)
-    {
-        if(mGraphicEQBandGainsSource < 1 && gains != null && gains.length > 0)
-        {
-            mGraphicEQBandGains = GraphicEqualizer.fromLegacyGains(gains);
-            mGraphicEQBandGainsSource = 1;
-        }
-    }
-
-    /**
-     * CONTROL for the control channel; ANALOG or PROVOICE for the copy given to a voice channel (never saved)
+     * ProVoice voice marker value, or FrameMessage.VOICE_MARKER_NONE when frames are not checked for it.
      */
     @JsonIgnore
-    public VoiceMode getVoiceMode()
+    public int getProVoiceVoiceMarkerValue()
     {
-        return mVoiceMode;
-    }
-
-    @JsonIgnore
-    public boolean isTrafficChannel()
-    {
-        return mVoiceMode != VoiceMode.CONTROL;
+        return mProVoiceVoiceMarker.isEmpty() ? FrameMessage.VOICE_MARKER_NONE :
+            Integer.parseInt(mProVoiceVoiceMarker, 16);
     }
 
     /**
-     * Copy of this configuration for a voice channel carrying the given kind of call
+     * Indicates if the system uses EDACS Security Key (ESK).  An ESK control channel carries the same messages with
+     * the message type changed by a fixed mask.  Voice is not affected.  ESK can't be detected from the control
+     * channel, since a masked message type is also a valid message type, so the user sets it.
      */
-    @JsonIgnore
-    public DecodeConfigEDACS copyForTrafficChannel(VoiceMode mode)
+    @JacksonXmlProperty(isAttribute = true, localName = "esk")
+    public boolean isEsk()
     {
-        DecodeConfigEDACS copy = copy();
-        copy.mVoiceMode = mode;
-        return copy;
+        return mEsk;
     }
 
     /**
-     * Copy of the saved settings
+     * Sets the EDACS Security Key (ESK) setting.
+     * @param esk true if the system uses ESK
      */
-    @JsonIgnore
-    public DecodeConfigEDACS copy()
+    public void setEsk(boolean esk)
     {
-        DecodeConfigEDACS copy = new DecodeConfigEDACS();
-        copy.setLcnFrequencies(getLcnFrequencies());
-        copy.setCallTimeoutSeconds(getCallTimeoutSeconds());
-        copy.setTrafficChannelPoolSize(getTrafficChannelPoolSize());
-        copy.setIgnoreUnaliasedTalkgroups(getIgnoreUnaliasedTalkgroups());
-        copy.setSystemKey(getSystemKey());
-        copy.setAudioHangtimeMs(getAudioHangtimeMs());
-        copy.setGraphicEQEnabled(isGraphicEQEnabled());
-        copy.setGraphicEQBandGains(getGraphicEQBandGains());
-        return copy;
+        mEsk = esk;
     }
 
-    /**
-     * Control channel and ProVoice voice channels: 9600 baud FSK in a 12.5 kHz filter, as recorded and tested (MBTA).
-     * Analog voice channels: 25 kHz analog FM, the same filter as an NBFM channel set to 25 kHz.
-     */
     @JsonIgnore
     @Override
     public ChannelSpecification getChannelSpecification()
     {
-        if(mVoiceMode == VoiceMode.ANALOG)
-        {
-            return new ChannelSpecification(50000.0, 25000, 12500.0, 13500.0);
-        }
-
-        return new ChannelSpecification(25000.0, 12500, 6000.0, 7000.0);
+        return new ChannelSpecification(50000.0, 12500, 6000.0, 7000.0);
     }
 }

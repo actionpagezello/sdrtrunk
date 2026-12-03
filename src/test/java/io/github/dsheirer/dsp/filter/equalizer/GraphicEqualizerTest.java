@@ -282,12 +282,6 @@ public class GraphicEqualizerTest
         assertTrue(swapped.indexOf("<graphic_eq_band_gains_20>") != twenty, "the elements changed places");
         assertArrayEquals(expected, mapper().readValue(swapped, DecodeConfigP25Phase1.class).getGraphicEQBandGains());
 
-        DecodeConfigEDACS edacs = new DecodeConfigEDACS();
-        edacs.setGraphicEQBandGains(new double[20]);
-        String edacsXml = remove(mapper().writeValueAsString(edacs), "graphic_eq_band_gains_280_3000");
-        edacsXml = replace(edacsXml, "graphic_eq_band_gains_20", "band_gain", previous);
-        assertArrayEquals(expected, mapper().readValue(edacsXml, DecodeConfigEDACS.class).getGraphicEQBandGains());
-
         DecodeConfigSmartNet smartNet = new DecodeConfigSmartNet();
         smartNet.setGraphicEQBandGains(new double[20]);
         String smartNetXml = remove(mapper().writeValueAsString(smartNet), "graphic_eq_band_gains_280_3000");
@@ -305,14 +299,6 @@ public class GraphicEqualizerTest
         {
             twenty[i] = i % 2 == 0 ? 1.5 : -2.0;
         }
-
-        DecodeConfigEDACS edacs = new DecodeConfigEDACS();
-        edacs.setGraphicEQBandGains(twenty);
-        String xml = mapper().writeValueAsString(edacs);
-        assertTrue(xml.contains("<graphic_eq_band_gains_280_3000>"), xml);
-        assertTrue(xml.contains("<graphic_eq_band_gains_20>"), xml);
-        assertTrue(xml.contains("<graphic_eq_band_gains_200_3500>"), xml);
-        assertArrayEquals(twenty, mapper().readValue(xml, DecodeConfigEDACS.class).getGraphicEQBandGains());
 
         DecodeConfigSmartNet smartNet = new DecodeConfigSmartNet();
         smartNet.setGraphicEQBandGains(twenty);

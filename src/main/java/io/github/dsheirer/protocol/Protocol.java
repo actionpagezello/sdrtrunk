@@ -28,6 +28,7 @@ public enum Protocol
     AM("AM", "AM", 0),
     APCO25("APCO-25", "APCO25PHASE1", 9600),
     APCO25_PHASE2("APCO-25 P2", "APCO25PHASE2", 12000),
+    EDACS("EDACS", "EDACS", 9600),
     ARS("ARS", "ARS", 0),
     CELLOCATOR("CELLOCATOR", "CELLOCATOR", 0),
     CTCSS("CTCSS", "CTCSS", 0),
@@ -48,7 +49,6 @@ public enum Protocol
     NXDN("NXDN", "NXDN", 9600),
     PASSPORT("Passport", "PASSPORT", 300),
     SMARTNET("Motorola Type II", "SMARTNET", 3600), //AP-fork: Motorola Type II (SmartNet/SmartZone)
-    EDACS("EDACS", "EDACS", 9600), //AP-fork: EDACS Extended Addressing
     POCSAG("POCSAG", "POCSAG", 1200),
     TAIT1200("Tait 1200", "TAIT1200", 1200),
     TETRA("TETRA", "TETRA", 36000),

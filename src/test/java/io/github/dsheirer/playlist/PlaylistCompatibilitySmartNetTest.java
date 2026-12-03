@@ -31,7 +31,6 @@ import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
-import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
 import io.github.dsheirer.module.decode.smartnet.DecodeConfigSmartNet;
 import io.github.dsheirer.module.decode.smartnet.SmartNetBandPlan;
 import io.github.dsheirer.protocol.Protocol;
@@ -181,40 +180,6 @@ public class PlaylistCompatibilitySmartNetTest
     }
 
     /**
-     * Test: EDACS channels (with their LCN list) and EDACS identifiers are kept out of the playlist file and restored.
-     */
-    @Test
-    void testEDACS() throws Exception
-    {
-        ObjectMapper mapper = mapper();
-        PlaylistV2 playlist = playlist();
-        DecodeConfigEDACS edacs = new DecodeConfigEDACS();
-        edacs.setLcnFrequencies(List.of(851_175_000L, 851_225_000L, 851_425_000L));
-        playlist.getChannels().add(channel("MBTA Control", edacs, 853_725_000L));
-        Alias orange = new Alias("Orange Line");
-        orange.setAliasListName("MBTA");
-        orange.addAliasID(new Talkgroup(Protocol.EDACS, 296));
-        orange.addAliasID(new Radio(Protocol.EDACS, 13254));
-        playlist.getAliases().add(orange);
-
-        PlaylistCompatibility.SaveFiles files = PlaylistCompatibility.prepareSave(mapper.writeValueAsString(playlist),
-            "s1");
-        assertFalse(files.playlist().contains("decodeConfigEDACS"), files.playlist());
-        assertFalse(files.playlist().contains("\"EDACS\""), files.playlist());
-        mapper.readValue(files.playlist(), PlaylistV2.class);
-
-        PlaylistCompatibility.LoadResult result = PlaylistCompatibility.prepareLoad(files.playlist(), files.companion());
-        assertEquals(2, result.restoredChannels());
-        PlaylistV2 loaded = mapper.readValue(result.xml(), PlaylistV2.class);
-        DecodeConfigEDACS restored = (DecodeConfigEDACS)loaded.getChannels().stream()
-            .filter(c -> c.getName().equals("MBTA Control")).findFirst().orElseThrow().getDecodeConfiguration();
-        assertEquals(List.of(851_175_000L, 851_225_000L, 851_425_000L), restored.getLcnFrequencies());
-        Alias restoredAlias = loaded.getAliases().stream().filter(x -> x.getName().equals("Orange Line"))
-            .findFirst().orElseThrow();
-        assertEquals(2, restoredAlias.getAliasIdentifiers().size());
-    }
-
-    /**
      * Test (edacs-21): the site number and "ignore unaliased talkgroups" settings are saved and loaded, and a channel
      * saved before they existed loads with both off.
      */
@@ -235,15 +200,5 @@ public class PlaylistCompatibilitySmartNetTest
         DecodeConfigSmartNet before = mapper().readValue(old, DecodeConfigSmartNet.class);
         org.junit.jupiter.api.Assertions.assertEquals(DecodeConfigSmartNet.SITE_ANY, before.getSite());
         org.junit.jupiter.api.Assertions.assertFalse(before.getIgnoreUnaliasedTalkgroups());
-
-        io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS edacs =
-            new io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS();
-        edacs.setIgnoreUnaliasedTalkgroups(true);
-        String edacsXml = mapper().writeValueAsString(edacs);
-        org.junit.jupiter.api.Assertions.assertTrue(mapper().readValue(edacsXml,
-            io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS.class).getIgnoreUnaliasedTalkgroups());
-        org.junit.jupiter.api.Assertions.assertFalse(mapper().readValue(
-            edacsXml.replaceAll(" ignore_unaliased_talkgroups=\"true\"", ""),
-            io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS.class).getIgnoreUnaliasedTalkgroups());
     }
 }

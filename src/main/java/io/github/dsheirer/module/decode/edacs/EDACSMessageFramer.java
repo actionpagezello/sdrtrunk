@@ -19,183 +19,69 @@
 
 package io.github.dsheirer.module.decode.edacs;
 
-import java.util.function.Consumer;
+import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.module.decode.edacs.message.EDACSMessageFactory;
+import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressingMessage;
 
 /**
- * AP-fork (EDACS): finds EDACS outbound control channel frames in a 9600 baud bit stream and produces messages.
+ * EDACS control channel message framer.  Detects the 48-bit sync pattern in a stream of symbols and creates a message
+ * from the 240 bits that follow it.
  *
- * Frame (288 bits, every 30 ms): 48-bit sync 0x555557125555, then two messages of 120 bits.  Each message is sent
- * three times as 40-bit BCH codewords, the second copy inverted.  The three copies are majority voted and the result
- * must pass the BCH check.  MBTA transmits the frame inverted, so both polarities are searched.
+ * The sync pattern is 0x555557125555, or its inverse when the polarity of the symbols is inverted.  The framer
+ * requires the complete sync pattern: the dotting at the start of the pattern is not a safe frame boundary, because
+ * a misaligned frame can pass error detection as a channel grant.
  */
 public class EDACSMessageFramer
 {
-    public static final long SYNC = 0x555557125555L;
-    private static final long MASK_48 = 0xFFFFFFFFFFFFL;
-    private static final int MAX_SYNC_ERRORS = 3;
-    private static final int PAYLOAD_BITS = 240;
-
-    private final Consumer<EDACSMessage> mListener;
-    private long mShift;
-    private boolean mCollecting;
+    private static final long SYNC = 0x555557125555L;
+    private static final long SYNC_MASK = 0xFFFFFFFFFFFFL;
+    private static final long SYNC_INVERTED = ~SYNC & SYNC_MASK;
+    private final boolean mEsk;
+    private long mSyncRegister;
+    private CorrectedBinaryMessage mFrame;
+    private int mFramePointer;
     private boolean mInverted;
-    private final boolean[] mPayload = new boolean[PAYLOAD_BITS];
-    private int mPayloadIndex;
-    private long mBitCount;
-    private int mSystemKeyMask;
 
-    //Statistics
-    private long mSyncCount, mValidCount, mInvalidCount;
-
-    public EDACSMessageFramer(Consumer<EDACSMessage> listener)
+    /**
+     * Constructs an instance
+     * @param esk true if the control channel uses EDACS Security Key (ESK)
+     */
+    public EDACSMessageFramer(boolean esk)
     {
-        mListener = listener;
+        mEsk = esk;
     }
 
     /**
-     * Sets the EDACS System Key (ESK).  Systems with an ESK XOR the top 8 bits of each 28-bit message with it; the key
-     * is removed from each message after the BCH check, which covers the transmitted (keyed) bits.
-     * @param systemKey 0 for none, or the key (0xA0 is the value in use)
+     * Processes a symbol.
+     * @param bit value of the symbol
+     * @return message that the symbol completes and that passes error detection, or null.
      */
-    public void setSystemKey(int systemKey)
+    public EDACSExtendedAddressingMessage process(boolean bit)
     {
-        mSystemKeyMask = (systemKey & 0xFF) << 20;
-    }
+        mSyncRegister = ((mSyncRegister << 1) | (bit ? 1 : 0)) & SYNC_MASK;
 
-    /**
-     * Processes one demodulated bit.
-     * @param bit value
-     * @param timestamp of the bit
-     */
-    public void process(boolean bit, long timestamp)
-    {
-        mBitCount++;
-
-        if(mCollecting)
+        if(mFrame != null)
         {
-            mPayload[mPayloadIndex++] = bit ^ mInverted;
-
-            if(mPayloadIndex == PAYLOAD_BITS)
+            if(bit ^ mInverted)
             {
-                mCollecting = false;
-                decodeFrame(timestamp);
-                mShift = 0;
-            }
-            return;
-        }
-
-        mShift = ((mShift << 1) | (bit ? 1 : 0)) & MASK_48;
-
-        if(mBitCount < 48)
-        {
-            return;
-        }
-
-        int errors = Long.bitCount(mShift ^ SYNC);
-
-        if(errors <= MAX_SYNC_ERRORS)
-        {
-            startPayload(false);
-        }
-        else if(48 - errors <= MAX_SYNC_ERRORS)
-        {
-            startPayload(true);
-        }
-    }
-
-    private void startPayload(boolean inverted)
-    {
-        mSyncCount++;
-        mInverted = inverted;
-        mCollecting = true;
-        mPayloadIndex = 0;
-    }
-
-    /**
-     * Majority votes the three copies of each message.  A frame is passed on when its first message passes the BCH
-     * check; the second message is included when it passes too (-1 otherwise).
-     */
-    private void decodeFrame(long timestamp)
-    {
-        boolean[] corrected = new boolean[1];
-        long first = vote(0, corrected);
-        long second = vote(120, corrected);
-
-        if(EDACSBCH.isValid(first))
-        {
-            mValidCount++;
-            int message2 = -1;
-
-            if(EDACSBCH.isValid(second))
-            {
-                mValidCount++;
-                message2 = (int)(second >> EDACSBCH.CHECK_BITS) ^ mSystemKeyMask;
-            }
-            else
-            {
-                mInvalidCount++;
+                mFrame.set(mFramePointer);
             }
 
-            mListener.accept(new EDACSMessage((int)(first >> EDACSBCH.CHECK_BITS) ^ mSystemKeyMask, message2, timestamp,
-                corrected[0]));
+            if(++mFramePointer >= EDACSExtendedAddressingMessage.FRAME_LENGTH)
+            {
+                EDACSExtendedAddressingMessage message = EDACSMessageFactory.create(mFrame, mEsk,
+                    System.currentTimeMillis());
+                mFrame = null;
+                return message.isValid() ? message : null;
+            }
         }
-        else
+        else if(mSyncRegister == SYNC || mSyncRegister == SYNC_INVERTED)
         {
-            mInvalidCount++;
-
-            if(EDACSBCH.isValid(second))
-            {
-                mValidCount++; //counted, but the frame is not usable without its first message
-            }
-            else
-            {
-                mInvalidCount++;
-            }
-        }
-    }
-
-    private long vote(int offset, boolean[] corrected)
-    {
-        long codeword = 0;
-
-        for(int x = 0; x < 40; x++)
-        {
-            boolean a = mPayload[offset + x];
-            boolean b = !mPayload[offset + 40 + x];
-            boolean c = mPayload[offset + 80 + x];
-            boolean vote = (a ? 1 : 0) + (b ? 1 : 0) + (c ? 1 : 0) >= 2;
-
-            if(a != b || b != c)
-            {
-                corrected[0] = true;
-            }
-
-            codeword = (codeword << 1) | (vote ? 1 : 0);
+            mInverted = mSyncRegister == SYNC_INVERTED;
+            mFrame = new CorrectedBinaryMessage(EDACSExtendedAddressingMessage.FRAME_LENGTH);
+            mFramePointer = 0;
         }
 
-        return codeword;
-    }
-
-    public long getSyncCount()
-    {
-        return mSyncCount;
-    }
-
-    public long getValidCount()
-    {
-        return mValidCount;
-    }
-
-    public long getInvalidCount()
-    {
-        return mInvalidCount;
-    }
-
-    /**
-     * Polarity of the most recent frame.
-     */
-    public boolean isInverted()
-    {
-        return mInverted;
+        return null;
     }
 }
