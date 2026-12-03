@@ -45,6 +45,14 @@ switch (off by default), and two upstream fixes.  Builds on ap-35.
 - **#2852** P25: the TSBK and PDU header checksum corrects every single-bit error.
 - **#2853** DMR: the CRC-CCITT check applies the inversion and checks the data type mask exactly.
 
+### After release (2026-12-03)
+- Summit 800, Metro Boston, noise reduction on: 42 live calls measured the same as 38 calls replayed through this
+  build (speech-to-pause range 38.3 against 38.4 dB; 31.8 dB with it off).  Morning pauses came out about 6 dB
+  quieter, less than the 12 dB of the evening recordings.
+- Known limit: a call whose own background changes while it plays (one BAPERN C call, talkgroup 40624) comes out
+  slightly pixelated in the background.  A 9 dB limit was the least bad on it.  ap-37 will offer Off / Gentle / Strong.
+- Monson ran a second night on ap-35 with JMBE 3.1.0 with no leak (256.5 to 263.4 MB over 7.5 hours).
+
 ### Not changed
 - The low-speed data filter.  A sharper one (everything below 285 Hz removed, full level by 335 Hz) took 15 to 20 dB
   more off the tones at 250 to 272 Hz in the pauses; Armen heard no difference, so it was left as it is.

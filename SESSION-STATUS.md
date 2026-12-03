@@ -3,6 +3,32 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-03 10:30 - ap-36 running on Summit 800; waiting on Dennis; ap-37 list started
+
+- `ap-1.0` = `ce6345d5` (ap-36), applied, built and pushed 12-02 22:39.  This entry is a docs-only commit on top.
+- **Summit 800** runs ap-36 with Background Noise Reduction on for Metro Boston.  Live recordings match the replay
+  (speech-to-pause range 38.3 dB live against 38.4 replayed, 31.8 with it off).  Daytime pauses about 6 dB quieter,
+  evening about 12 dB.  One call (BAPERN C, talkgroup 40624, 12-02 21:30:35) comes out slightly pixelated: its own
+  background is unsteady.  A gentler limit was the least bad on it; no automatic rule found yet.
+- **Monson** ran ap-35 with JMBE 3.1.0 for about 10 h 50 min overnight, 256.5 to 263.4 MB after a full collection.
+  The leak is closed; it needed JMBE 2.1.1.
+- **Upstream is at `220a5d3`**: #2878 (Dennis rebuilt the Type II control channel receiver), #2648 and #2876 (EDACS
+  Extended Addressing with ProVoice merged and improved), #2858.  None taken yet.
+- **Type II control channel, fork against upstream `220a5d3`** (% of words): Metro Boston 99.8 / 99.8 and 99.5 / 99.8,
+  Central MA 92.0 / 92.6, Saugus 70.1 / 81.7, Boston 25.9 / 75.9, Boston site 1 on the "Upper Cape" channel
+  21.8 / 73.3.  Upstream now corrects several bit errors per word (soft-decision Viterbi, capped at 6 or 10 bits);
+  switching that off alone takes Boston from 75.9 to 34.3.  The fork corrects one isolated error.
+- **Decided:** move the fork onto upstream's Type II decoder, keeping the fork's additions.  Existing channels must
+  keep de-emphasis off.  Not scoped yet.
+- **Reply sent to Dennis on #2707** (12-03): four things the fork has that the merged decoder lacks - P25 digital voice
+  on digital grants, the site number, the low-speed data filter, background noise reduction - offered as small
+  follow-up PRs.  Close #2707 once he answers.
+- **Follow-up PR 1 (low-speed data filter) is built and held**: `logs\pr-typeii-lsd-filter.patch` on upstream
+  `220a5d3`, tree `179a1946`, with `logs\pr-typeii-lsd-filter-body.md`.  PR 2 (site number) and PR 3 (P25 digital
+  voice) not started.  PR 4 (noise reduction) after ap-37.
+- **ap-37 so far:** noise reduction strength Off / Gentle / Strong per Type II channel; upstream #2858.
+- **Still open:** Dennis's EDACS question on #2706 needs the fork's EDACS decoder compared with the merged one.
+
 ## 2026-12-02 22:30 - `1.0.0-ap-36` delivered as `logs\ap-1.0.0-ap-36.patch` (not yet applied when written)
 
 - On ap-35 (`0b86e13b`, tree `39d05e41`).  Four commits: upstream #2852, upstream #2853, the noise reduction and
