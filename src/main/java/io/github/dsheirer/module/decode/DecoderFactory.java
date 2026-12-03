@@ -121,6 +121,8 @@ import io.github.dsheirer.module.decode.edacs.EDACSDecoderState;
 import io.github.dsheirer.module.decode.edacs.EDACSTrafficChannelManager;
 import io.github.dsheirer.module.decode.edacs.provoice.ProVoiceAudioModule;
 import io.github.dsheirer.module.decode.edacs.provoice.ProVoiceDecoder;
+import io.github.dsheirer.module.decode.smartnet.BackgroundNoiseProfile;
+import io.github.dsheirer.module.decode.smartnet.BackgroundNoiseReducer;
 import io.github.dsheirer.module.decode.smartnet.DecodeConfigSmartNet;
 import io.github.dsheirer.module.decode.smartnet.LowSpeedDataFilter;
 import io.github.dsheirer.module.decode.smartnet.SmartNetDecoder;
@@ -487,6 +489,13 @@ public class DecoderFactory
                 //Trunked voice channel: mute as soon as the carrier drops, and remove the sub-audible low-speed data
                 demodulator.setCarrierSquelch(true);
                 demodulator.setOutputFilter(LowSpeedDataFilter.create());
+
+                if(config.isBackgroundNoiseReduction())
+                {
+                    //ap-36: one learned background per site, shared by its voice channels
+                    demodulator.setNoiseReducer(new BackgroundNoiseReducer(BackgroundNoiseProfile.forSite(
+                        channel.getSystem() + "/" + channel.getSite() + "/" + channel.getName())));
+                }
 
                 if(config.isGraphicEQEnabled())
                 {

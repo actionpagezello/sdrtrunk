@@ -23,6 +23,7 @@ import io.github.dsheirer.dsp.filter.decimate.DecimationFilterFactory;
 import io.github.dsheirer.dsp.filter.decimate.IRealDecimationFilter;
 import io.github.dsheirer.dsp.filter.design.FilterDesignException;
 import io.github.dsheirer.dsp.filter.equalizer.GraphicEqualizer;
+import io.github.dsheirer.module.decode.smartnet.BackgroundNoiseReducer;
 import io.github.dsheirer.dsp.filter.fir.FIRFilterSpecification;
 import io.github.dsheirer.dsp.filter.fir.real.IRealFilter;
 import io.github.dsheirer.dsp.filter.resample.RealResampler;
@@ -65,6 +66,7 @@ public class FMDemodulatorModule extends Module implements ISourceEventListener,
     private NoiseSquelch mNoiseSquelch;
     private GraphicEqualizer mGraphicEqualizer;
     private IRealFilter mOutputFilter;
+    private BackgroundNoiseReducer mNoiseReducer;
     private boolean mCarrierSquelch;
     private double mCarrierReferenceDb = Double.NEGATIVE_INFINITY;
     private double mDecimatedSampleRate;
@@ -113,6 +115,13 @@ public class FMDemodulatorModule extends Module implements ISourceEventListener,
             demodulatedSamples = outputFilter.filter(demodulatedSamples);
         }
 
+        BackgroundNoiseReducer noiseReducer = mNoiseReducer;
+
+        if(noiseReducer != null)
+        {
+            demodulatedSamples = noiseReducer.filter(demodulatedSamples);
+        }
+
         GraphicEqualizer equalizer = mGraphicEqualizer;
 
         if(equalizer != null && equalizer.isEnabled())
@@ -124,6 +133,15 @@ public class FMDemodulatorModule extends Module implements ISourceEventListener,
         {
             mResampledBufferListener.receive(demodulatedSamples);
         }
+    }
+
+    /**
+     * AP-fork (ap-36, SmartNet): background noise reduction applied to the 8 kHz audio after the output filter and
+     * before the equalizer, or null for none.  It learns from the ending of the call when this module stops.
+     */
+    public void setNoiseReducer(BackgroundNoiseReducer noiseReducer)
+    {
+        mNoiseReducer = noiseReducer;
     }
 
     /**
@@ -198,7 +216,15 @@ public class FMDemodulatorModule extends Module implements ISourceEventListener,
     @Override
     public void start() {}
     @Override
-    public void stop() {}
+    public void stop()
+    {
+        BackgroundNoiseReducer noiseReducer = mNoiseReducer;
+
+        if(noiseReducer != null)
+        {
+            noiseReducer.transmissionEnded();
+        }
+    }
 
     @Override
     public void setBufferListener(Listener<float[]> listener)

@@ -167,6 +167,14 @@ public class SmartNetConfigurationEditor extends ChannelConfigurationEditor
             GridPane.setConstraints(getSiteSpinner(), 3, 2);
             gridPane.getChildren().add(getSiteSpinner());
 
+            Label noiseLabel = new Label("Background Noise Reduction");
+            GridPane.setHalignment(noiseLabel, HPos.RIGHT);
+            GridPane.setConstraints(noiseLabel, 0, 3);
+            gridPane.getChildren().add(noiseLabel);
+
+            GridPane.setConstraints(getNoiseReductionSwitch(), 1, 3);
+            gridPane.getChildren().add(getNoiseReductionSwitch());
+
             mDecoderPane.setContent(gridPane);
         }
 
@@ -333,6 +341,24 @@ public class SmartNetConfigurationEditor extends ChannelConfigurationEditor
         return mIgnoreUnaliasedSwitch;
     }
 
+    private ToggleSwitch mNoiseReductionSwitch;
+
+    private ToggleSwitch getNoiseReductionSwitch()
+    {
+        if(mNoiseReductionSwitch == null)
+        {
+            mNoiseReductionSwitch = new ToggleSwitch();
+            mNoiseReductionSwitch.setDisable(true);
+            mNoiseReductionSwitch.setTooltip(new Tooltip("Analog voice calls: learns the site's steady background " +
+                "sound from the ends of calls and turns it down.  The first calls after the channel starts are not " +
+                "changed while it learns.  Adds a delay of 64 ms to the audio"));
+            mNoiseReductionSwitch.selectedProperty()
+                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mNoiseReductionSwitch;
+    }
+
     private Spinner<Integer> mSiteSpinner;
 
     private Spinner<Integer> getSiteSpinner()
@@ -380,6 +406,7 @@ public class SmartNetConfigurationEditor extends ChannelConfigurationEditor
         getTrafficChannelPoolSizeSpinner().setDisable(config == null);
         getIgnoreUnaliasedSwitch().setDisable(config == null);
         getSiteSpinner().setDisable(config == null);
+        getNoiseReductionSwitch().setDisable(config == null);
 
         if(config instanceof DecodeConfigSmartNet smartNet)
         {
@@ -388,6 +415,7 @@ public class SmartNetConfigurationEditor extends ChannelConfigurationEditor
             getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(smartNet.getTrafficChannelPoolSize());
             getIgnoreUnaliasedSwitch().setSelected(smartNet.getIgnoreUnaliasedTalkgroups());
             getSiteSpinner().getValueFactory().setValue(smartNet.getSite());
+            getNoiseReductionSwitch().setSelected(smartNet.isBackgroundNoiseReduction());
             setGraphicEQ(smartNet.isGraphicEQEnabled(), smartNet.getGraphicEQBandGains());
         }
         else if(config != null)
@@ -397,6 +425,7 @@ public class SmartNetConfigurationEditor extends ChannelConfigurationEditor
             getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(DecodeConfigSmartNet.TRAFFIC_CHANNEL_LIMIT_DEFAULT);
             getIgnoreUnaliasedSwitch().setSelected(false);
             getSiteSpinner().getValueFactory().setValue(DecodeConfigSmartNet.SITE_ANY);
+            getNoiseReductionSwitch().setSelected(false);
             setGraphicEQ(false, null);
         }
         else
@@ -424,6 +453,7 @@ public class SmartNetConfigurationEditor extends ChannelConfigurationEditor
         config.setTrafficChannelPoolSize(getTrafficChannelPoolSizeSpinner().getValue());
         config.setIgnoreUnaliasedTalkgroups(getIgnoreUnaliasedSwitch().isSelected());
         config.setSite(getSiteSpinner().getValue());
+        config.setBackgroundNoiseReduction(getNoiseReductionSwitch().isSelected());
 
         config.setGraphicEQEnabled(mGraphicEqualizerEditor.isEqualizerEnabled());
         config.setGraphicEQBandGains(mGraphicEqualizerEditor.getGains());

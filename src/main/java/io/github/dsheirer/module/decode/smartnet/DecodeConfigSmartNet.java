@@ -51,6 +51,7 @@ public class DecodeConfigSmartNet extends DecodeConfiguration implements WithCal
     private boolean mIgnoreUnaliasedTalkgroups = false;
     private int mSite = SITE_ANY;
     private boolean mGraphicEQEnabled = false;
+    private boolean mBackgroundNoiseReduction = false;
     private double[] mGraphicEQBandGains = new double[GraphicEqualizer.BAND_COUNT];
     //Which saved element the gains came from: 0 none, 1 the 10-band, 2 the 170 Hz - 3.5 kHz 20-band, 3 the current
     private int mGraphicEQBandGainsSource;
@@ -136,6 +137,21 @@ public class DecodeConfigSmartNet extends DecodeConfiguration implements WithCal
     public void setTrafficChannelPoolSize(int size)
     {
         mTrafficChannelPoolSize = size;
+    }
+
+    /**
+     * Background noise reduction on analog voice channel audio (ap-36): learns the site's steady background from the
+     * voice-free endings of calls and turns it down.  Off by default.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "background_noise_reduction")
+    public boolean isBackgroundNoiseReduction()
+    {
+        return mBackgroundNoiseReduction;
+    }
+
+    public void setBackgroundNoiseReduction(boolean enabled)
+    {
+        mBackgroundNoiseReduction = enabled;
     }
 
     /**
@@ -263,6 +279,7 @@ public class DecodeConfigSmartNet extends DecodeConfiguration implements WithCal
         copy.setTrafficChannelPoolSize(getTrafficChannelPoolSize());
         copy.setAudioHangtimeMs(getAudioHangtimeMs());
         copy.setGraphicEQEnabled(isGraphicEQEnabled());
+        copy.setBackgroundNoiseReduction(isBackgroundNoiseReduction());
         copy.setGraphicEQBandGains(getGraphicEQBandGains());
         copy.setIgnoreUnaliasedTalkgroups(getIgnoreUnaliasedTalkgroups());
         copy.setSite(getSite());
