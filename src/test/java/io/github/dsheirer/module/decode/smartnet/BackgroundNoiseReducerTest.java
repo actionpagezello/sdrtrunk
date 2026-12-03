@@ -108,7 +108,7 @@ public class BackgroundNoiseReducerTest
 
     private BackgroundNoiseReducer reducer(BackgroundNoiseProfile profile)
     {
-        return new BackgroundNoiseReducer(profile, () -> mNow);
+        return new BackgroundNoiseReducer(profile, NoiseReduction.STRONG.getLimit(), () -> mNow);
     }
 
     @Test
@@ -248,9 +248,66 @@ public class BackgroundNoiseReducerTest
     void theSettingIsOffByDefaultAndCopiedToTheVoiceChannel()
     {
         DecodeConfigSmartNet config = new DecodeConfigSmartNet();
-        assertFalse(config.isBackgroundNoiseReduction());
-        assertFalse(config.copyForTrafficChannel(false).isBackgroundNoiseReduction());
+        assertEquals(NoiseReduction.OFF, config.getNoiseReduction());
+        assertEquals(NoiseReduction.OFF, config.copyForTrafficChannel(false).getNoiseReduction());
+        config.setNoiseReduction(NoiseReduction.GENTLE);
+        assertEquals(NoiseReduction.GENTLE, config.copyForTrafficChannel(false).getNoiseReduction());
+    }
+
+    @Test
+    void theOnSettingSavedByAp36IsReadAsStrong()
+    {
+        DecodeConfigSmartNet config = new DecodeConfigSmartNet();
+        config.setBackgroundNoiseReduction(false);
+        assertEquals(NoiseReduction.OFF, config.getNoiseReduction());
         config.setBackgroundNoiseReduction(true);
-        assertTrue(config.copyForTrafficChannel(false).isBackgroundNoiseReduction());
+        assertEquals(NoiseReduction.STRONG, config.getNoiseReduction());
+
+        DecodeConfigSmartNet gentle = new DecodeConfigSmartNet();
+        gentle.setNoiseReduction(NoiseReduction.GENTLE);
+        gentle.setBackgroundNoiseReduction(true);
+        assertEquals(NoiseReduction.GENTLE, gentle.getNoiseReduction(), "The new setting wins when both are present");
+    }
+
+    @Test
+    void gentleTurnsTheBackgroundDownByNoMoreThanNineDecibels()
+    {
+        BackgroundNoiseProfile profile = new BackgroundNoiseProfile("test");
+
+        for(int call = 0; call < 3; call++)
+        {
+            BackgroundNoiseReducer reducer = reducer(profile);
+            run(reducer, transmission(3.0, 1.5, 40 + call), 160);
+            reducer.transmissionEnded();
+        }
+
+        float[] audio = transmission(3.0, 1.5, 77);
+        float[] output = run(new BackgroundNoiseReducer(profile, NoiseReduction.GENTLE.getLimit(), () -> mNow), audio,
+            160);
+        int delay = BackgroundNoiseReducer.DELAY;
+        double endingChange = decibels(power(output, (int)(3.6 * RATE) + delay, (int)(4.4 * RATE) + delay) /
+            power(audio, (int)(3.6 * RATE), (int)(4.4 * RATE)));
+        double voiceChange = decibels(power(output, RATE + delay, 2 * RATE + delay) / power(audio, RATE, 2 * RATE));
+
+        assertTrue(endingChange < -6.0 && endingChange > -9.5, "Between 6 and 9.5 dB down, was " + endingChange);
+        assertTrue(Math.abs(voiceChange) < 0.5, "Voice level kept within 0.5 dB, was " + voiceChange);
+    }
+
+    @Test
+    void thePlaylistSavesTheStrengthAndStillReadsTheAp36Switch() throws Exception
+    {
+        com.fasterxml.jackson.dataformat.xml.XmlMapper mapper = new com.fasterxml.jackson.dataformat.xml.XmlMapper();
+        mapper.configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        DecodeConfigSmartNet config = new DecodeConfigSmartNet();
+        config.setNoiseReduction(NoiseReduction.GENTLE);
+        String xml = mapper.writeValueAsString(config);
+        assertTrue(xml.contains("noise_reduction=\"GENTLE\""), xml);
+        assertFalse(xml.contains("background_noise_reduction"), xml);
+        assertEquals(NoiseReduction.GENTLE, mapper.readValue(xml, DecodeConfigSmartNet.class).getNoiseReduction());
+
+        String ap36 = xml.replace("noise_reduction=\"GENTLE\"", "background_noise_reduction=\"true\"");
+        assertEquals(NoiseReduction.STRONG, mapper.readValue(ap36, DecodeConfigSmartNet.class).getNoiseReduction());
+        String off = xml.replace("noise_reduction=\"GENTLE\"", "background_noise_reduction=\"false\"");
+        assertEquals(NoiseReduction.OFF, mapper.readValue(off, DecodeConfigSmartNet.class).getNoiseReduction());
     }
 }

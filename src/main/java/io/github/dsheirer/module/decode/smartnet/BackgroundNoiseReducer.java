@@ -30,7 +30,7 @@ import org.jtransforms.fft.FloatFFT_1D;
  * profile from the voice-free ending of each transmission.
  *
  * The 8 kHz audio is processed in 64 ms frames a quarter apart.  Each frequency is turned down by as much as it
- * resembles the learned background, at most 18 dB, and left alone where the voice is stronger than the background.
+ * resembles the learned background, up to the limit (18 dB strong, 9 dB gentle), and left alone where the voice is stronger than the background.
  * Until the profile has learned enough endings the audio passes through unchanged.  The audio is delayed by 64 ms
  * either way.
  *
@@ -54,7 +54,6 @@ public class BackgroundNoiseReducer implements IRealFilter
     private static final long TRANSMISSION_GAP_NANOSECONDS = 500_000_000L;
     private static final float OVERSUBTRACTION = 2.0f;
     private static final float SMOOTHING = 0.96f;
-    private static final float GAIN_FLOOR = (float)Math.pow(10.0, -18.0 / 20.0);
     private static final float SYNTHESIS_SCALE = 1.0f / 1.5f; //Sum of the squared Hann window at a quarter hop
     private static final double SILENT_RATIO = 1.0e-6;
     private static final int VOICE_BIN_START = 600 * FRAME_LENGTH / SAMPLE_RATE + 1;
@@ -70,6 +69,7 @@ public class BackgroundNoiseReducer implements IRealFilter
     }
 
     private final BackgroundNoiseProfile mProfile;
+    private final float mGainFloor;
     private final LongSupplier mClock;
     private final FloatFFT_1D mFFT = new FloatFFT_1D(FRAME_LENGTH);
     private final float[] mHistory = new float[FRAME_LENGTH];
@@ -95,20 +95,23 @@ public class BackgroundNoiseReducer implements IRealFilter
     /**
      * Constructs an instance
      * @param profile of the site, shared by its voice channels
+     * @param limit the most that the background is turned down, in dB (18 is strong, 9 is gentle)
      */
-    public BackgroundNoiseReducer(BackgroundNoiseProfile profile)
+    public BackgroundNoiseReducer(BackgroundNoiseProfile profile, double limit)
     {
-        this(profile, System::nanoTime);
+        this(profile, limit, System::nanoTime);
     }
 
     /**
      * Constructs an instance
      * @param profile of the site, shared by its voice channels
+     * @param limit the most that the background is turned down, in dB
      * @param clock in nanoseconds, used to recognise the gap between two transmissions
      */
-    BackgroundNoiseReducer(BackgroundNoiseProfile profile, LongSupplier clock)
+    BackgroundNoiseReducer(BackgroundNoiseProfile profile, double limit, LongSupplier clock)
     {
         mProfile = profile;
+        mGainFloor = (float)Math.pow(10.0, -Math.max(0.0, limit) / 20.0);
         mClock = clock;
         mOutputCount = HOP_LENGTH - 1; //Primed so that every buffer returns as many samples as it was given
     }
@@ -222,7 +225,7 @@ public class BackgroundNoiseReducer implements IRealFilter
             {
                 float posterior = mPower[bin] / (OVERSUBTRACTION * profile[bin] + 1.0e-20f);
                 float prior = SMOOTHING * mPrevious[bin] + (1.0f - SMOOTHING) * Math.max(posterior - 1.0f, 0.0f);
-                float gain = Math.max(prior / (1.0f + prior), GAIN_FLOOR);
+                float gain = Math.max(prior / (1.0f + prior), mGainFloor);
                 mPrevious[bin] = gain * gain * posterior;
 
                 if(bin == 0)

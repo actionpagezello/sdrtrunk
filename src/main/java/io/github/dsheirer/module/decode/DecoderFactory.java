@@ -125,6 +125,7 @@ import io.github.dsheirer.module.decode.smartnet.BackgroundNoiseProfile;
 import io.github.dsheirer.module.decode.smartnet.BackgroundNoiseReducer;
 import io.github.dsheirer.module.decode.smartnet.DecodeConfigSmartNet;
 import io.github.dsheirer.module.decode.smartnet.LowSpeedDataFilter;
+import io.github.dsheirer.module.decode.smartnet.NoiseReduction;
 import io.github.dsheirer.module.decode.smartnet.SmartNetDecoder;
 import io.github.dsheirer.module.decode.smartnet.SmartNetDecoderState;
 import io.github.dsheirer.module.decode.smartnet.SmartNetTrafficChannelManager;
@@ -490,11 +491,12 @@ public class DecoderFactory
                 demodulator.setCarrierSquelch(true);
                 demodulator.setOutputFilter(LowSpeedDataFilter.create());
 
-                if(config.isBackgroundNoiseReduction())
+                if(config.getNoiseReduction() != NoiseReduction.OFF)
                 {
                     //ap-36: one learned background per site, shared by its voice channels
                     demodulator.setNoiseReducer(new BackgroundNoiseReducer(BackgroundNoiseProfile.forSite(
-                        channel.getSystem() + "/" + channel.getSite() + "/" + channel.getName())));
+                        channel.getSystem() + "/" + channel.getSite() + "/" + channel.getName()),
+                        config.getNoiseReduction().getLimit()));
                 }
 
                 if(config.isGraphicEQEnabled())

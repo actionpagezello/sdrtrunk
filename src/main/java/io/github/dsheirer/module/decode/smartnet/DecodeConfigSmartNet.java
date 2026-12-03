@@ -51,7 +51,7 @@ public class DecodeConfigSmartNet extends DecodeConfiguration implements WithCal
     private boolean mIgnoreUnaliasedTalkgroups = false;
     private int mSite = SITE_ANY;
     private boolean mGraphicEQEnabled = false;
-    private boolean mBackgroundNoiseReduction = false;
+    private NoiseReduction mNoiseReduction = NoiseReduction.OFF;
     private double[] mGraphicEQBandGains = new double[GraphicEqualizer.BAND_COUNT];
     //Which saved element the gains came from: 0 none, 1 the 10-band, 2 the 170 Hz - 3.5 kHz 20-band, 3 the current
     private int mGraphicEQBandGainsSource;
@@ -140,18 +140,30 @@ public class DecodeConfigSmartNet extends DecodeConfiguration implements WithCal
     }
 
     /**
-     * Background noise reduction on analog voice channel audio (ap-36): learns the site's steady background from the
-     * voice-free endings of calls and turns it down.  Off by default.
+     * Background noise reduction on analog voice channel audio (ap-36, strength ap-37): learns the site's steady
+     * background from the voice-free endings of calls and turns it down.  Off by default.
      */
-    @JacksonXmlProperty(isAttribute = true, localName = "background_noise_reduction")
-    public boolean isBackgroundNoiseReduction()
+    @JacksonXmlProperty(isAttribute = true, localName = "noise_reduction")
+    public NoiseReduction getNoiseReduction()
     {
-        return mBackgroundNoiseReduction;
+        return mNoiseReduction;
     }
 
+    public void setNoiseReduction(NoiseReduction noiseReduction)
+    {
+        mNoiseReduction = noiseReduction != null ? noiseReduction : NoiseReduction.OFF;
+    }
+
+    /**
+     * Reads the on/off setting that ap-36 saved: on becomes Strong, which is what it applied.  Not written.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "background_noise_reduction")
     public void setBackgroundNoiseReduction(boolean enabled)
     {
-        mBackgroundNoiseReduction = enabled;
+        if(enabled && mNoiseReduction == NoiseReduction.OFF)
+        {
+            mNoiseReduction = NoiseReduction.STRONG;
+        }
     }
 
     /**
@@ -279,7 +291,7 @@ public class DecodeConfigSmartNet extends DecodeConfiguration implements WithCal
         copy.setTrafficChannelPoolSize(getTrafficChannelPoolSize());
         copy.setAudioHangtimeMs(getAudioHangtimeMs());
         copy.setGraphicEQEnabled(isGraphicEQEnabled());
-        copy.setBackgroundNoiseReduction(isBackgroundNoiseReduction());
+        copy.setNoiseReduction(getNoiseReduction());
         copy.setGraphicEQBandGains(getGraphicEQBandGains());
         copy.setIgnoreUnaliasedTalkgroups(getIgnoreUnaliasedTalkgroups());
         copy.setSite(getSite());
