@@ -25,6 +25,15 @@ The Type II background noise reduction gets a strength, and one upstream fix.  B
   seconds no longer has the stopped time counted as dropped samples.  The fork's monitor differs from upstream's, so
   the change was fitted by hand: `SampleDropMonitor.reset()`, called when a tuner's first listener is added.
 
+### After release (2026-12-03)
+- Not installed on any machine yet.
+- The four Type II additions went upstream as separate PRs against Dennis's rebuilt decoder: #2880 low-speed data
+  filter, #2881 site number, #2883 P25 digital voice, #2884 background noise reduction.  #2707 was closed.
+- EDACS: upstream's merged decoder (#2648, rewritten in #2876) decodes the MBTA control channel as well as or better
+  than the fork's on every recording, and much better on a weak signal (70% against 15%) and next to other signals
+  (97% against 59%).  The fork's EDACS PR #2706 was closed.  ap-38 will move the fork onto upstream's Type II and
+  EDACS decoders.
+
 ## [1.0.0-ap-36] - 2026-12-02
 
 Background noise reduction for Motorola Type II analog voice (off by default), the memory report moved behind a

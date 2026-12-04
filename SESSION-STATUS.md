@@ -3,7 +3,42 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
-## 2026-12-03 10:50 - `1.0.0-ap-37` delivered as `logs\ap-1.0.0-ap-37.patch` (not yet applied when written)
+## 2026-12-04 01:00 - End of 12-03: four Type II PRs open upstream, EDACS compared and #2706 closed, ap-38 planned
+
+- `ap-1.0` = `b0b6cb11` (ap-37), applied, built and pushed 12-03.  **ap-37 is not installed on any machine.**  This
+  entry is a docs-only commit on top.
+- **Upstream PRs opened 12-03, all on upstream `220a5d3`, waiting on Dennis:**
+  - #2880 low-speed data filter (branch `pr-typeii-lsd-filter`, tree `179a1946`)
+  - #2881 site number, with "Import Site ID" on RadioReference import (`pr-typeii-site`, tree `e02aba25`)
+  - #2883 P25 digital voice on digital grants (`pr-typeii-p25-voice`, tree `9219fca1`)
+  - #2884 background noise reduction, Off / Gentle / Strong (`pr-typeii-noise-reduction`, tree `7853b2b7`)
+  - #2707 (the original Type II PR) closed 12-03 with a comment listing the four.  #2883 and #2884 change the same
+    three files; whichever merges second needs a re-fit.
+  - Each has its patch and description in `C:\Users\Admin\projects\logs` and a worktree beside the repo
+    (`sdrtrunk-pr-site`, `sdrtrunk-pr-p25-voice`, `sdrtrunk-pr-noise-reduction`).
+- **EDACS, fork against upstream `220a5d3`** (control channel frames with both words decoded, full recordings of
+  12-03): Summit 800 morning 86.2 / 87.2%, Summit 800 night 71.1 / 75.8%, Summit 800 with the gain turned down
+  15.0 / 70.4%, Paxton 59.2 / 96.6%, Cambridge 99.4 / 99.4%, Audubon equal at 99.0 to 99.6%.  ProVoice voice frames
+  on 24 Summit 800 calls: 7,033 / 6,972.  Upstream is equal or better on the control channel everywhere.
+  - Why the fork loses: it has no channel filter (Paxton has other signals 12.5 kHz either side) and it slices hard
+    bits; upstream filters to about 5.5 kHz, uses soft symbols and corrects up to two bit errors per word.
+  - The fork passes a frame on when its first word decodes; upstream needs both.  The fork's earlier figures (89.3%,
+    67.0%, 78.3%) counted first-word frames and are not comparable.
+  - **#2706 (the fork's EDACS PR) closed 12-03** as covered by the merged decoder.  Two corrections were posted on it
+    after Claude misreported one figure and then compared the two decoders by different rules.  The thread now
+    states that the merged decoder is equal or better at every site.
+  - Tried on upstream's decoder and dropped: a wider channel filter (helps Summit 800 morning 87 -> 95%, but loses
+    8 points on the low-gain recording and fails on added noise); a limit on the demodulated samples (1 to 5 points
+    on poor signals only, not worth a PR).
+  - Issue #2886 asks Dennis how the shared FM demodulator handles large phase steps (it uses atan, not atan2).
+- **Decided for ap-38:** move the fork onto upstream's Type II decoder AND upstream's EDACS decoder, keeping the
+  fork's additions.  Check upstream for overnight changes first.  Existing Type II channels must keep de-emphasis
+  off.  Not scoped yet.
+- **Recordings on the dev PC** (`C:\Users\Admin\projects\logs`): `edacs` (Summit 800 and Cambridge, 12-03 morning),
+  `audubon-2`, `paxton`, `summit800` (night), `summit8000` (gain turned down), `pr3-digital-voice`,
+  `pr4-noise-reduction`.
+
+## 2026-12-03 10:50 - `1.0.0-ap-37` delivered as `logs\ap-1.0.0-ap-37.patch` (applied and pushed 12-03 as `b0b6cb11`)
 
 - On `9e1c7039` (ap-36 plus the docs commit).  Three commits: upstream #2858 fitted by hand, the noise reduction
   strength, the version commit.  1122 tests in the workspace.
