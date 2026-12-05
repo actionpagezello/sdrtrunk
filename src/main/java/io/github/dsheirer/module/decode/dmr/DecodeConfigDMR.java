@@ -203,6 +203,7 @@ public class DecodeConfigDMR extends DecodeConfigJMBE
     @Override
     public ChannelSpecification getChannelSpecification()
     {
+        //AP-fork: 50 kHz, and the decoder keeps its own channel filter (no filter is offered to the source)
         return new ChannelSpecification(50000.0, 12500, 6500.0, 7200.0);
     }
 

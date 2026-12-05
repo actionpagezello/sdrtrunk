@@ -23,6 +23,7 @@ import io.github.dsheirer.channel.state.DecoderStateEvent;
 import io.github.dsheirer.channel.state.IDecoderStateEventProvider;
 import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.dsp.audio.HumAnalyzer;
+import io.github.dsheirer.dsp.filter.ChannelFilterDesigner;
 import io.github.dsheirer.dsp.filter.FilterFactory;
 import io.github.dsheirer.dsp.filter.decimate.DecimationFilterFactory;
 import io.github.dsheirer.dsp.filter.decimate.IRealDecimationFilter;
@@ -50,6 +51,7 @@ import io.github.dsheirer.sample.complex.NoiseBlanker;
 import io.github.dsheirer.sample.real.IRealBufferProvider;
 import io.github.dsheirer.source.ISourceEventListener;
 import io.github.dsheirer.source.SourceEvent;
+import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -87,6 +89,11 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
     private final NoiseSquelch mNoiseSquelch;
     private IRealFilter mIBasebandFilter;
     private IRealFilter mQBasebandFilter;
+    /**
+     * The source has applied the channel filter (getChannelFilter()) and there's no decimation, so the configured
+     * channel filter isn't applied.  A null filter still means the decoder isn't configured.
+     */
+    private boolean mBasebandFilterSkipped;
     private IRealDecimationFilter mIDecimationFilter;
     private IRealDecimationFilter mQDecimationFilter;
     private Listener<float[]> mResampledBufferListener;
@@ -1435,8 +1442,8 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
         float[] decimatedI = mIDecimationFilter.decimateReal(samples.i());
         float[] decimatedQ = mQDecimationFilter.decimateReal(samples.q());
 
-        float[] filteredI = mIBasebandFilter.filter(decimatedI);
-        float[] filteredQ = mQBasebandFilter.filter(decimatedQ);
+        float[] filteredI = mBasebandFilterSkipped ? decimatedI : mIBasebandFilter.filter(decimatedI);
+        float[] filteredQ = mBasebandFilterSkipped ? decimatedQ : mQBasebandFilter.filter(decimatedQ);
 
         float[] demodulated = mDemodulator.demodulate(filteredI, filteredQ);
 
@@ -1699,11 +1706,44 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
     }
 
     /**
+     * Channel filter that this decoder applies ahead of demodulation for the channel bandwidth (see
+     * ChannelFilterDesigner), for a source that can apply it instead.  At the filter's sample rate the decoder doesn't
+     * decimate.
+     * @param bandwidth of the channel in hertz
+     */
+    public static ChannelSpecification.ChannelFilter getChannelFilter(int bandwidth)
+    {
+        return new ChannelSpecification.ChannelFilter(bandwidth > 12500 ? 50000.0 : 25000.0, bandwidth * .4,
+            bandwidth * .5, sampleRate -> ChannelFilterDesigner.design(sampleRate, bandwidth),
+            sampleRate -> isUndecimated(sampleRate, bandwidth));
+    }
+
+    /**
+     * Indicates if setSampleRate() accepts the sample rate and doesn't decimate it, for the channel bandwidth.
+     */
+    private static boolean isUndecimated(double sampleRate, double channelBandwidth)
+    {
+        return sampleRate / 2 < channelBandwidth * 2 && sampleRate >= 2.0 * channelBandwidth;
+    }
+
+    /**
      * Updates the decoder to process complex sample buffers at the specified sample rate.
      * @param sampleRate of the incoming complex sample buffer stream.
      */
     private void setSampleRate(double sampleRate)
     {
+        setSampleRate(sampleRate, false);
+    }
+
+    /**
+     * Updates the decoder to process complex sample buffers at the specified sample rate.
+     * @param sampleRate of the incoming complex sample buffer stream.
+     * @param channelFiltered true if the source has already applied this decoder's channel filter
+     * (getChannelFilter()) at this sample rate, so that the channel filter is skipped when there's no decimation.
+     */
+    private void setSampleRate(double sampleRate, boolean channelFiltered)
+    {
+        mBasebandFilterSkipped = false;
         int decimationRate = 0;
         double decimatedSampleRate = sampleRate;
 
@@ -1772,6 +1812,10 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
 
         mIBasebandFilter = FilterFactory.getRealFilter(coefficients);
         mQBasebandFilter = FilterFactory.getRealFilter(coefficients);
+
+        //AP-fork: this decoder keeps the filter designed above, which is not the design that getChannelFilter()
+        //describes, and DecodeConfigNBFM does not offer a filter to the source.  So the filter is never skipped.
+        mBasebandFilterSkipped = false;
 
         // Create resampler — output goes through our processing chain instead of directly to broadcast
         mResampler = new RealResampler(decimatedSampleRate, DEMODULATED_AUDIO_SAMPLE_RATE, 4192, 512);
@@ -2158,7 +2202,7 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
         {
             if(sourceEvent.getEvent() == SourceEvent.Event.NOTIFICATION_SAMPLE_RATE_CHANGE)
             {
-                setSampleRate(sourceEvent.getValue().doubleValue());
+                setSampleRate(sourceEvent.getValue().doubleValue(), sourceEvent.isChannelFiltered());
             }
             else if(sourceEvent.getEvent() == SourceEvent.Event.NOTIFICATION_FREQUENCY_CHANGE)
             {

@@ -115,6 +115,8 @@ public class DecodeConfigNBFM extends DecodeConfigAnalog
     @Override
     public ChannelSpecification getChannelSpecification()
     {
+        //AP-fork: no channel filter is offered to the source.  The fork's NBFM decoder keeps its own filter design,
+        //which the fleet's squelch thresholds are set against.
         switch(getBandwidth())
         {
             case BW_7_5:
