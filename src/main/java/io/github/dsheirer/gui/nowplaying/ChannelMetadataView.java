@@ -107,6 +107,8 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     private final ObservableList<Row> mRows = createRows();
     //Changed on the JavaFX thread and read on the decoder threads that send channel metadata updates
     private final Map<ChannelMetadata,Row> mRowMap = new ConcurrentHashMap<>();
+    //Changed on the JavaFX thread and read on the decoder threads that send channel metadata updates
+    private volatile boolean mSignalColumnVisible;
     private final Broadcaster<ProcessingChain> mSelectedProcessingChainBroadcaster = new Broadcaster<>();
     private final TableColumnMonitor<Row> mTableColumnMonitor;
     private Channel mUserSelectedChannel;
@@ -244,6 +246,11 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
         if(channelMetadataField == ChannelMetadataField.USER_TO)
         {
             mAliasMuteAction.callUpdated(channelMetadata);
+        }
+
+        if(channelMetadataField == ChannelMetadataField.SIGNAL_LEVEL && !mSignalColumnVisible)
+        {
+            return;
         }
 
         Row row = mRowMap.get(channelMetadata);
@@ -438,6 +445,21 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
         columns.add(NowPlayingCells.column("tuner", "Tuner", null, Pos.CENTER,
             row -> getTunerName(row.getChannelMetadata()), Row::revisionProperty));
 
+        //Channel baseband power in dBFS, hidden by default.  It's empty unless channel signal level measurement is
+        //turned on in the tuner settings.  Signal level updates only refresh the rows while the column is visible.
+        TableColumn<Row,String> signal = NowPlayingCells.column("signal", "Signal", null, Pos.CENTER,
+            row -> getSignalLevel(row.getChannelMetadata()), Row::revisionProperty);
+        signal.setVisible(false);
+        signal.visibleProperty().addListener((observable, wasVisible, visible) -> {
+            mSignalColumnVisible = visible;
+
+            if(visible)
+            {
+                mRows.forEach(Row::refresh);
+            }
+        });
+        columns.add(signal);
+
         //System and site labels from the channel configuration, hidden by default
         TableColumn<Row,String> system = NowPlayingCells.column("system", "System", null, Pos.CENTER,
             row -> toText(row.getChannelMetadata().getSystemConfigurationIdentifier()), Row::revisionProperty);
@@ -463,8 +485,8 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
             setTextComparator(column);
         }
 
-        //Column numbers in the Swing version of the table, for its stored column widths.  Talker, Tuner, System, Site and Alias
-        //List are new columns.
+        //Column numbers in the Swing version of the table, for its stored column widths.  Talker, Tuner, Signal, System,
+        //Site and Alias List are new columns.
         String[] swingColumns = {"status", "decoder", "from", "from.alias", "to", "to.alias", "channel", "frequency",
             "channel.name"};
 
@@ -479,6 +501,28 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
         }
 
         return columns;
+    }
+
+    /**
+     * Channel baseband power formatted in dBFS, or null when there's no measurement (turned off or not measured yet).
+     */
+    private static String getSignalLevel(ChannelMetadata channelMetadata)
+    {
+        return formatSignalLevel(channelMetadata.getSignalLevel());
+    }
+
+    /**
+     * Level in dBFS as shown in the Signal column, "-inf dBFS" for a channel with no power (all zero samples), or null
+     * for no measurement.
+     */
+    static String formatSignalLevel(Double level)
+    {
+        if(level == null)
+        {
+            return null;
+        }
+
+        return level.isInfinite() ? "-inf dBFS" : String.format("%.1f dBFS", level);
     }
 
     /**
