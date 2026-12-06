@@ -210,18 +210,13 @@ public class DecoderChannelFilterTest
     @Test
     void nbfm()
     {
+        //AP-fork: the fork's NBFM decoder keeps its own channel filter design and always applies it, so its
+        //configuration offers no channel filter
         for(Bandwidth bandwidth : Bandwidth.FM_BANDWIDTHS)
         {
             DecodeConfigNBFM config = new DecodeConfigNBFM();
             config.setBandwidth(bandwidth);
-            ChannelSpecification.ChannelFilter filter = config.getChannelSpecification().getChannelFilter();
-            double deviation = bandwidth.getValue() / 5.0;
-            check("NBFM " + bandwidth, nbfm(bandwidth), filter, rate -> fmTones(rate, deviation, ANALOG_SECONDS), 1.0);
-
-            double rate = filter.sampleRate();
-            List<String> output = run(nbfm(bandwidth), impair(fmTones(rate, deviation, ANALOG_SECONDS), rate,
-                getInterfererOffset(filter, rate), 1.0, NOISE, 1), rate, true, filter.getTaps(rate));
-            assertTrue(output.stream().anyMatch(item -> item.startsWith("A")), "NBFM " + bandwidth + " audio");
+            assertNull(config.getChannelSpecification().getChannelFilter(), "NBFM " + bandwidth);
         }
     }
 
@@ -274,15 +269,6 @@ public class DecoderChannelFilterTest
             assertUndecimatedRatesMatchDecoder("NXDN " + mode, nxdn(mode),
                 config.getChannelSpecification().getChannelFilter(),
                 rate -> fsk4(rate, mode.getSymbolRate(), mode.getOuterSymbolDeviation(), SWEEP_SECONDS, 12));
-        }
-
-        for(Bandwidth bandwidth : Bandwidth.FM_BANDWIDTHS)
-        {
-            DecodeConfigNBFM config = new DecodeConfigNBFM();
-            config.setBandwidth(bandwidth);
-            double deviation = bandwidth.getValue() / 5.0;
-            assertUndecimatedRatesMatchDecoder("NBFM " + bandwidth, nbfm(bandwidth),
-                config.getChannelSpecification().getChannelFilter(), rate -> fmTones(rate, deviation, SWEEP_SECONDS));
         }
 
         for(Bandwidth bandwidth : Bandwidth.AM_BANDWIDTHS)
@@ -398,16 +384,6 @@ public class DecoderChannelFilterTest
                 filter.getTaps(filter.sampleRate()), mode.name());
         }
 
-        for(Bandwidth bandwidth : Bandwidth.FM_BANDWIDTHS)
-        {
-            DecodeConfigNBFM config = new DecodeConfigNBFM();
-            config.setBandwidth(bandwidth);
-            ChannelSpecification.ChannelFilter filter = config.getChannelSpecification().getChannelFilter();
-            assertEquals(bandwidth.getValue() > 12500 ? 50000.0 : 25000.0, filter.sampleRate(), bandwidth.name());
-            assertArrayEquals(ChannelFilterDesigner.design(filter.sampleRate(), bandwidth.getValue()),
-                filter.getTaps(filter.sampleRate()), bandwidth.name());
-        }
-
         //AM: the rate that the decoder decimates the specification's minimum sample rate to
         double[] amRates = {6250.0, 12500.0, 12500.0, 25000.0, 30000.0, 50000.0};
         int pointer = 0;
@@ -439,7 +415,8 @@ public class DecoderChannelFilterTest
     @Test
     void configurationsPublishTheFilter()
     {
-        assertSameFilter(DMRDecoder.getChannelFilter(), new DecodeConfigDMR().getChannelSpecification(), "DMR");
+        //AP-fork: DMR channels run at 50 kHz in the fork and offer no channel filter
+        assertNull(new DecodeConfigDMR().getChannelSpecification().getChannelFilter(), "DMR");
         assertSameFilter(P25P2DecoderHDQPSK.getChannelFilter(), new DecodeConfigP25Phase2().getChannelSpecification(),
             "P25 Phase 2");
 
@@ -449,14 +426,6 @@ public class DecoderChannelFilterTest
         assertSameFilter(fm, new DecodeConfigLTRStandard().getChannelSpecification(), "LTR Standard");
         assertSameFilter(fm, new DecodeConfigMPT1327().getChannelSpecification(), "MPT1327");
         assertSameFilter(fm, new DecodeConfigPassport().getChannelSpecification(), "Passport");
-
-        for(Bandwidth bandwidth : Bandwidth.FM_BANDWIDTHS)
-        {
-            DecodeConfigNBFM config = new DecodeConfigNBFM();
-            config.setBandwidth(bandwidth);
-            assertSameFilter(NBFMDecoder.getChannelFilter((int)bandwidth.getValue()), config.getChannelSpecification(),
-                "NBFM " + bandwidth);
-        }
 
         for(Bandwidth bandwidth : Bandwidth.AM_BANDWIDTHS)
         {

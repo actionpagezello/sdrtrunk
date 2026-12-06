@@ -204,9 +204,11 @@ public class ReedSolomonErasureDecoderTest
         switch(n * 100 + k)
         {
             case 2412:
-                return new ReedSolomon_24_12_13_P25();
+                //AP-fork: the fork's shortened classes already reject a correction in the padding, so the
+                //reference is the full-length code
+                return new ReedSolomon_63_P25(63, 51);
             case 2416:
-                return new ReedSolomon_24_16_9_P25();
+                return new ReedSolomon_63_P25(63, 55);
             case 3620:
                 return new ReedSolomon_63_47_17_P25();
             default:
