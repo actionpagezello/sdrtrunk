@@ -341,15 +341,16 @@ public class OverlapSaveChannelTest
     {
         double channelOffset = 300000.0;
         ChannelSpecification lsm = new ChannelSpecification(24000.0, 12500, 5750.0, 6500.0, LSM_FILTER);
+        //AP-fork: the fork's NBFM decoder keeps its own channel filter and offers none to the channel source, so the
+        //two NBFM specifications of the upstream test are left out.
         List<ChannelSpecification> specifications = List.of(lsm,
-            new io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM().getChannelSpecification(),
             new io.github.dsheirer.module.decode.p25.phase2.DecodeConfigP25Phase2().getChannelSpecification(),
             new io.github.dsheirer.module.decode.ltrstandard.DecodeConfigLTRStandard().getChannelSpecification(),
-            lsm, nxdn(TransmissionMode.M9600), am(Bandwidth.BW_6_0), nbfm(Bandwidth.BW_7_5), am(Bandwidth.BW_8_33));
-        double[] sampleRates = {SAMPLE_RATE, SAMPLE_RATE, SAMPLE_RATE, SAMPLE_RATE, 2048000.0, 10000000.0, 10000000.0,
-            SAMPLE_RATE, SAMPLE_RATE};
-        double[] outputRates = {25000.0, 25000.0, 25000.0, 25000.0, 25600.0, 25000.0, 16000.0, 25000.0, 25000.0};
-        double[] rejections = {120.0, 120.0, 120.0, 120.0, 120.0, 120.0, 120.0, 90.0, 120.0};
+            lsm, nxdn(TransmissionMode.M9600), am(Bandwidth.BW_6_0), am(Bandwidth.BW_8_33));
+        double[] sampleRates = {SAMPLE_RATE, SAMPLE_RATE, SAMPLE_RATE, 2048000.0, 10000000.0, 10000000.0,
+            SAMPLE_RATE};
+        double[] outputRates = {25000.0, 25000.0, 25000.0, 25600.0, 25000.0, 16000.0, 25000.0};
+        double[] rejections = {120.0, 120.0, 120.0, 120.0, 120.0, 120.0, 120.0};
 
         for(int x = 0; x < specifications.size(); x++)
         {
