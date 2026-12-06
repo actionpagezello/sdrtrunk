@@ -5,6 +5,80 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-38] - 2026-12-06
+
+Motorola Type II and EDACS move onto upstream's decoders, with the fork's settings kept, and upstream master is taken
+up to `b6ecee0`.  Builds on ap-37.  **Install on one machine first.**
+
+### Changed
+- **Motorola Type II uses upstream's decoder** (upstream #2650, #2878).  The fork's own decoder is removed.  On top of
+  upstream's decoder are the four additions that are open as upstream pull requests (low-speed data filter #2880,
+  site number #2881, P25 digital voice #2883, noise reduction Off / Gentle / Strong #2884) and, from the fork: call
+  limit, ignore unaliased talkgroups, graphic equalizer, audio hangtime.
+- **EDACS uses upstream's decoder** (upstream #2648, #2876), which decodes the MBTA control channel as well as or
+  better than the fork's did at every site (see ap-37 "After release").  From the fork: call limit, ignore unaliased
+  talkgroups, graphic equalizer (ProVoice and analog), audio hangtime, and a ProVoice transmission that is silence
+  from start to finish is not recorded or streamed.
+- **Existing playlists are converted when they are read.**  A Type II channel keeps its band plan, traffic channel
+  count, call limit, ignore unaliased, site, noise reduction, equalizer and hangtime.  An EDACS channel keeps its LCN
+  frequencies, traffic channel count, call limit, ignore unaliased, system key (now the ESK switch), equalizer and
+  hangtime.  Type II talkgroup and radio aliases keep their numbers.  The first time, the playlist as it was is copied
+  beside it as `<name>.before-ap-38.xml` and `<name>.before-ap-38.ap.xml`.
+  - **ap-37 and earlier cannot read a playlist once ap-38 has saved it.**  To go back, use those two copies.
+- A converted Type II channel has **Analog De-emphasis set to None**, so its audio is what it was.  A Type II channel
+  made new in ap-38 gets upstream's default (US 150).
+- A talkgroup alias set to **Do Not Follow** is honoured on Type II and EDACS.
+- The channel editors are upstream's, with the fork's settings added: "Ignore Unaliased Talkgroups", "Call Limit
+  Seconds" and the equalizer pane.  New on Type II from upstream: 900 MHz, international and other-band (OBT) band
+  plans.  New on EDACS from upstream: Voice Mode (Auto / ProVoice / Analog), ProVoice Voice Marker, ESK switch.
+- Type II, EDACS and TETRA channels and their alias identifiers stay in the companion playlist file only, as before
+  for Type II and EDACS: a released upstream version rejects a whole playlist with a channel type it does not know.
+
+### Different from ap-37
+- **Call end.**  The fork's decoders ended a call when the control channel stopped announcing it.  Upstream's end an
+  analog call when the squelch closes and a digital call when the voice frames stop.  The call limit (default 180
+  seconds) releases a voice channel that stays open.
+- **EDACS ProVoice needs JMBE 3.0.0 or later** (its ProVoice codec).  The fork's decoder converted the frames so that
+  an older library could play them.  A machine on JMBE 2.x plays no EDACS audio.
+- The fork's ProVoice decoder played a damaged frame as silence.  Upstream error-corrects each frame and hands it to
+  the JMBE library with its error counts.  Not compared by ear.
+- The diagnostics lines of the fork's two decoders are gone.  The "Motorola Type II decoder" category now covers
+  upstream's decoder package.
+- Type II traffic channel count is limited to 20 (upstream allows 16).
+
+### Fixed while moving
+- With digital voice and noise reduction both present, the noise reduction setting did not reach the voice channel
+  (each call now gets its own configuration and the setting was not copied to it).  Affects the two upstream pull
+  requests when both are merged.
+- Copying a Type II channel dropped its site number (upstream PR #2881 has the same gap).
+- The analog voice channel of both systems would have run with the fork's settings for a conventional NBFM channel
+  (7.5 kHz, low-pass, hiss reduction, gain): 3 to 6 dB louder with clipping.  It is a plain 12.5 kHz channel.
+
+### Upstream changes taken (master `b6ecee0`)
+- #2862 TETRA decoder, #2650 and #2878 Motorola Type II, #2648 and #2876 EDACS, #2854 P25 Reed-Solomon erasures,
+  #2638 Do Not Follow alias setting, #2640 channel signal level in dB, #2789 broadcast channels found per audio
+  segment, #2831 FFT with the Vector API, #2832 decoders can skip a filter the channel source already applied (not
+  used by any source yet; the fork's NBFM and DMR decoders keep their own filters).  #2874 (README) not taken.
+
+### Measured in the workspace (recordings of 12-02 and 12-03)
+- EDACS control channel, three MBTA recordings: message counts identical to upstream (418, 1,418 and 40,475).
+- Type II control channel, three MSP recordings: identical to upstream (53,116 / 49,015 / 53,501 words).
+- ProVoice, ten MBTA voice channel recordings: voice frames identical to upstream.  Audio of 24 recordings against
+  ap-37: level -18.7 against -18.5 dBFS and -18.6 against -18.6, same band balance, 1 to 2% shorter (frames without
+  the voice marker are not played).
+- Type II analog voice, four recordings against ap-37: level within 0.3 dB, band balance within 0.3 dB up to 3 kHz,
+  duration within 0.4 s.  Noise reduction against ap-37: Gentle on Central MA pauses -8.7 dB / speech -0.1 dB (ap-37
+  -8.7 / -0.1); Strong on Saugus -17.0 / -2.3 (ap-37 -17.1 / -2.4).
+- Type II digital voice, ten Central MA recordings: 164 voice frames, 29.5 s, as measured for the upstream PR.
+- Playlist: a playlist written by ap-37 with Type II and EDACS channels and aliases converts with every setting
+  (unit test with the two files as ap-37 wrote them).
+- 1,347 unit tests pass.
+
+### Not tested
+- The application itself: no screen was opened, and no live channel was run.  The editors, the live call following
+  and the audio to Zello need a machine.
+- EDACS analog voice (no recording of an analog EDACS call).
+
 ## [1.0.0-ap-37] - 2026-12-03
 
 The Type II background noise reduction gets a strength, and one upstream fix.  Builds on ap-36.

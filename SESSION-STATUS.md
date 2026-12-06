@@ -3,6 +3,34 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-06 00:30 - `1.0.0-ap-38` delivered as `logs\ap-1.0.0-ap-38.patch`: Type II and EDACS on upstream's decoders
+
+- On `2061981c` (ap-37 plus the 12-04 docs commit, tree `dc8b41dd`).  19 commits:
+  - 11 upstream commits, each as "Upstream: <subject>" with its author: #2862, #2650, #2854, #2648, #2876, #2878,
+    #2638, #2640, #2789, #2831, #2832 (master `b6ecee0`).  The fork's EDACS decoder files went in the #2648 commit.
+  - "Tests: fit two upstream tests to the fork".
+  - The four upstream PR commits as posted (#2880, #2881, #2883, #2884), re-fitted on each other.
+  - "Motorola Type II and EDACS: the fork's settings on the upstream decoders; the fork's own Type II decoder is
+    removed": `TrunkedVoiceDecodeConfiguration` (call limit, ignore unaliased, equalizer; base class of both decode
+    configurations), `TrunkedVoiceSettingsEditor`, `CallLimit`, `GraphicEqualizerAudioFilter`, playlist conversion in
+    `PlaylistCompatibility.convertLegacyTypeII()` and the legacy setters of the two configurations.
+  - "Type II and EDACS analog voice: a plain 12.5 kHz NBFM channel for the traffic channel".
+  - The version commit.
+- **Not run on a machine.**  No screen was opened and no live channel was run.  Install on ONE machine first, and keep
+  the `.before-ap-38` playlist copies: ap-37 and earlier cannot read a playlist saved by ap-38.
+- EDACS ProVoice needs JMBE 3.0.0 or later.  The fleet is on 3.0.0 / 3.1.0 per the 12-02 notes; check the machine.
+- What to look at on the first machine: the Type II and EDACS channels open in the editor with their settings; calls
+  are followed and end; audio level on Zello is what it was; "Ignore Unaliased Talkgroups" still holds; the log line
+  "Playlist: converted N Motorola Type II channel(s) and alias identifier(s)" appears once per start until the
+  playlist is saved.
+- Found while moving, for the open upstream PRs: (1) #2883 + #2884 together lose the noise reduction setting on the
+  voice channel (the traffic configuration is built per call and does not copy it); (2) #2881 does not copy the site
+  number when a channel is copied (`DecoderFactory.copy`).  Both are fixed in the fork.  Not yet raised upstream.
+- Waiting on Dennis: #2771 (hold-in / hold-out answer; then "Listen On" / "Listen Off" and a re-fit on master),
+  #2861, #2880, #2881, #2883, #2884, issue #2886.  Others' #2892 (TETRA/EDACS skip the channel filter) is open.
+- Workspace: fork branch `ap-38-work`; harnesses for this build in `/home/claude/h/ap38`, for ap-37 in
+  `/home/claude/h/ap37` (classes from the worktree `/home/claude/w/ap37`).
+
 ## 2026-12-04 01:00 - End of 12-03: four Type II PRs open upstream, EDACS compared and #2706 closed, ap-38 planned
 
 - `ap-1.0` = `b0b6cb11` (ap-37), applied, built and pushed 12-03.  **ap-37 is not installed on any machine.**  This
