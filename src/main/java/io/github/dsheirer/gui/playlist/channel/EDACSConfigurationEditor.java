@@ -72,6 +72,9 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
     private Spinner<Integer> mTrafficChannelPoolSizeSpinner;
     private TextField mVoiceMarkerTextField;
     private ToggleSwitch mEskButton;
+    //AP-fork (ap-38): call limit, ignore unaliased talkgroups and graphic equalizer
+    private final TrunkedVoiceSettingsEditor mTrunkedVoiceSettingsEditor =
+        new TrunkedVoiceSettingsEditor(() -> modifiedProperty().set(true));
 
     public EDACSConfigurationEditor(PlaylistManager playlistManager, TunerManager tunerManager,
                                      Settings settings, IFilterProcessor filterProcessor)
@@ -79,6 +82,7 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         super(playlistManager, tunerManager, settings, filterProcessor);
         getTitledPanesBox().getChildren().add(getSourcePane());
         getTitledPanesBox().getChildren().add(getDecoderPane());
+        getTitledPanesBox().getChildren().add(mTrunkedVoiceSettingsEditor.getGraphicEQPane());
         getTitledPanesBox().getChildren().add(getEventLogPane());
         getTitledPanesBox().getChildren().add(getRecordPane());
     }
@@ -170,6 +174,8 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
 
             GridPane.setConstraints(getEskButton(), 1, 3);
             voiceGrid.getChildren().add(getEskButton());
+
+            mTrunkedVoiceSettingsEditor.addTo(voiceGrid, 4, false);
 
             vbox.getChildren().add(voiceGrid);
 
@@ -357,6 +363,7 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         getTrafficChannelPoolSizeSpinner().setDisable(config == null);
         getVoiceMarkerTextField().setDisable(config == null);
         getEskButton().setDisable(config == null);
+        mTrunkedVoiceSettingsEditor.set(config);
 
         if(config instanceof DecodeConfigEDACS decodeConfigEDACS)
         {
@@ -396,6 +403,7 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         config.setTrafficChannelPoolSize(getTrafficChannelPoolSizeSpinner().getValue());
         config.setProVoiceVoiceMarker(getVoiceMarkerTextField().getText());
         config.setEsk(getEskButton().isSelected());
+        mTrunkedVoiceSettingsEditor.save(config);
 
         getItem().setDecodeConfiguration(config);
     }

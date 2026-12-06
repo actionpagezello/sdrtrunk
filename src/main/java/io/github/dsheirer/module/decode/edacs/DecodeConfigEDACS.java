@@ -20,9 +20,10 @@
 package io.github.dsheirer.module.decode.edacs;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlElementWrapper;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import io.github.dsheirer.module.decode.DecoderType;
-import io.github.dsheirer.module.decode.config.DecodeConfiguration;
+import io.github.dsheirer.module.decode.config.TrunkedVoiceDecodeConfiguration;
 import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressingMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
@@ -39,7 +40,7 @@ import java.util.regex.Pattern;
  * analog call is sent to the NBFM decoder, which has not been tested on a live system.  EDACS Standard and Networked
  * addressing and EDACS narrowband are not supported.
  */
-public class DecodeConfigEDACS extends DecodeConfiguration
+public class DecodeConfigEDACS extends TrunkedVoiceDecodeConfiguration
 {
     public static final int TRAFFIC_CHANNEL_LIMIT_DEFAULT_EDACS = 4;
     public static final int CHANNEL_ROTATION_DELAY_MINIMUM_MS = 400;
@@ -112,6 +113,45 @@ public class DecodeConfigEDACS extends DecodeConfiguration
         }
 
         mFrequencies = parsed;
+    }
+
+    /**
+     * AP-fork (ap-38): reads the LCN frequencies of a channel that was saved for the fork's own EDACS decoder, which
+     * was replaced by this one: one frequency element in Hertz for each LCN.  Not written.
+     */
+    @JacksonXmlElementWrapper(localName = "lcn_frequencies")
+    @JacksonXmlProperty(localName = "frequency")
+    public void setLegacyLcnFrequencies(List<Long> frequencies)
+    {
+        if(frequencies != null && !frequencies.isEmpty() && mLcnFrequencies.isEmpty())
+        {
+            StringBuilder sb = new StringBuilder();
+
+            for(Long frequency : frequencies)
+            {
+                if(sb.length() > 0)
+                {
+                    sb.append(FREQUENCY_SEPARATOR);
+                }
+
+                sb.append(frequency != null ? frequency : 0);
+            }
+
+            setLcnFrequencies(sb.toString());
+        }
+    }
+
+    /**
+     * AP-fork (ap-38): reads the system key setting that the fork's own EDACS decoder saved: any key is ESK on.  Not
+     * written.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "system_key")
+    public void setLegacySystemKey(int systemKey)
+    {
+        if(systemKey != 0)
+        {
+            mEsk = true;
+        }
     }
 
     /**

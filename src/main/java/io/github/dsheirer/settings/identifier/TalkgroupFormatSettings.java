@@ -154,7 +154,6 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case NBFM:
             case NXDN:
             case PASSPORT:
-            case SMARTNET:
             case POCSAG:
             case TETRA:
             case UNKNOWN:
@@ -184,7 +183,6 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case NBFM:
             case NXDN:
             case PASSPORT:
-            case SMARTNET:
             case POCSAG:
             case TETRA:
             case UNKNOWN:
@@ -202,7 +200,6 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case FLEX:
             case MDC1200:
             case PASSPORT:
-            case SMARTNET:
             case POCSAG:
                 return false;
             case AM:
@@ -359,9 +356,6 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case PASSPORT:
                 return PassportTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.PASSPORT),
                     isTalkgroupFixedWidth(Protocol.PASSPORT));
-            case SMARTNET:
-                return PassportTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.SMARTNET),
-                    isTalkgroupFixedWidth(Protocol.SMARTNET));
             default:
                 return talkgroupIdentifier.toString();
         }
@@ -423,9 +417,6 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case PASSPORT:
                 return PassportTalkgroupFormatter.format(radioIdentifier, getTalkgroupFormat(Protocol.PASSPORT),
                     isTalkgroupFixedWidth(Protocol.PASSPORT));
-            case SMARTNET:
-                return PassportTalkgroupFormatter.format(radioIdentifier, getTalkgroupFormat(Protocol.SMARTNET),
-                    isTalkgroupFixedWidth(Protocol.SMARTNET));
             default:
                 return radioIdentifier.toString();
         }

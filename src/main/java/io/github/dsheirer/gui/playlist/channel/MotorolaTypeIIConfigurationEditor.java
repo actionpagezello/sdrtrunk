@@ -88,6 +88,9 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
     private Spinner<Integer> mSiteSpinner;
     private ComboBox<AnalogDeemphasis> mAnalogDeemphasisComboBox;
     private ComboBox<NoiseReduction> mNoiseReductionComboBox;
+    //AP-fork (ap-38): call limit, ignore unaliased talkgroups and graphic equalizer
+    private final TrunkedVoiceSettingsEditor mTrunkedVoiceSettingsEditor =
+        new TrunkedVoiceSettingsEditor(() -> modifiedProperty().set(true));
 
     /**
      * Constructs an instance
@@ -102,6 +105,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         super(playlistManager, tunerManager, settings, filterProcessor);
         getTitledPanesBox().getChildren().add(getSourcePane());
         getTitledPanesBox().getChildren().add(getDecoderPane());
+        getTitledPanesBox().getChildren().add(mTrunkedVoiceSettingsEditor.getGraphicEQPane());
         getTitledPanesBox().getChildren().add(getEventLogPane());
         getTitledPanesBox().getChildren().add(getRecordPane());
     }
@@ -181,6 +185,10 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
 
             GridPane.setConstraints(getNoiseReductionComboBox(), 1, row);
             gridPane.getChildren().add(getNoiseReductionComboBox());
+
+            row++;
+
+            mTrunkedVoiceSettingsEditor.addTo(gridPane, row, true);
 
             row++;
 
@@ -514,6 +522,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         getBandplanComboBox().setDisable(config == null);
         getAnalogDeemphasisComboBox().setDisable(config == null);
         getNoiseReductionComboBox().setDisable(config == null);
+        mTrunkedVoiceSettingsEditor.set(config);
 
         if(config instanceof DecodeConfigMotorolaTypeII decodeConfig)
         {
@@ -570,6 +579,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         config.setAnalogDeemphasis(getAnalogDeemphasisComboBox().getSelectionModel().getSelectedItem());
         config.setSite(getSiteSpinner().getValue());
         config.setNoiseReduction(getNoiseReductionComboBox().getSelectionModel().getSelectedItem());
+        mTrunkedVoiceSettingsEditor.save(config);
 
         getItem().setDecodeConfiguration(config);
     }

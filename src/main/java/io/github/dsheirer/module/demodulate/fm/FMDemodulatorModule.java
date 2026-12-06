@@ -23,7 +23,7 @@ import io.github.dsheirer.dsp.filter.decimate.DecimationFilterFactory;
 import io.github.dsheirer.dsp.filter.decimate.IRealDecimationFilter;
 import io.github.dsheirer.dsp.filter.design.FilterDesignException;
 import io.github.dsheirer.dsp.filter.equalizer.GraphicEqualizer;
-import io.github.dsheirer.module.decode.smartnet.BackgroundNoiseReducer;
+import io.github.dsheirer.module.decode.moto.BackgroundNoiseReducer;
 import io.github.dsheirer.dsp.filter.fir.FIRFilterSpecification;
 import io.github.dsheirer.dsp.filter.fir.real.IRealFilter;
 import io.github.dsheirer.dsp.filter.resample.RealResampler;

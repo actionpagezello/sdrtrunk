@@ -64,6 +64,8 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
 {
     public static final String CHANNEL_START_REJECTED = "CHANNEL START REJECTED";
     public static final String MAX_TRAFFIC_CHANNELS_EXCEEDED = "MAX TRAFFIC CHANNELS EXCEEDED";
+    public static final String DO_NOT_FOLLOW = "DO NOT FOLLOW"; //AP-fork
+    public static final String UNALIASED_CALL_IGNORED = "UNALIASED CALL IGNORED"; //AP-fork
     private static final String TRAFFIC_CHANNEL_GRANT = "Traffic Channel Grant";
     private static final String GROUP_UPDATE = "Group Update";
     private static final long STALE_EVENT_THRESHOLD_MS = 3000; //Same as ChannelEventTracker
@@ -180,6 +182,19 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
         {
             grantEvent.setDetails(callOptions);
             calls().tally(callKey, true, CallOutcome.ENCRYPTED);
+            broadcast(grantEvent);
+            return;
+        }
+
+        //AP-fork (ap-38): a call to a Do Not Follow alias, or to a talkgroup with no alias when the channel ignores
+        //those, is reported and not followed.
+        String ignored = isDoNotFollow(to) ? DO_NOT_FOLLOW :
+            (mDecodeConfig.getIgnoreUnaliasedTalkgroups() && isUnaliased(to)) ? UNALIASED_CALL_IGNORED : null;
+
+        if(ignored != null)
+        {
+            grantEvent.setDetails(grantEvent.getDetails() + " - " + ignored);
+            calls().tally(callKey, true, CallOutcome.IGNORED);
             broadcast(grantEvent);
             return;
         }
@@ -351,6 +366,8 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
         config.setObtOffset(mDecodeConfig.getObtOffset());
         config.setTrafficChannelPoolSize(mDecodeConfig.getTrafficChannelPoolSize());
         config.setAnalogDeemphasis(mDecodeConfig.getAnalogDeemphasis());
+        config.setNoiseReduction(mDecodeConfig.getNoiseReduction());
+        mDecodeConfig.copyTrunkedVoiceSettingsTo(config); //AP-fork
         config.setDigitalVoice(digital);
         return config;
     }

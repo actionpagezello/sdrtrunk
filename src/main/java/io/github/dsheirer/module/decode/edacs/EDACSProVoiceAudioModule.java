@@ -27,7 +27,11 @@ import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.EndOfTransmission;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
+import io.github.dsheirer.audio.AudioSegment;
+import io.github.dsheirer.dsp.filter.equalizer.GraphicEqualizer;
 import io.github.dsheirer.sample.Listener;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import io.github.dsheirer.settings.Settings;
 import java.util.List;
 import jmbe.frame.CorrectedProVoiceFrame;
@@ -42,9 +46,59 @@ public class EDACSProVoiceAudioModule extends JmbeAudioModule
     private final SquelchStateListener mSquelchStateListener = new SquelchStateListener();
     private final EDACSProVoiceEncryptionTracker mEncryptionTracker = new EDACSProVoiceEncryptionTracker();
 
+    /**
+     * AP-fork: a transmission whose loudest sample stays below this (full scale = 1.0) is silence.  Measured on
+     * Cambridge, 2026-11-13: a transmission of 94 error-free frames with no sound peaked at 0.0012 (the codec's
+     * comfort noise); the quietest of 20 transmissions with speech peaked at 0.31.
+     */
+    public static final float SILENCE_PEAK = 0.01f;
+    private static final Logger LOGGER = LoggerFactory.getLogger(EDACSProVoiceAudioModule.class);
+    private volatile GraphicEqualizer mGraphicEqualizer;
+    private float mSegmentPeak;
+    private int mSegmentFrames;
+
     public EDACSProVoiceAudioModule(Settings settings, AliasList aliasList)
     {
         super(settings, aliasList, DEFAULT_TIMESLOT);
+    }
+
+    /**
+     * AP-fork (ap-38): sets the graphic equalizer for the decoded audio.
+     * @param bandGains in dB, or null for no equalizer
+     */
+    public void setGraphicEqualizer(double[] bandGains)
+    {
+        if(bandGains != null)
+        {
+            GraphicEqualizer equalizer = new GraphicEqualizer(8000.0);
+            equalizer.setBandGains(bandGains);
+            equalizer.setEnabled(true);
+            mGraphicEqualizer = equalizer;
+        }
+        else
+        {
+            mGraphicEqualizer = null;
+        }
+    }
+
+    /**
+     * AP-fork (ap-38): a transmission that is silence from start to finish is flagged, so that it is not recorded or
+     * streamed.
+     */
+    @Override
+    protected void segmentClosing(AudioSegment audioSegment)
+    {
+        if(mSegmentFrames > 0 && mSegmentPeak < SILENCE_PEAK)
+        {
+            audioSegment.setSilent(true);
+            LOGGER.debug(String.format("ProVoice transmission TO:%s FROM:%s was silence throughout (%.1f s, loudest " +
+                    "sample %.4f of full scale) - not recorded, not streamed",
+                audioSegment.getIdentifierCollection().getToIdentifier(),
+                audioSegment.getIdentifierCollection().getFromIdentifier(), mSegmentFrames * 0.02, mSegmentPeak));
+        }
+
+        mSegmentPeak = 0;
+        mSegmentFrames = 0;
     }
 
     @Override
@@ -97,7 +151,27 @@ public class EDACSProVoiceAudioModule extends JmbeAudioModule
 
             for(int x = 0; x < frames.size(); x++)
             {
-                addAudio(getAudio(frames.get(x), correctedFrames != null ? correctedFrames.get(x) : null));
+                float[] audio = getAudio(frames.get(x), correctedFrames != null ? correctedFrames.get(x) : null);
+
+                //AP-fork (ap-38): graphic equalizer, and the loudest sample of the transmission
+                GraphicEqualizer equalizer = mGraphicEqualizer;
+
+                if(equalizer != null && audio != null)
+                {
+                    audio = equalizer.process(audio);
+                }
+
+                if(audio != null)
+                {
+                    for(float sample : audio)
+                    {
+                        mSegmentPeak = Math.max(mSegmentPeak, Math.abs(sample));
+                    }
+
+                    mSegmentFrames++;
+                }
+
+                addAudio(audio);
             }
         }
     }

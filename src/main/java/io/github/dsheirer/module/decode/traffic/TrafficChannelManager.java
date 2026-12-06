@@ -103,6 +103,21 @@ public abstract class TrafficChannelManager extends Module
         return !isFollowed(to);
     }
 
+    /**
+     * AP-fork (ap-38): indicates if the identifier has no alias in the channel's alias list, for the "ignore unaliased
+     * talkgroups" setting.  False when the channel has no alias list.
+     * @param to identifier of the channel grant
+     */
+    protected boolean isUnaliased(Identifier to)
+    {
+        if(mAliasList == null || to == null)
+        {
+            return false;
+        }
+
+        return mAliasList.getAliases(to).isEmpty();
+    }
+
     private boolean isFollowed(Identifier identifier)
     {
         List<Alias> aliases = mAliasList.getAliases(identifier);

@@ -22,9 +22,10 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.xml.JacksonXmlModule;
 import com.fasterxml.jackson.dataformat.xml.XmlMapper;
+import io.github.dsheirer.module.decode.config.TrunkedVoiceDecodeConfiguration;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.moto.DecodeConfigMotorolaTypeII;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
-import io.github.dsheirer.module.decode.smartnet.DecodeConfigSmartNet;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -282,12 +283,19 @@ public class GraphicEqualizerTest
         assertTrue(swapped.indexOf("<graphic_eq_band_gains_20>") != twenty, "the elements changed places");
         assertArrayEquals(expected, mapper().readValue(swapped, DecodeConfigP25Phase1.class).getGraphicEQBandGains());
 
-        DecodeConfigSmartNet smartNet = new DecodeConfigSmartNet();
-        smartNet.setGraphicEQBandGains(new double[20]);
-        String smartNetXml = remove(mapper().writeValueAsString(smartNet), "graphic_eq_band_gains_280_3000");
-        smartNetXml = replace(smartNetXml, "graphic_eq_band_gains_20", "band_gain", previous);
-        assertArrayEquals(expected,
-            mapper().readValue(smartNetXml, DecodeConfigSmartNet.class).getGraphicEQBandGains());
+        //ap-38: the Type II and EDACS configurations read the earlier element, and write only the current one
+        for(TrunkedVoiceDecodeConfiguration config : new TrunkedVoiceDecodeConfiguration[]{
+            new DecodeConfigMotorolaTypeII(), new DecodeConfigEDACS()})
+        {
+            config.setGraphicEQBandGains(new double[20]);
+            String written = mapper().writeValueAsString(config);
+            assertTrue(written.contains("<graphic_eq_band_gains_280_3000>"), written);
+            assertTrue(!written.contains("<graphic_eq_band_gains_20>"), written);
+            String earlier = written.replace("graphic_eq_band_gains_280_3000", "graphic_eq_band_gains_20");
+            earlier = replace(earlier, "graphic_eq_band_gains_20", "band_gain", previous);
+            assertArrayEquals(expected, mapper().readValue(earlier, config.getClass()).getGraphicEQBandGains(),
+                config.getClass().getSimpleName());
+        }
     }
 
     @Test
@@ -300,10 +308,13 @@ public class GraphicEqualizerTest
             twenty[i] = i % 2 == 0 ? 1.5 : -2.0;
         }
 
-        DecodeConfigSmartNet smartNet = new DecodeConfigSmartNet();
-        smartNet.setGraphicEQBandGains(twenty);
-        String smartNetXml = mapper().writeValueAsString(smartNet);
-        assertArrayEquals(twenty, mapper().readValue(smartNetXml, DecodeConfigSmartNet.class).getGraphicEQBandGains());
+        for(TrunkedVoiceDecodeConfiguration config : new TrunkedVoiceDecodeConfiguration[]{
+            new DecodeConfigMotorolaTypeII(), new DecodeConfigEDACS()})
+        {
+            config.setGraphicEQBandGains(twenty);
+            String written = mapper().writeValueAsString(config);
+            assertArrayEquals(twenty, mapper().readValue(written, config.getClass()).getGraphicEQBandGains());
+        }
 
         DecodeConfigP25Phase1 p25 = new DecodeConfigP25Phase1();
         p25.setGraphicEQBandGains(twenty);

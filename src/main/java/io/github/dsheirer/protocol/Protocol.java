@@ -48,7 +48,6 @@ public enum Protocol
     MOTOROLA_TYPE_II("Motorola Type II", "MOTOROLA_TYPE_II", 3600),
     NXDN("NXDN", "NXDN", 9600),
     PASSPORT("Passport", "PASSPORT", 300),
-    SMARTNET("Motorola Type II", "SMARTNET", 3600), //AP-fork: Motorola Type II (SmartNet/SmartZone)
     POCSAG("POCSAG", "POCSAG", 1200),
     TAIT1200("Tait 1200", "TAIT1200", 1200),
     TETRA("TETRA", "TETRA", 36000),
@@ -67,10 +66,10 @@ public enum Protocol
     }
 
     public static EnumSet<Protocol> TALKGROUP_PROTOCOLS = EnumSet.of(AM, APCO25, DMR, FLEETSYNC, LTR, LTR_NET,
-        MOTOROLA_TYPE_II, MPT1327, NBFM, NXDN, PASSPORT, SMARTNET, EDACS, TETRA);
+        MOTOROLA_TYPE_II, MPT1327, NBFM, NXDN, PASSPORT, EDACS, TETRA);
 
     public static EnumSet<Protocol> RADIO_ID_PROTOCOLS = EnumSet.of(APCO25, DMR, FLEX, MDC1200, MOTOROLA_TYPE_II, NXDN, PASSPORT,
-        POCSAG, SMARTNET, EDACS, TETRA);
+        POCSAG, EDACS, TETRA);
 
     public static final EnumSet<Protocol> IDENTIFIER_FORMAT_PROTOCOLS = EnumSet.copyOf(TALKGROUP_PROTOCOLS);
 

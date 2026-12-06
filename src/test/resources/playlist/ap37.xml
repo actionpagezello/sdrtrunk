@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<playlist apFormat="1" apSaveId="ap37" version="4">
+  <alias color="0" list="MSP" name="Troop A">
+    <id type="talkgroup" protocol="APCO25" value="33168"/>
+  </alias>
+  <alias color="0" list="MBTA" name="Bus Ops"/>
+  <channel auto_add_talker_aliases="true" enabled="false" name="Fire" order="0" site="Fire" system="Town">
+    <alias_list_name>Town</alias_list_name>
+    <record_configuration/>
+    <decode_configuration type="decodeConfigNBFM" agcEnabled="false" agcMaxGain="12.0" agcTargetLevel="-18.0" audioFilter="true" audio_hangtime_ms="0" bandwidth="BW_7_5" bassBoostDb="0.0" bassBoostEnabled="false" deemphasisEnabled="false" deemphasisTimeConstant="75.0" hissReductionCornerHz="2000.0" hissReductionDb="-6.0" hissReductionEnabled="true" lowPassCutoff="2800.0" lowPassEnabled="true" maxCallDurationEnabled="true" maxCallDurationSeconds="180" noiseBlankerEnabled="true" noiseGateEnabled="false" noiseGateHoldTime="500" noiseGateReduction="0.8" noiseGateThreshold="4.0" squelchHeadRemovalMs="0" squelchHysteresisCloseThreshold="6" squelchHysteresisOpenThreshold="4" squelchNoiseCloseThreshold="0.19" squelchNoiseOpenThreshold="0.1" squelchTailRemovalEnabled="true" squelchTailRemovalMs="100" talkgroup="1" toneFilterEnabled="false">
+      <toneFilters/>
+      <squelchDecoders/>
+    </decode_configuration>
+    <source_configuration type="sourceConfigTuner" frequency="154355000" source_type="TUNER"/>
+    <event_log_configuration/>
+    <aux_decode_configuration/>
+  </channel>
+</playlist>

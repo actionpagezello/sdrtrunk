@@ -19,9 +19,12 @@
 
 package io.github.dsheirer.module.decode.moto;
 
+import io.github.dsheirer.channel.state.DecoderStateEvent;
+import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
 import io.github.dsheirer.module.decode.nbfm.NBFMDecoderState;
+import io.github.dsheirer.module.decode.traffic.CallLimit;
 import io.github.dsheirer.protocol.Protocol;
 
 /**
@@ -35,6 +38,8 @@ import io.github.dsheirer.protocol.Protocol;
  */
 public class MotorolaTypeIITrafficDecoderState extends NBFMDecoderState
 {
+    private final CallLimit mCallLimit = new CallLimit(); //AP-fork
+
     /**
      * Constructs an instance
      * @param channelName of the traffic channel
@@ -58,6 +63,35 @@ public class MotorolaTypeIITrafficDecoderState extends NBFMDecoderState
     protected Protocol getProtocol()
     {
         return Protocol.MOTOROLA_TYPE_II;
+    }
+
+    /**
+     * AP-fork (ap-38): sets the longest that the call on this traffic channel may last.  A call normally ends when
+     * the squelch closes.
+     * @param milliseconds limit, or zero for none
+     */
+    public void setMaximumCallMilliseconds(long milliseconds)
+    {
+        mCallLimit.setMaximumMilliseconds(milliseconds);
+    }
+
+    @Override
+    public void start()
+    {
+        super.start();
+        mCallLimit.start();
+    }
+
+    @Override
+    public void receiveDecoderStateEvent(DecoderStateEvent event)
+    {
+        super.receiveDecoderStateEvent(event);
+
+        if(event.getState() == State.CALL && (event.getEvent() == DecoderStateEvent.Event.START ||
+            event.getEvent() == DecoderStateEvent.Event.CONTINUATION) && mCallLimit.check())
+        {
+            broadcast(new DecoderStateEvent(this, DecoderStateEvent.Event.END, State.CALL));
+        }
     }
 
     /**

@@ -15,7 +15,7 @@ public class GainCheckReferenceTest
     public void trunkingOnlyDecodersAreControlChannels()
     {
         assertTrue(GainCheckReference.isControlChannel(DecoderType.EDACS, null));
-        assertTrue(GainCheckReference.isControlChannel(DecoderType.SMARTNET, null));
+        assertTrue(GainCheckReference.isControlChannel(DecoderType.MOTOROLA_TYPE_II, null));
     }
 
     @Test

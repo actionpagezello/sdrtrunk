@@ -879,13 +879,6 @@ public class AliasItemEditor extends Editor<Alias>
             passportMenu.getItems().add(new AddRadioIdItem(Protocol.PASSPORT));
             passportMenu.getItems().add(new AddRadioIdRangeItem(Protocol.PASSPORT));
 
-            //AP-fork: Motorola Type II
-            Menu smartNetMenu = new ProtocolMenu(Protocol.SMARTNET);
-            smartNetMenu.getItems().add(new AddTalkgroupItem(Protocol.SMARTNET));
-            smartNetMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.SMARTNET));
-            smartNetMenu.getItems().add(new AddRadioIdItem(Protocol.SMARTNET));
-            smartNetMenu.getItems().add(new AddRadioIdRangeItem(Protocol.SMARTNET));
-
             Menu pocsagMenu = new ProtocolMenu(Protocol.POCSAG);
             pocsagMenu.getItems().add(new AddRadioIdItem(Protocol.POCSAG));
             pocsagMenu.getItems().add(new AddRadioIdRangeItem(Protocol.POCSAG));
@@ -905,7 +898,7 @@ public class AliasItemEditor extends Editor<Alias>
             lojackMenu.getItems().add(new AddLojackItem());
 
             mAddIdentifierButton.getItems().addAll(amMenu, p25Menu, dmrMenu, edacsMenu, fleetsyncMenu, flexMenu, ltrMenu,
-                mdcMenu, mptMenu, motoMenu, nbfmMenu, nxdnMenu, passportMenu, pocsagMenu, smartNetMenu, taitMenu, tetraMenu,
+                mdcMenu, mptMenu, motoMenu, nbfmMenu, nxdnMenu, passportMenu, pocsagMenu, taitMenu, tetraMenu,
                 new SeparatorMenuItem(), lojackMenu);
         }
 

@@ -43,7 +43,7 @@ public class GainCheckReference
     /**
      * Decoders whose standard (non-traffic) channel is always a trunking control channel
      */
-    static final EnumSet<DecoderType> CONTROL_DECODERS = EnumSet.of(DecoderType.EDACS, DecoderType.SMARTNET,
+    static final EnumSet<DecoderType> CONTROL_DECODERS = EnumSet.of(DecoderType.EDACS, DecoderType.MOTOROLA_TYPE_II,
         DecoderType.MPT1327, DecoderType.LTR_NET, DecoderType.PASSPORT);
 
     /**

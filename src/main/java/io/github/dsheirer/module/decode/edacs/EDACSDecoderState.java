@@ -30,6 +30,7 @@ import io.github.dsheirer.identifier.MutableIdentifierCollection;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.message.IMessageListener;
 import io.github.dsheirer.message.SyncLossMessage;
+import io.github.dsheirer.module.decode.traffic.CallLimit;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.edacs.channel.EDACSChannel;
 import io.github.dsheirer.module.decode.edacs.message.EDACSMessage;
@@ -49,6 +50,7 @@ import java.util.function.Consumer;
  */
 public class EDACSDecoderState extends DecoderState implements IMessageListener
 {
+    private final CallLimit mCallLimit = new CallLimit(); //AP-fork
     private final EDACSTrafficChannelManager mTrafficChannelManager;
     private final Channel mChannel;
     private final ChannelType mChannelType;
@@ -253,6 +255,18 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
         //The channel state does not change from ENCRYPTED to CALL, and a state that it refuses does not renew its
         //fade timer.  So once ENCRYPTED has been reported, voice keeps reporting it.
         mChannelStateEncrypted |= encrypted;
+
+        //AP-fork (ap-38): the longest that a followed call may last
+        if(mCallLimit.check())
+        {
+            broadcast(new DecoderStateEvent(this, Event.END, State.CALL));
+            return;
+        }
+        else if(mCallLimit.isReached())
+        {
+            return;
+        }
+
         broadcast(new DecoderStateEvent(this, Event.CONTINUATION,
             mChannelStateEncrypted ? State.ENCRYPTED : State.CALL));
     }
@@ -340,6 +354,15 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
         resetState();
     }
 
+    /**
+     * AP-fork (ap-38): sets the longest that the call on this traffic channel may last.
+     * @param milliseconds limit, or zero for none
+     */
+    public void setMaximumCallMilliseconds(long milliseconds)
+    {
+        mCallLimit.setMaximumMilliseconds(milliseconds);
+    }
+
     @Override
     public void stop()
     {
@@ -352,6 +375,7 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     {
         mStopped = false;
         super.start();
+        mCallLimit.start();
 
         if(mChannelType == ChannelType.TRAFFIC)
         {

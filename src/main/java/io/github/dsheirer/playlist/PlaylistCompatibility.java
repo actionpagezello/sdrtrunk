@@ -74,11 +74,23 @@ public class PlaylistCompatibility
     /** Alias identifier types that only this fork can read */
     public static final Set<String> FORK_ONLY_ALIAS_ID_TYPES = Set.of("ctcss", "nac");
 
-    /** Decode configuration types that only this fork can read - channels using them are kept out of the playlist */
-    public static final Set<String> FORK_ONLY_DECODE_TYPES = Set.of("decodeConfigSmartNet", "decodeConfigEDACS");
+    /**
+     * Decode configuration types that a released upstream version may not be able to read - channels using them are
+     * kept out of the playlist.  ap-38: the Motorola Type II, EDACS and TETRA decoders are upstream's own now, but
+     * only in its newest builds, and an older one rejects the whole playlist for a type it does not know.
+     * decodeConfigSmartNet is the fork's Type II decoder of ap-37 and earlier, which is converted when read.
+     */
+    public static final Set<String> FORK_ONLY_DECODE_TYPES = Set.of("decodeConfigSmartNet", "decodeConfigMotorolaTypeII",
+        "decodeConfigEDACS", "decodeConfigTetra");
 
-    /** Protocols that only this fork has - talkgroup and radio alias identifiers using them are kept out */
-    public static final Set<String> FORK_ONLY_PROTOCOLS = Set.of("SMARTNET", "EDACS");
+    /** Protocols of those decoders - talkgroup and radio alias identifiers using them are kept out */
+    public static final Set<String> FORK_ONLY_PROTOCOLS = Set.of("SMARTNET", "MOTOROLA_TYPE_II", "EDACS", "TETRA");
+
+    /** Decode configuration type and protocol of the fork's Type II decoder of ap-37 and earlier, and upstream's */
+    public static final String LEGACY_TYPE_II_DECODE_TYPE = "decodeConfigSmartNet";
+    public static final String TYPE_II_DECODE_TYPE = "decodeConfigMotorolaTypeII";
+    public static final String LEGACY_TYPE_II_PROTOCOL = "SMARTNET";
+    public static final String TYPE_II_PROTOCOL = "MOTOROLA_TYPE_II";
 
     /** Root attributes written by the fork on save and removed again before the playlist is read */
     /**
@@ -166,9 +178,11 @@ public class PlaylistCompatibility
      * @param restoredAliasIds fork-only alias identifiers taken from the companion
      * @param restoredChannels fork-only channels (decoder only this fork has) taken from the companion
      * @param restoredSettings channels and aliases whose dropped fork-only settings were filled in from the companion
+     * @param convertedTypeII channels and alias identifiers of the fork's Type II decoder of ap-37 and earlier that
+     * were converted to upstream's Type II decoder
      */
     public record LoadResult(String xml, boolean foreignWriter, int restoredStreams, int restoredAliasIds,
-                             int restoredSettings, int restoredChannels) {}
+                             int restoredSettings, int restoredChannels, int convertedTypeII) {}
 
     /**
      * Merges the companion into the playlist.
@@ -338,8 +352,48 @@ public class PlaylistCompatibility
 
         root.removeAttribute(ATTRIBUTE_FORMAT);
         root.removeAttribute(ATTRIBUTE_SAVE_ID);
+        int converted = convertLegacyTypeII(root);
         groupSiblings(root);
-        return new LoadResult(write(playlist), foreignWriter, streams, aliasIds, settings, channels);
+        return new LoadResult(write(playlist), foreignWriter, streams, aliasIds, settings, channels, converted);
+    }
+
+    /**
+     * AP-fork (ap-38): converts the channels and the talkgroup and radio alias identifiers of the fork's own Motorola
+     * Type II decoder (ap-37 and earlier) to upstream's Type II decoder, which replaced it.  Only the names change
+     * here: DecodeConfigMotorolaTypeII reads the settings that the fork's decoder saved, and the talkgroup and radio
+     * numbers are the same in both.
+     *
+     * @return number of channels and alias identifiers converted
+     */
+    static int convertLegacyTypeII(Element root)
+    {
+        int converted = 0;
+
+        for(Element channel : children(root, "channel"))
+        {
+            for(Element decode : children(channel, "decode_configuration"))
+            {
+                if(LEGACY_TYPE_II_DECODE_TYPE.equals(decode.getAttribute("type")))
+                {
+                    decode.setAttribute("type", TYPE_II_DECODE_TYPE);
+                    converted++;
+                }
+            }
+        }
+
+        for(Element alias : children(root, "alias"))
+        {
+            for(Element id : children(alias, "id"))
+            {
+                if(LEGACY_TYPE_II_PROTOCOL.equals(id.getAttribute("protocol")))
+                {
+                    id.setAttribute("protocol", TYPE_II_PROTOCOL);
+                    converted++;
+                }
+            }
+        }
+
+        return converted;
     }
 
     /**

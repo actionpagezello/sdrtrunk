@@ -138,14 +138,6 @@ import io.github.dsheirer.module.decode.p25.phase2.message.P25P2Message;
 import io.github.dsheirer.module.decode.p25.phase2.message.filter.P25P2MessageFilterSet;
 import io.github.dsheirer.dsp.filter.equalizer.GraphicEqualizer;
 import io.github.dsheirer.dsp.squelch.NoiseSquelch;
-import io.github.dsheirer.module.decode.smartnet.BackgroundNoiseProfile;
-import io.github.dsheirer.module.decode.smartnet.BackgroundNoiseReducer;
-import io.github.dsheirer.module.decode.smartnet.DecodeConfigSmartNet;
-import io.github.dsheirer.module.decode.smartnet.LowSpeedDataFilter;
-import io.github.dsheirer.module.decode.smartnet.NoiseReduction;
-import io.github.dsheirer.module.decode.smartnet.SmartNetDecoder;
-import io.github.dsheirer.module.decode.smartnet.SmartNetDecoderState;
-import io.github.dsheirer.module.decode.smartnet.SmartNetTrafficChannelManager;
 import io.github.dsheirer.module.decode.passport.DecodeConfigPassport;
 import io.github.dsheirer.module.decode.passport.PassportDecoder;
 import io.github.dsheirer.module.decode.passport.PassportDecoderState;
@@ -255,10 +247,6 @@ public class DecoderFactory
             case PASSPORT:
                 processPassport(channel, modules, aliasList, decodeConfig);
                 break;
-            case SMARTNET: //AP-fork
-                processSmartNet(channel, modules, aliasList, channelType, (DecodeConfigSmartNet)decodeConfig,
-                    settings);
-                break;
             case P25_PHASE1:
                 processP25Phase1(channel, settings, modules, aliasList, trafficChannelManager, channelDescriptor);
                 break;
@@ -305,14 +293,21 @@ public class DecoderFactory
             //Digital traffic channel: P25 Phase 1 voice frames and IMBE audio via the JMBE library.  The talkgroup
             //and radio of the call are the ones from the control channel grant.
             modules.add(new P25P1DecoderC4FM());
-            modules.add(new MotorolaTypeIIDigitalTrafficDecoderState());
-            modules.add(new P25P1AudioModule(settings, aliasList));
+            MotorolaTypeIIDigitalTrafficDecoderState digitalState = new MotorolaTypeIIDigitalTrafficDecoderState();
+            digitalState.setMaximumCallMilliseconds(decodeConfig.getMaximumCallSeconds() * 1000L); //AP-fork
+            modules.add(digitalState);
+            P25P1AudioModule digitalAudioModule = new P25P1AudioModule(settings, aliasList);
+            digitalAudioModule.setAudioHangtimeMs(decodeConfig.getAudioHangtimeMs()); //AP-fork
+            modules.add(digitalAudioModule);
         }
         else if(channel.isTrafficChannel())
         {
             DecodeConfigNBFM nbfmConfig = new DecodeConfigNBFM();
             modules.add(new NBFMDecoder(nbfmConfig));
-            modules.add(new MotorolaTypeIITrafficDecoderState(channel.getName(), nbfmConfig));
+            MotorolaTypeIITrafficDecoderState analogState =
+                new MotorolaTypeIITrafficDecoderState(channel.getName(), nbfmConfig);
+            analogState.setMaximumCallMilliseconds(decodeConfig.getMaximumCallSeconds() * 1000L); //AP-fork
+            modules.add(analogState);
             List<AbstractAudioFilter> filterList = new ArrayList<>();
             filterList.add(new MotorolaTypeIILowSpeedDataFilter());
             BackgroundNoiseReducer noiseReducer = null;
@@ -331,7 +326,16 @@ public class DecoderFactory
                 filterList.add(new MotorolaTypeIIAnalogAudioFilter(decodeConfig.getAnalogDeemphasis()));
             }
 
-            modules.add(new MotorolaTypeIIAudioModule(aliasList, filterList, noiseReducer));
+            //AP-fork (ap-38): graphic equalizer, last
+            if(decodeConfig.isGraphicEQEnabled())
+            {
+                filterList.add(new GraphicEqualizerAudioFilter(decodeConfig.getGraphicEQBandGains()));
+            }
+
+            MotorolaTypeIIAudioModule analogAudioModule =
+                new MotorolaTypeIIAudioModule(aliasList, filterList, noiseReducer);
+            analogAudioModule.setAudioHangtimeMs(decodeConfig.getAudioHangtimeMs()); //AP-fork
+            modules.add(analogAudioModule);
         }
         else
         {
@@ -579,91 +583,6 @@ public class DecoderFactory
     }
 
     /**
-     * AP-fork (SmartNet): Motorola Type II.  The control channel decodes the outbound signalling and starts a voice
-     * (traffic) channel for each call; a voice channel is plain analog FM audio carrying the call's identifiers.
-     */
-    private static void processSmartNet(Channel channel, List<Module> modules, AliasList aliasList,
-                                        ChannelType channelType, DecodeConfigSmartNet config,
-                                        Settings settings)
-    {
-        if(channelType == ChannelType.STANDARD)
-        {
-            modules.add(new SmartNetDecoder());
-            SmartNetTrafficChannelManager trafficChannelManager = new SmartNetTrafficChannelManager(channel);
-            modules.add(trafficChannelManager);
-            SmartNetDecoderState smartNetState = new SmartNetDecoderState(channelType, trafficChannelManager, config);
-            smartNetState.setAliasList(aliasList);
-            modules.add(smartNetState);
-
-            //Several control channel frequencies (Radio Reference import lists every 'c' frequency): move to the
-            //next one while no control channel is decoded
-            if(channel.getSourceConfiguration() instanceof SourceConfigTunerMultipleFrequency sctmf &&
-                sctmf.hasMultipleFrequencies())
-            {
-                List<State> activeStates = new ArrayList<>();
-                activeStates.add(State.CONTROL);
-                modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay()));
-            }
-        }
-        else if(config.isDigital())
-        {
-            //AP-fork (edacs-22): voice channel of a call granted as digital (OSW 0x321) - P25 Phase 1 voice.  The P25
-            //decoder and audio module do the voice; the talkgroup and radio stay those of the control channel (the
-            //link control inside the voice frames of MSP Central MA does not carry usable ones).
-            P25P1DecoderC4FM decoder = new P25P1DecoderC4FM();
-            decoder.setLogLabel(channel.getName());
-            modules.add(decoder);
-            P25P1AudioModule p25AudioModule = new P25P1AudioModule(settings, aliasList);
-            p25AudioModule.setAudioHangtimeMs(config.getAudioHangtimeMs());
-            modules.add(p25AudioModule);
-            modules.add(new SmartNetDecoderState(channelType, null, config));
-        }
-        else
-        {
-            long maxAudioSegmentLengthMillis = config.getCallTimeoutSeconds() * 1000L + 5000;
-            AudioModule audioModule = new AudioModule(aliasList, AbstractAudioModule.DEFAULT_TIMESLOT,
-                maxAudioSegmentLengthMillis, highPassFilter());
-            audioModule.setAudioHangtimeMs(config.getAudioHangtimeMs());
-            modules.add(audioModule);
-
-            SourceType sourceType = channel.getSourceConfiguration().getSourceType();
-
-            if(sourceType == SourceType.TUNER || sourceType == SourceType.TUNER_MULTIPLE_FREQUENCIES)
-            {
-                //Noise squelch: the voice channel stays open until the control channel stops announcing the call,
-                //a few seconds after the transmitter drops - this keeps that static out of the audio
-                FMDemodulatorModule demodulator = new FMDemodulatorModule(FM_CHANNEL_BANDWIDTH, new NoiseSquelch(
-                    NoiseSquelch.DEFAULT_NOISE_OPEN_THRESHOLD, NoiseSquelch.DEFAULT_NOISE_CLOSE_THRESHOLD,
-                    NoiseSquelch.DEFAULT_HYSTERESIS_OPEN_THRESHOLD, NoiseSquelch.DEFAULT_HYSTERESIS_CLOSE_THRESHOLD));
-
-                //Trunked voice channel: mute as soon as the carrier drops, and remove the sub-audible low-speed data
-                demodulator.setCarrierSquelch(true);
-                demodulator.setOutputFilter(LowSpeedDataFilter.create());
-
-                if(config.getNoiseReduction() != NoiseReduction.OFF)
-                {
-                    //ap-36: one learned background per site, shared by its voice channels
-                    demodulator.setNoiseReducer(new BackgroundNoiseReducer(BackgroundNoiseProfile.forSite(
-                        channel.getSystem() + "/" + channel.getSite() + "/" + channel.getName()),
-                        config.getNoiseReduction().getLimit()));
-                }
-
-                if(config.isGraphicEQEnabled())
-                {
-                    GraphicEqualizer equalizer = new GraphicEqualizer(8000.0);
-                    equalizer.setBandGains(config.getGraphicEQBandGains());
-                    equalizer.setEnabled(true);
-                    demodulator.setGraphicEqualizer(equalizer);
-                }
-
-                modules.add(demodulator);
-            }
-
-            modules.add(new SmartNetDecoderState(channelType, null, config));
-        }
-    }
-
-    /**
      * Creates decoder modules for MPT-1327 decoder
      * @param channelMapModel to use in calculating traffic channel frequencies
      * @param channel configuration
@@ -785,18 +704,36 @@ public class DecoderFactory
                 EDACSDecoderState decoderState = new EDACSDecoderState(channel,
                     trafficChannelManager instanceof EDACSTrafficChannelManager edacs ? edacs : null);
                 decoderState.setCurrentChannel(channelDescriptor);
+                decoderState.setMaximumCallMilliseconds(config.getMaximumCallSeconds() * 1000L); //AP-fork
                 modules.add(decoderState);
-                modules.add(new EDACSProVoiceAudioModule(settings, aliasList));
+                //AP-fork (ap-38): audio hangtime and graphic equalizer
+                EDACSProVoiceAudioModule proVoiceAudioModule = new EDACSProVoiceAudioModule(settings, aliasList);
+                proVoiceAudioModule.setAudioHangtimeMs(config.getAudioHangtimeMs());
+                proVoiceAudioModule.setGraphicEqualizer(config.isGraphicEQEnabled() ?
+                    config.getGraphicEQBandGains() : null);
+                modules.add(proVoiceAudioModule);
             }
             else
             {
                 //Analog traffic channel
                 DecodeConfigNBFM nbfmConfig = new DecodeConfigNBFM();
                 modules.add(new NBFMDecoder(nbfmConfig));
-                modules.add(new EDACSAnalogTrafficDecoderState(channel.getName(), nbfmConfig));
+                EDACSAnalogTrafficDecoderState analogState =
+                    new EDACSAnalogTrafficDecoderState(channel.getName(), nbfmConfig);
+                analogState.setMaximumCallMilliseconds(config.getMaximumCallSeconds() * 1000L); //AP-fork
+                modules.add(analogState);
                 List<AbstractAudioFilter> filterList = new ArrayList<>();
                 filterList.add(new HighPassAudioFilter());
-                modules.add(new AudioModule(aliasList, 0, 60000, filterList));
+
+                //AP-fork (ap-38): graphic equalizer and audio hangtime
+                if(config.isGraphicEQEnabled())
+                {
+                    filterList.add(new GraphicEqualizerAudioFilter(config.getGraphicEQBandGains()));
+                }
+
+                AudioModule analogAudioModule = new AudioModule(aliasList, 0, 60000, filterList);
+                analogAudioModule.setAudioHangtimeMs(config.getAudioHangtimeMs());
+                modules.add(analogAudioModule);
             }
         }
         else
@@ -1250,8 +1187,6 @@ public class DecoderFactory
                 return new DecodeConfigMotorolaTypeII();
             case PASSPORT:
                 return new DecodeConfigPassport();
-            case SMARTNET:
-                return new DecodeConfigSmartNet();
             case P25_PHASE1:
                 return new DecodeConfigP25Phase1();
             case P25_PHASE2:
@@ -1373,19 +1308,11 @@ public class DecoderFactory
                     copyMoto.setObtBaseFrequency(originalMoto.getObtBaseFrequency());
                     copyMoto.setObtSpacing(originalMoto.getObtSpacing());
                     copyMoto.setObtOffset(originalMoto.getObtOffset());
+                    copyMoto.setSite(originalMoto.getSite());
+                    originalMoto.copyTrunkedVoiceSettingsTo(copyMoto); //AP-fork
                     return copyMoto;
                 case PASSPORT:
                     return new DecodeConfigPassport();
-                case SMARTNET:
-                    DecodeConfigSmartNet originalSmartNet = (DecodeConfigSmartNet)config;
-                    DecodeConfigSmartNet copySmartNet = new DecodeConfigSmartNet();
-                    copySmartNet.setBandPlan(originalSmartNet.getBandPlan());
-                    copySmartNet.setCallTimeoutSeconds(originalSmartNet.getCallTimeoutSeconds());
-                    copySmartNet.setTrafficChannelPoolSize(originalSmartNet.getTrafficChannelPoolSize());
-                    copySmartNet.setAudioHangtimeMs(originalSmartNet.getAudioHangtimeMs());
-                    copySmartNet.setGraphicEQEnabled(originalSmartNet.isGraphicEQEnabled());
-                    copySmartNet.setGraphicEQBandGains(originalSmartNet.getGraphicEQBandGains());
-                    return copySmartNet;
                 case EDACS:
                     DecodeConfigEDACS originalEDACS = (DecodeConfigEDACS)config;
                     DecodeConfigEDACS copyEDACS = new DecodeConfigEDACS();
@@ -1394,6 +1321,7 @@ public class DecoderFactory
                     copyEDACS.setTrafficChannelPoolSize(originalEDACS.getTrafficChannelPoolSize());
                     copyEDACS.setProVoiceVoiceMarker(originalEDACS.getProVoiceVoiceMarker());
                     copyEDACS.setEsk(originalEDACS.isEsk());
+                    originalEDACS.copyTrunkedVoiceSettingsTo(copyEDACS); //AP-fork
                     return copyEDACS;
                 default:
                     throw new IllegalArgumentException("Unrecognized decoder configuration type:" + config.getDecoderType());

@@ -25,6 +25,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.common.eventbus.EventBus;
 import com.google.common.eventbus.Subscribe;
+import io.github.dsheirer.alias.Alias;
+import io.github.dsheirer.alias.AliasList;
+import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
+import io.github.dsheirer.module.decode.moto.type.NoiseReduction;
+import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.ChannelEvent;
 import io.github.dsheirer.controller.channel.event.ChannelStartProcessingRequest;
@@ -76,8 +81,12 @@ class MotorolaTypeIITrafficChannelManagerTest
 
         Harness()
         {
+            this(new DecodeConfigMotorolaTypeII());
+        }
+
+        Harness(DecodeConfigMotorolaTypeII config)
+        {
             Channel parent = new Channel("control");
-            DecodeConfigMotorolaTypeII config = new DecodeConfigMotorolaTypeII();
             parent.setDecodeConfiguration(config);
             SourceConfigTuner sourceConfig = new SourceConfigTuner();
             sourceConfig.setFrequency(854_562_500);
@@ -545,5 +554,82 @@ class MotorolaTypeIITrafficChannelManagerTest
 
         assertEquals(pool, harness.mStarted.size());
         assertEquals(MotorolaTypeIITrafficChannelManager.MAX_TRAFFIC_CHANNELS_EXCEEDED, harness.lastDetails());
+    }
+
+    //AP-fork (ap-38): ignore unaliased talkgroups, Do Not Follow, and the fork's settings on the traffic channel
+
+    private static AliasList aliasList(boolean doNotFollow)
+    {
+        AliasList aliasList = new AliasList("test");
+        Alias alias = new Alias("Troop");
+        alias.addAliasID(new Talkgroup(Protocol.MOTOROLA_TYPE_II, TALKGROUP));
+        alias.setDoNotFollow(doNotFollow);
+        aliasList.addAlias(alias);
+        return aliasList;
+    }
+
+    @Test
+    void callToATalkgroupWithoutAnAliasIsNotFollowedWhenUnaliasedTalkgroupsAreIgnored()
+    {
+        DecodeConfigMotorolaTypeII config = new DecodeConfigMotorolaTypeII();
+        config.setIgnoreUnaliasedTalkgroups(true);
+        Harness harness = new Harness(config);
+        harness.mManager.setAliasList(aliasList(false));
+
+        harness.grant(TALKGROUP + 16, CHANNEL_NUMBER);
+        assertEquals(0, harness.mStarted.size());
+        assertTrue(harness.lastDetails().endsWith(MotorolaTypeIITrafficChannelManager.UNALIASED_CALL_IGNORED),
+            harness.lastDetails());
+
+        //A repeat of the grant does not start it either
+        harness.grant(TALKGROUP + 16, CHANNEL_NUMBER);
+        assertEquals(0, harness.mStarted.size());
+
+        //The talkgroup with an alias is followed, on another channel
+        harness.grant(TALKGROUP, CHANNEL_NUMBER + 1);
+        assertEquals(1, harness.mStarted.size());
+    }
+
+    @Test
+    void callToATalkgroupWithoutAnAliasIsFollowedByDefault()
+    {
+        Harness harness = new Harness();
+        harness.mManager.setAliasList(aliasList(false));
+        harness.grant(TALKGROUP + 16, CHANNEL_NUMBER);
+        assertEquals(1, harness.mStarted.size());
+    }
+
+    @Test
+    void callToADoNotFollowAliasIsNotFollowed()
+    {
+        Harness harness = new Harness();
+        harness.mManager.setAliasList(aliasList(true));
+        harness.analogGrant();
+        assertEquals(0, harness.mStarted.size());
+        assertTrue(harness.lastDetails().endsWith(MotorolaTypeIITrafficChannelManager.DO_NOT_FOLLOW),
+            harness.lastDetails());
+    }
+
+    @Test
+    void trafficChannelHasTheForkSettingsOfTheControlChannel()
+    {
+        DecodeConfigMotorolaTypeII config = new DecodeConfigMotorolaTypeII();
+        config.setNoiseReduction(NoiseReduction.GENTLE);
+        config.setMaximumCallSeconds(75);
+        config.setGraphicEQEnabled(true);
+        double[] gains = new double[20];
+        gains[3] = 4.0;
+        config.setGraphicEQBandGains(gains);
+        config.setAudioHangtimeMs(300);
+        Harness harness = new Harness(config);
+        harness.analogGrant();
+
+        DecodeConfigMotorolaTypeII traffic =
+            (DecodeConfigMotorolaTypeII)harness.mStartedChannels.get(0).getDecodeConfiguration();
+        assertEquals(NoiseReduction.GENTLE, traffic.getNoiseReduction());
+        assertEquals(75, traffic.getMaximumCallSeconds());
+        assertTrue(traffic.isGraphicEQEnabled());
+        assertEquals(4.0, traffic.getGraphicEQBandGains()[3]);
+        assertEquals(300, traffic.getAudioHangtimeMs());
     }
 }

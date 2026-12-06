@@ -73,6 +73,8 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     public static final String CHANNEL_START_REJECTED = "CHANNEL START REJECTED";
     public static final String MAX_TRAFFIC_CHANNELS_EXCEEDED = "MAX TRAFFIC CHANNELS EXCEEDED";
     public static final String ENCRYPTED = "ENCRYPTED";
+    public static final String DO_NOT_FOLLOW = "DO NOT FOLLOW"; //AP-fork
+    public static final String UNALIASED_CALL_IGNORED = "UNALIASED CALL IGNORED"; //AP-fork
     private static final String TRAFFIC_CHANNEL_GRANT = "Traffic Channel Grant - LCN ";
 
     /**
@@ -220,6 +222,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
                 //The call may have found no traffic channel free, or its start may have been rejected: try again,
                 //once each broadcast interval.  The control channel repeats the update about five times a second.
                 if(!mAllocatedTrafficChannelMap.containsKey(edacsChannel) && edacsChannel.getDownlinkFrequency() != 0 &&
+                    getIgnoreReason(identifierCollection) == null && //AP-fork
                     isBroadcastDue(edacsChannel, message.getTimestamp()))
                 {
                     startTrafficChannel(message, edacsChannel, existingEvent, false);
@@ -292,6 +295,18 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
             return;
         }
 
+        //AP-fork (ap-38): a call to a Do Not Follow alias, or to a talkgroup with no alias when the channel ignores
+        //those, is reported and not followed.
+        String ignored = getIgnoreReason(identifierCollection);
+
+        if(ignored != null)
+        {
+            grantEvent.setDetails(grantEvent.getDetails() + " - " + ignored);
+            calls().tally(callKey, true, CallOutcome.IGNORED);
+            broadcast(grantEvent);
+            return;
+        }
+
         if(!startTrafficChannel(message, edacsChannel, grantEvent, true))
         {
             grantEvent.setDetails(MAX_TRAFFIC_CHANNELS_EXCEEDED);
@@ -299,6 +314,26 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         }
 
         broadcast(grantEvent);
+    }
+
+    /**
+     * AP-fork (ap-38): the reason that a call is not followed, or null to follow it.
+     */
+    private String getIgnoreReason(IdentifierCollection identifierCollection)
+    {
+        Identifier to = getIdentifier(identifierCollection, Role.TO);
+
+        if(isDoNotFollow(to))
+        {
+            return DO_NOT_FOLLOW;
+        }
+
+        if(mDecodeConfig != null && mDecodeConfig.getIgnoreUnaliasedTalkgroups() && isUnaliased(to))
+        {
+            return UNALIASED_CALL_IGNORED;
+        }
+
+        return null;
     }
 
     /**
@@ -408,6 +443,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         DecodeConfigEDACS config = new DecodeConfigEDACS();
         config.setVoiceMode(mDecodeConfig.resolveVoiceMode(message.isDigital()));
         config.setProVoiceVoiceMarker(mDecodeConfig.getProVoiceVoiceMarker());
+        mDecodeConfig.copyTrunkedVoiceSettingsTo(config); //AP-fork
         return config;
     }
 

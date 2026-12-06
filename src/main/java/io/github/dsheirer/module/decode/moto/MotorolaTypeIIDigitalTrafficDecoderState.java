@@ -26,6 +26,7 @@ import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.DecoderType;
+import io.github.dsheirer.module.decode.traffic.CallLimit;
 import io.github.dsheirer.module.decode.event.ActivitySummary;
 import io.github.dsheirer.module.decode.event.DecodeEvent;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
@@ -57,12 +58,22 @@ public class MotorolaTypeIIDigitalTrafficDecoderState extends DecoderState
     private boolean mChannelStateEncrypted;
     private boolean mEncrypted;
     private int mVoiceFrameCount;
+    private final CallLimit mCallLimit = new CallLimit(); //AP-fork
 
     /**
      * Constructs an instance
      */
     public MotorolaTypeIIDigitalTrafficDecoderState()
     {
+    }
+
+    /**
+     * AP-fork (ap-38): sets the longest that the call on this traffic channel may last.
+     * @param milliseconds limit, or zero for none
+     */
+    public void setMaximumCallMilliseconds(long milliseconds)
+    {
+        mCallLimit.setMaximumMilliseconds(milliseconds);
     }
 
     @Override
@@ -144,6 +155,19 @@ public class MotorolaTypeIIDigitalTrafficDecoderState extends DecoderState
         //The channel state does not change from ENCRYPTED to CALL, and a state that it refuses does not renew its
         //fade timer.  So once ENCRYPTED has been reported, voice keeps reporting it.
         mChannelStateEncrypted |= mEncrypted;
+
+        //AP-fork (ap-38): the longest that a followed call may last
+        if(mCallLimit.check())
+        {
+            endCallEvent(message.getTimestamp());
+            broadcast(new DecoderStateEvent(this, Event.END, State.CALL));
+            return;
+        }
+        else if(mCallLimit.isReached())
+        {
+            return;
+        }
+
         broadcast(new DecoderStateEvent(this, Event.CONTINUATION,
             mChannelStateEncrypted ? State.ENCRYPTED : State.CALL));
     }
@@ -174,6 +198,7 @@ public class MotorolaTypeIIDigitalTrafficDecoderState extends DecoderState
     public void start()
     {
         super.start();
+        mCallLimit.start();
         mChannelStateEncrypted = false;
         mEncrypted = false;
 

@@ -45,7 +45,6 @@ import io.github.dsheirer.module.decode.mpt1327.identifier.MPT1327Talkgroup;
 import io.github.dsheirer.module.decode.nxdn.channel.ChannelFrequency;
 import io.github.dsheirer.module.decode.nxdn.identifier.NXDNTalkgroupIdentifier;
 import io.github.dsheirer.module.decode.p25.identifier.talkgroup.APCO25Talkgroup;
-import io.github.dsheirer.module.decode.smartnet.identifier.SmartNetTalkgroup;
 import io.github.dsheirer.module.decode.passport.identifier.PassportTalkgroup;
 import io.github.dsheirer.module.decode.tetra.identifier.TetraTalkgroupIdentifier;
 import io.github.dsheirer.settings.Settings;
@@ -186,8 +185,6 @@ public class RadioReferenceDecoder
                 return TetraTalkgroupIdentifier.createTo(value);
             case PASSPORT:
                 return PassportTalkgroup.create(value);
-            case SMARTNET:
-                return SmartNetTalkgroup.createTo(value);
             default:
                 return UnknownTalkgroupIdentifier.create(value);
         }

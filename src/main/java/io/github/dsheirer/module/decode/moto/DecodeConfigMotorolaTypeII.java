@@ -22,23 +22,23 @@ package io.github.dsheirer.module.decode.moto;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import io.github.dsheirer.module.decode.DecoderType;
-import io.github.dsheirer.module.decode.config.DecodeConfiguration;
+import io.github.dsheirer.module.decode.config.TrunkedVoiceDecodeConfiguration;
 import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
-import io.github.dsheirer.module.decode.moto.type.NoiseReduction;
 import io.github.dsheirer.module.decode.moto.type.BandplanType;
+import io.github.dsheirer.module.decode.moto.type.NoiseReduction;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 
 /**
  * Decode configuration for Motorola Type II (SmartNet/SmartZone) trunking systems.
  */
-public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
+public class DecodeConfigMotorolaTypeII extends TrunkedVoiceDecodeConfiguration
 {
     public static final int CHANNEL_ROTATION_DELAY_MINIMUM_MS = 500;
     public static final int CHANNEL_ROTATION_DELAY_DEFAULT_MS = 500;
     public static final int CHANNEL_ROTATION_DELAY_MAXIMUM_MS = 2000;
     public static final int TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT = 4;
     public static final int TRAFFIC_CHANNEL_POOL_SIZE_MINIMUM = 1;
-    public static final int TRAFFIC_CHANNEL_POOL_SIZE_MAXIMUM = 16;
+    public static final int TRAFFIC_CHANNEL_POOL_SIZE_MAXIMUM = 20; //AP-fork: 20, as the fork's decoder allowed before ap-38
     public static final AnalogDeemphasis ANALOG_DEEMPHASIS_DEFAULT = AnalogDeemphasis.US_150;
     public static final int SITE_ANY = 0;
     public static final int SITE_MAXIMUM = 64;
@@ -197,6 +197,46 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
     public void setNoiseReduction(NoiseReduction noiseReduction)
     {
         mNoiseReduction = noiseReduction != null ? noiseReduction : NOISE_REDUCTION_DEFAULT;
+    }
+
+    /**
+     * AP-fork (ap-38): reads the band plan of a channel that was saved for the fork's own Type II decoder, which was
+     * replaced by this one.  Such a channel had no de-emphasis, so it is set to none and the audio stays as it was.
+     * Not written.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "band_plan")
+    public void setLegacyBandPlan(String bandPlan)
+    {
+        if(bandPlan == null)
+        {
+            return;
+        }
+
+        switch(bandPlan)
+        {
+            case "BAND_800_REBANDED" -> mBandplanType = BandplanType.EIGHT_HUNDRED_REBANDED;
+            case "BAND_800_STANDARD" -> mBandplanType = BandplanType.EIGHT_HUNDRED_DOMESTIC;
+            case "BAND_800_SPLINTER" -> mBandplanType = BandplanType.EIGHT_HUNDRED_DOMESTIC_SPLINTER;
+            default ->
+            {
+                return;
+            }
+        }
+
+        mAnalogDeemphasis = AnalogDeemphasis.NONE;
+    }
+
+    /**
+     * AP-fork (ap-38): reads the on/off noise reduction setting that ap-36 saved: on becomes Strong, which is what it
+     * applied.  Not written.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "background_noise_reduction")
+    public void setLegacyBackgroundNoiseReduction(boolean enabled)
+    {
+        if(enabled && mNoiseReduction == NoiseReduction.OFF)
+        {
+            mNoiseReduction = NoiseReduction.STRONG;
+        }
     }
 
     @JsonIgnore

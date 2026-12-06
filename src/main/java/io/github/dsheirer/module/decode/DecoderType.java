@@ -35,7 +35,6 @@ public enum DecoderType
     NBFM("NBFM", "NBFM", Protocol.NBFM),
     NXDN("NXDN", "NXDN", Protocol.NXDN),
     PASSPORT("Passport", "Passport", Protocol.PASSPORT),
-    SMARTNET("Motorola Type II", "Motorola Type II", Protocol.SMARTNET), //AP-fork
     TETRA("TETRA", "TETRA", Protocol.TETRA),
     P25_PHASE1("P25 Phase 1", "P25-1", Protocol.APCO25),
     P25_PHASE2("P25 Phase 2", "P25-2", Protocol.APCO25_PHASE2),
@@ -78,7 +77,6 @@ public enum DecoderType
         DecoderType.P25_PHASE2,
         DecoderType.PASSPORT,
         DecoderType.MOTOROLA_TYPE_II,
-        DecoderType.SMARTNET,
         DecoderType.EDACS,
         DecoderType.TETRA);
 

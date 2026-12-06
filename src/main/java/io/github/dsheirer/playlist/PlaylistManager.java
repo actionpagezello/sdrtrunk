@@ -804,6 +804,16 @@ public class PlaylistManager implements Listener<ChannelEvent>
             return playlist;
         }
 
+        if(result.convertedTypeII() > 0)
+        {
+            //AP-fork (ap-38): an ap-37 or earlier build can't read the playlist once this build has saved it, so keep
+            //a copy of both files as they were, for going back to one.
+            backupBeforeTypeIIConversion(path, companionPath);
+            mLog.info("Playlist: converted " + result.convertedTypeII() + " Motorola Type II channel(s) and alias " +
+                "identifier(s) of ap-37 and earlier to the current Type II decoder.  The playlist as it was is kept " +
+                "beside it with [" + BEFORE_AP_38 + "] in the name.");
+        }
+
         int adopted = 0;
 
         for(io.github.dsheirer.controller.channel.Channel channel : playlist.getChannels())
@@ -821,6 +831,39 @@ public class PlaylistManager implements Listener<ChannelEvent>
             " channel(s)/alias(es); CTCSS/DCS taken from upstream squelch settings on " + adopted + " channel(s)");
 
         return playlist;
+    }
+
+    private static final String BEFORE_AP_38 = ".before-ap-38";
+
+    /**
+     * AP-fork (ap-38): copies a playlist and its companion to files with BEFORE_AP_38 before the extension, unless
+     * the copies exist already.  The two copies are a playlist and its companion by name, so they can be opened as
+     * they are.
+     */
+    private void backupBeforeTypeIIConversion(Path path, Path companionPath)
+    {
+        try
+        {
+            String name = path.getFileName().toString();
+            int extension = name.toLowerCase().endsWith(".xml") ? name.length() - 4 : name.length();
+            Path backup = path.toAbsolutePath().resolveSibling(name.substring(0, extension) + BEFORE_AP_38 +
+                name.substring(extension));
+
+            if(!Files.exists(backup))
+            {
+                Files.copy(path, backup);
+
+                if(Files.exists(companionPath))
+                {
+                    Files.copy(companionPath, PlaylistCompatibility.getCompanion(backup),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
+        catch(Exception e)
+        {
+            mLog.error("Couldn't copy the playlist [" + path + "] before converting it", e);
+        }
     }
 
     private static void writeAtomically(Path path, String content) throws IOException

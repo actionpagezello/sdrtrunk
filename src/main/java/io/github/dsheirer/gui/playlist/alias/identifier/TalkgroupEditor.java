@@ -280,10 +280,6 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
                 "Format: 0 - 65535"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.PASSPORT, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFF),
                 "Format: 0 - FFFF"));
-        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.SMARTNET, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFF),
-                "Format: 0 - 65535"));
-        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.SMARTNET, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFF),
-                "Format: 0 - FFFF"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.EDACS, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFF),
                 "Format: 0 - 65535"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.EDACS, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFF),

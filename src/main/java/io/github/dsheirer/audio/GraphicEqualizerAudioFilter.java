@@ -16,39 +16,30 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>
  * ****************************************************************************
  */
+package io.github.dsheirer.audio;
 
-package io.github.dsheirer.module.decode.smartnet;
+import io.github.dsheirer.dsp.filter.equalizer.GraphicEqualizer;
 
 /**
- * AP-fork (ap-37): strength of the background noise reduction on Type II analog voice - the most that the background
- * is turned down.  Strong is what ap-36's on/off switch applied.
+ * AP-fork (ap-38): applies the 20-band graphic equalizer to 8 kHz audio, as one of an audio module's filters.
  */
-public enum NoiseReduction
+public class GraphicEqualizerAudioFilter extends AbstractAudioFilter
 {
-    OFF("Off", 0.0),
-    GENTLE("Gentle", 9.0),
-    STRONG("Strong", 18.0);
-
-    private final String mLabel;
-    private final double mLimit;
-
-    NoiseReduction(String label, double limit)
-    {
-        mLabel = label;
-        mLimit = limit;
-    }
+    private final GraphicEqualizer mEqualizer = new GraphicEqualizer(8000.0);
 
     /**
-     * @return the most that the background is turned down, in dB
+     * Constructs an instance
+     * @param bandGains in dB, one per band
      */
-    public double getLimit()
+    public GraphicEqualizerAudioFilter(double[] bandGains)
     {
-        return mLimit;
+        mEqualizer.setBandGains(bandGains);
+        mEqualizer.setEnabled(true);
     }
 
     @Override
-    public String toString()
+    public float[] filter(float[] audio)
     {
-        return mLabel;
+        return mEqualizer.process(audio);
     }
 }

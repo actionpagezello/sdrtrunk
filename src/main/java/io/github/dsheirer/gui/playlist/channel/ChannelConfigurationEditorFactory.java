@@ -67,8 +67,6 @@ public class ChannelConfigurationEditorFactory
                 return new NXDNConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case PASSPORT:
                 return new PassportConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
-            case SMARTNET:
-                return new SmartNetConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case P25_PHASE1:
                 return new P25P1ConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case P25_PHASE2:
