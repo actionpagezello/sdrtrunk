@@ -20,8 +20,8 @@
 package io.github.dsheirer.module.decode.moto.type;
 
 /**
- * Strength of the background noise reduction for analog voice on a Motorola Type II traffic channel: the most that
- * the background is turned down.
+ * Strength of the noise reduction for analog voice: the most that the background is turned down.  Used for the
+ * background of a Motorola Type II traffic channel and for the hiss of an AM channel.
  */
 public enum NoiseReduction
 {

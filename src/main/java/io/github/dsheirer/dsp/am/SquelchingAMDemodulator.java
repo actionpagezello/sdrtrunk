@@ -41,6 +41,8 @@ public class SquelchingAMDemodulator implements ISquelchingDemodulator, Listener
     private static final double AUDIO_DELAY_SECONDS = 0.032;
     private final AdaptiveSquelch mAdaptiveSquelch;
     private final AmAudioNormalizer mAudioNormalizer = new AmAudioNormalizer(DEFAULT_SAMPLE_RATE);
+    private final AmNoiseFloor mNoiseFloor = new AmNoiseFloor(DEFAULT_SAMPLE_RATE);
+    private float mTransmissionGain;
     private float[] mDelayedEnvelope;
     private boolean[] mDelayedAudioEnabled;
     private int mDelayPointer = 0;
@@ -69,6 +71,7 @@ public class SquelchingAMDemodulator implements ISquelchingDemodulator, Listener
     {
         mAdaptiveSquelch.setSampleRate(sampleRate);
         mAudioNormalizer.setSampleRate(sampleRate);
+        mNoiseFloor.setSampleRate(sampleRate);
         mFadeStep = (float)Math.min(1.0, 1.0 / (sampleRate * FADE_SECONDS));
         setAudioDelay(sampleRate);
     }
@@ -140,6 +143,17 @@ public class SquelchingAMDemodulator implements ISquelchingDemodulator, Listener
             {
                 demodulated[x] = ZERO;
                 mAudioNormalizer.reset();
+
+                //No transmission: measure the noise of the channel, but not the first samples of a transmission
+                //that has yet to open the squelch.
+                if(audioEnabled)
+                {
+                    mNoiseFloor.discard();
+                }
+                else
+                {
+                    mNoiseFloor.process(magnitude[x]);
+                }
             }
 
             if(mAdaptiveSquelch.isSquelchChanged())
@@ -148,7 +162,24 @@ public class SquelchingAMDemodulator implements ISquelchingDemodulator, Listener
             }
         }
 
+        //Kept from the last buffer that ended inside a transmission, because the normalizer is reset when one ends
+        if(mFadeGain > ZERO)
+        {
+            mTransmissionGain = mAudioNormalizer.getGain();
+        }
+
         return demodulated;
+    }
+
+    /**
+     * Power of the hiss in the demodulated audio of the current or the last transmission, for the AmNoiseReducer: the
+     * in-phase half of the channel's noise power, measured while there was no transmission, scaled by the gain that
+     * the audio normalizer applies for the carrier.
+     * @return variance of the hiss, or zero until the channel's noise has been measured.
+     */
+    public float getAudioNoisePower()
+    {
+        return 0.5f * mNoiseFloor.getPower() * mTransmissionGain * mTransmissionGain;
     }
 
     /**

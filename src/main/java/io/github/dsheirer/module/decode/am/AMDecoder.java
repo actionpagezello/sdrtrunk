@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.am;
 import io.github.dsheirer.channel.state.DecoderStateEvent;
 import io.github.dsheirer.channel.state.IDecoderStateEventProvider;
 import io.github.dsheirer.channel.state.State;
+import io.github.dsheirer.dsp.am.AmNoiseReducer;
 import io.github.dsheirer.dsp.am.ISquelchingDemodulator;
 import io.github.dsheirer.dsp.am.SquelchingAMDemodulator;
 import io.github.dsheirer.dsp.filter.ChannelFilterDesigner;
@@ -31,6 +32,7 @@ import io.github.dsheirer.dsp.filter.fir.real.IRealFilter;
 import io.github.dsheirer.dsp.filter.resample.RealResampler;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.SquelchControlDecoder;
+import io.github.dsheirer.module.decode.moto.type.NoiseReduction;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.sample.complex.IComplexSamplesListener;
@@ -61,6 +63,8 @@ public class AMDecoder extends SquelchControlDecoder implements ISourceEventList
     private IRealDecimationFilter mIDecimationFilter;
     private IRealDecimationFilter mQDecimationFilter;
     private final ISquelchingDemodulator mDemodulator;
+    private final SquelchingAMDemodulator mAMDemodulator;
+    private final AmNoiseReducer mNoiseReducer;
     private RealResampler mResampler;
     private final SourceEventProcessor mSourceEventProcessor = new SourceEventProcessor();
     private Listener<float[]> mResampledBufferListener;
@@ -76,9 +80,12 @@ public class AMDecoder extends SquelchControlDecoder implements ISourceEventList
     public AMDecoder(DecodeConfigAM config)
     {
         super(config);
-        mDemodulator = new SquelchingAMDemodulator(config.getSquelchThreshold(), config.isSquelchAutoTrack(),
+        mAMDemodulator = new SquelchingAMDemodulator(config.getSquelchThreshold(), config.isSquelchAutoTrack(),
                 config.getBandwidth().getValue());
+        mDemodulator = mAMDemodulator;
 		mChannelBandwidth = config.getBandwidth().getValue();
+        mNoiseReducer = config.getNoiseReduction() != NoiseReduction.OFF ?
+            new AmNoiseReducer(config.getNoiseReduction().getLimit(), mChannelBandwidth) : null;
     }
 
     @Override
@@ -166,6 +173,39 @@ public class AMDecoder extends SquelchControlDecoder implements ISourceEventList
     }
 
     /**
+     * Passes the resampled audio through the noise reducer, when it is in use, and broadcasts it.
+     * @param resampled audio at 8 kHz
+     */
+    private void process(float[] resampled)
+    {
+        if(mNoiseReducer != null)
+        {
+            resampled = mNoiseReducer.filter(resampled, mAMDemodulator.getAudioNoisePower());
+        }
+
+        if(resampled.length > 0)
+        {
+            broadcast(resampled);
+        }
+    }
+
+    /**
+     * Broadcasts the audio that the noise reducer still holds at the end of a transmission.
+     */
+    private void flushNoiseReducer()
+    {
+        if(mNoiseReducer != null)
+        {
+            float[] remaining = mNoiseReducer.flush(mAMDemodulator.getAudioNoisePower());
+
+            if(remaining.length > 0)
+            {
+                broadcast(remaining);
+            }
+        }
+    }
+
+    /**
      * Implements the IRealBufferProvider interface to register a listener for demodulated audio samples.
      *
      * @param listener to receive demodulated audio sample buffers.
@@ -231,6 +271,7 @@ public class AMDecoder extends SquelchControlDecoder implements ISourceEventList
                     {
                         //Process the final audio and flush the resampler so that audio doesn't carry into the next call
                         mResampler.resample(demodulated, true);
+                        flushNoiseReducer();
                         mSquelch = true;
                         notifyCallEnd();
                     }
@@ -414,7 +455,12 @@ public class AMDecoder extends SquelchControlDecoder implements ISourceEventList
                     mBasebandFilterSkipped = sourceEvent.isChannelFiltered() && decimationRate == 0;
 
                     mResampler = new RealResampler(decimatedSampleRate, DEMODULATED_AUDIO_SAMPLE_RATE, 4192, 512);
-                    mResampler.setListener(resampled -> broadcast(resampled));
+                    mResampler.setListener(AMDecoder.this::process);
+
+                    if(mNoiseReducer != null)
+                    {
+                        mNoiseReducer.reset();
+                    }
                     break;
             }
         }

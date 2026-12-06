@@ -23,6 +23,7 @@ import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import io.github.dsheirer.dsp.squelch.ISquelchConfiguration;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.analog.DecodeConfigAnalog;
+import io.github.dsheirer.module.decode.moto.type.NoiseReduction;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 
 /**
@@ -33,6 +34,7 @@ public class DecodeConfigAM extends DecodeConfigAnalog implements ISquelchConfig
     public static final Bandwidth DEFAULT_BANDWIDTH = Bandwidth.BW_6_0;
     private int mSquelchThreshold = -78;
     private boolean mSquelchAutoTrack = true;
+    private NoiseReduction mNoiseReduction = NoiseReduction.OFF;
 
 	public DecodeConfigAM()
     {
@@ -122,5 +124,19 @@ public class DecodeConfigAM extends DecodeConfigAnalog implements ISquelchConfig
     public boolean isSquelchAutoTrack()
     {
         return mSquelchAutoTrack;
+    }
+
+    /**
+     * Reduction of the receiver hiss of each transmission.  Only this fork has the setting.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "noise_reduction")
+    public NoiseReduction getNoiseReduction()
+    {
+        return mNoiseReduction;
+    }
+
+    public void setNoiseReduction(NoiseReduction noiseReduction)
+    {
+        mNoiseReduction = noiseReduction != null ? noiseReduction : NoiseReduction.OFF;
     }
 }

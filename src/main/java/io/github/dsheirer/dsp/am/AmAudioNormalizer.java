@@ -114,4 +114,12 @@ public class AmAudioNormalizer
         float audio = (envelope - mCarrier) / Math.max(mGainReference, MINIMUM_CARRIER_LEVEL) * FULL_MODULATION_AMPLITUDE;
         return Math.clamp(audio, -MAXIMUM_AMPLITUDE, MAXIMUM_AMPLITUDE);
     }
+
+    /**
+     * Gain that is applied to the envelope at this moment, for the AmNoiseReducer.
+     */
+    public float getGain()
+    {
+        return FULL_MODULATION_AMPLITUDE / Math.max(mGainReference, MINIMUM_CARRIER_LEVEL);
+    }
 }

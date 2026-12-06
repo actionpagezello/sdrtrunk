@@ -31,6 +31,7 @@ import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.am.DecodeConfigAM;
 import io.github.dsheirer.module.decode.config.AuxDecodeConfiguration;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
+import io.github.dsheirer.module.decode.moto.type.NoiseReduction;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
 import io.github.dsheirer.module.log.EventLogType;
 import io.github.dsheirer.module.log.config.EventLogConfiguration;
@@ -49,6 +50,7 @@ import javafx.beans.value.ObservableValue;
 import javafx.collections.ListChangeListener;
 import javafx.geometry.HPos;
 import javafx.geometry.Insets;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextFormatter;
@@ -79,6 +81,7 @@ public class AMConfigurationEditor extends ChannelConfigurationEditor
     private TextField mTalkgroupField;
     private TextField mSquelchThresholdField;
     private ToggleSwitch mSquelchAutoTrackSwitch;
+    private ComboBox<NoiseReduction> mNoiseReductionComboBox;
     private TextFormatter<Integer> mTalkgroupTextFormatter;
     private IntegerFormatter mSquelchTextFormatter = new IntegerFormatter((int)PowerMeter.DEFAULT_MINIMUM_POWER,
             (int)PowerMeter.DEFAULT_MAXIMUM_POWER);
@@ -169,8 +172,17 @@ public class AMConfigurationEditor extends ChannelConfigurationEditor
             GridPane.setConstraints(talkgroupLabel, 4, row);
             gridPane.getChildren().add(talkgroupLabel);
 
-            GridPane.setConstraints(getTalkgroupField(), 5, row);
+            GridPane.setConstraints(getTalkgroupField(), 5, row++);
             gridPane.getChildren().add(getTalkgroupField());
+
+            Label noiseReductionLabel = new Label("Noise Reduction");
+            noiseReductionLabel.setLabelFor(getNoiseReductionComboBox());
+            GridPane.setHalignment(noiseReductionLabel, HPos.RIGHT);
+            GridPane.setConstraints(noiseReductionLabel, 0, row);
+            gridPane.getChildren().add(noiseReductionLabel);
+
+            GridPane.setConstraints(getNoiseReductionComboBox(), 1, row);
+            gridPane.getChildren().add(getNoiseReductionComboBox());
 
             mDecoderPane.setContent(gridPane);
 
@@ -363,6 +375,26 @@ public class AMConfigurationEditor extends ChannelConfigurationEditor
     }
 
     /**
+     * Noise reduction for the hiss of weak transmissions.
+     */
+    private ComboBox<NoiseReduction> getNoiseReductionComboBox()
+    {
+        if(mNoiseReductionComboBox == null)
+        {
+            mNoiseReductionComboBox = new ComboBox<>();
+            mNoiseReductionComboBox.getItems().addAll(NoiseReduction.values());
+            mNoiseReductionComboBox.getSelectionModel().select(NoiseReduction.OFF);
+            mNoiseReductionComboBox.setDisable(true);
+            mNoiseReductionComboBox.setTooltip(new Tooltip("Turns down the hiss of weak transmissions.  Strong " +
+                "transmissions are left as they are.  Delays the audio by 48 ms."));
+            mNoiseReductionComboBox.getSelectionModel().selectedItemProperty()
+                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mNoiseReductionComboBox;
+    }
+
+    /**
      * Updates the talkgroup editor's text formatter.
      * @param value to set in the control.
      */
@@ -428,6 +460,8 @@ public class AMConfigurationEditor extends ChannelConfigurationEditor
             mSquelchTextFormatter.setValue(decodeConfigAM.getSquelchThreshold());
             getSquelchAutoTrackSwitch().setDisable(false);
             getSquelchAutoTrackSwitch().setSelected(decodeConfigAM.isSquelchAutoTrack());
+            getNoiseReductionComboBox().setDisable(false);
+            getNoiseReductionComboBox().getSelectionModel().select(decodeConfigAM.getNoiseReduction());
 
         }
         else
@@ -444,6 +478,8 @@ public class AMConfigurationEditor extends ChannelConfigurationEditor
             getSquelchThresholdField().setDisable(true);
             getSquelchAutoTrackSwitch().setDisable(true);
             getSquelchAutoTrackSwitch().setSelected(false);
+            getNoiseReductionComboBox().setDisable(true);
+            getNoiseReductionComboBox().getSelectionModel().select(NoiseReduction.OFF);
         }
     }
 
@@ -480,6 +516,7 @@ public class AMConfigurationEditor extends ChannelConfigurationEditor
         config.setTalkgroup(talkgroup);
         config.setSquelchThreshold(mSquelchTextFormatter.getValue());
         config.setSquelchAutoTrack(getSquelchAutoTrackSwitch().isSelected());
+        config.setNoiseReduction(getNoiseReductionComboBox().getSelectionModel().getSelectedItem());
         getItem().setDecodeConfiguration(config);
     }
 

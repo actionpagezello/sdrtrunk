@@ -1245,6 +1245,7 @@ public class DecoderFactory
                     copyAM.setTalkgroup(origAM.getTalkgroup());
                     copyAM.setSquelchThreshold(origAM.getSquelchThreshold());
                     copyAM.setSquelchAutoTrack(origAM.isSquelchAutoTrack());
+                    copyAM.setNoiseReduction(origAM.getNoiseReduction());
                     return copyAM;
                 case DMR:
                     DecodeConfigDMR originalDMR = (DecodeConfigDMR)config;
