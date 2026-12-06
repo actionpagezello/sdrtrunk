@@ -5,6 +5,44 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-39] - 2026-12-06
+
+Noise reduction for AM channels (aircraft), and upstream master taken up to `cdeff95`.  Builds on ap-38.
+
+### Added
+- **AM decoder: Noise Reduction (Off / Gentle / Strong), per channel, off by default.**  Turns down the receiver
+  hiss of weak transmissions, by up to 9 dB (Gentle) or 18 dB (Strong).  AM audio is levelled to the carrier, so every
+  transmission has its own level of hiss: a strong tower has almost none and a weak aircraft has a lot.  The level is
+  worked out for each transmission from the noise of the channel, measured while it is idle, and the carrier
+  strength, so a strong transmission is left alone.  The audio is delayed by 48 ms when it is on.
+  - A transmission too weak to carry a voice (carrier a few dB above the noise) is turned down whole.
+  - Only receiver hiss is reduced.  Noise that the transmitter sends (cockpit, room) stays.
+  - The setting is an extra attribute of the AM channel in the playlist, which upstream ignores.
+
+### Upstream changes taken (master `cdeff95`)
+- #2833 overlap-save channelizer as a third channelizer type (User Preferences > Tuner).  **The default stays
+  Polyphase; leave the machines on it.**  The overlap-save code has not been read through or run on a machine.
+- #2898 polyphase channelizer: no phase jump when a frequency correction is applied.
+- #2900 P25 Phase 1: a sync loss no longer resets the equalizer.
+- #2848 MDC-1200: CRC check, error correction and tolerance for sync bit errors.
+- #2849 Radio Reference import: alias list and alias assignments at import.  The fork's "Import Site ID" stays.
+
+### Measured in the workspace
+- AM noise reduction, Logan Tower West 128.800 (Somerville, 12-06 10:52, 44 transmissions), Strong: the quiet parts
+  of a transmission 13.6 dB quieter (median), the loud parts 0.7 dB quieter (median).  The two strong tower
+  transmissions: quiet parts 2 to 3 dB quieter, loud parts 0.0 dB.
+- The same with clean tower speech mixed with the channel's own noise at set levels, voice level change at Gentle /
+  Strong: carrier 45 dB above the noise 0.0 / 0.0 dB, 27 dB -0.4 / -0.5 dB, 14 dB -2.4 / -3.1 dB.  A carrier with
+  nobody talking: -9.0 / -18.0 dB.
+- Looked at and not built: synchronous AM detection (no gain above a 14 dB carrier, +0.6 dB at 6 dB, on the 6 kHz
+  channel), a 300 to 3000 Hz voice filter (+0.5 dB), the Type II noise reducer as it is (one learned level for the
+  whole channel either spoils the strong transmissions or does nothing for the weak ones).
+- 1,411 unit tests pass.
+
+### Not tested
+- The application itself: the AM channel editor with the new setting was not opened, and no live AM channel was run.
+- The overlap-save channelizer on a machine.
+
 ## [1.0.0-ap-38] - 2026-12-06
 
 Motorola Type II and EDACS move onto upstream's decoders, with the fork's settings kept, and upstream master is taken

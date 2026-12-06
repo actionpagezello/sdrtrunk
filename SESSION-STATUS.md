@@ -3,6 +3,27 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-06 12:50 - `1.0.0-ap-39` delivered as `logs\ap-1.0.0-ap-39.patch`: AM noise reduction, upstream `cdeff95`
+
+- On `029fdbe2` (ap-38, tree `58773d00`).  9 commits: five upstream commits as "Upstream: <subject>" (#2833, #2898,
+  #2900, #2848, #2849), "Tests: fit two overlap-save channelizer tests to the fork", a cleanup commit, "AM: noise
+  reduction for the hiss of weak transmissions", and the version commit.
+- AM noise reduction: `dsp/am/AmNoiseFloor` (noise of the idle channel), `dsp/am/AmNoiseReducer` (the Type II
+  reducer's gain rule with a worked-out noise level), hooks in `SquelchingAMDemodulator`, `AmAudioNormalizer`,
+  `AMDecoder`; setting `noise_reduction` on `DecodeConfigAM`; combo box in `AMConfigurationEditor`.
+- **Not run on a machine.**  To try: Somerville, the two Logan Tower channels, Noise Reduction = Strong.
+- ap-38 on Summit 800 and Cambridge (12-06 morning): logs clean.  The "data sound" heard on Summit 800 was
+  interference on Central MA 859.3625 MHz as received there, over a normal analog call; the same call on Metro Boston
+  856.9625 was clean.  Not a decoder fault.  Digital SmartZone calls (854.7375, 857.2375) were followed and decode.
+- Type II control channel on a weak signal (Summit 800, Boston 854.3625, 12-02, 34 min): ap-37 25.9% of the words,
+  ap-38 75.9%.  Strong signal (Metro Boston): 99.5% and 99.8%.
+- Somerville East 132.225 (12-06 10:52): the channel noise rises about 26 dB over 50 s and drops back in one step,
+  opening the squelch twice for 18 s.  Cause not looked into.
+- Machines stay on the Polyphase channelizer.
+- Waiting on Dennis: #2771, #2861, #2880, #2881 (re-fitted on master as `a944651f`), #2883, #2884, issue #2886.
+- Zello: sign-in changes on 2027-01-31; nothing to change until Zello says what a Work account must send.
+- Workspace: fork branch `am-nr-work` (on `ap-39-work`); AM harnesses in `/home/claude/h/am` and `/home/claude/h/amj`.
+
 ## 2026-12-06 00:30 - `1.0.0-ap-38` delivered as `logs\ap-1.0.0-ap-38.patch`: Type II and EDACS on upstream's decoders
 
 - On `2061981c` (ap-37 plus the 12-04 docs commit, tree `dc8b41dd`).  19 commits:
