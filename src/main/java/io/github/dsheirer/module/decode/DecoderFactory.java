@@ -41,6 +41,7 @@ import io.github.dsheirer.module.Module;
 import io.github.dsheirer.module.decode.am.AMDecoder;
 import io.github.dsheirer.module.decode.am.AMDecoderState;
 import io.github.dsheirer.module.decode.am.DecodeConfigAM;
+import io.github.dsheirer.module.decode.analog.DecodeConfigAnalog;
 import io.github.dsheirer.module.decode.config.AccessCodeFilter;
 import io.github.dsheirer.module.decode.config.AuxDecodeConfiguration;
 import io.github.dsheirer.module.decode.config.DecodeConfigJMBE;
@@ -278,6 +279,28 @@ public class DecoderFactory
     }
 
     /**
+     * AP-fork (ap-38): NBFM configuration for the analog voice of a Motorola Type II or EDACS traffic channel.
+     *
+     * Upstream uses its default NBFM configuration, which is a 12.5 kHz channel with nothing else applied.  The
+     * fork's default NBFM configuration is for a conventional channel: 7.5 kHz, with a low-pass filter, hiss
+     * reduction, a noise blanker, gain and a call length watchdog.  A traffic channel gets none of those: the channel
+     * is 12.5 kHz as upstream's, the audio is filtered by the audio module, and the call limit of the trunking
+     * channel applies.
+     */
+    public static DecodeConfigNBFM createTrunkedAnalogVoiceConfiguration()
+    {
+        DecodeConfigNBFM config = new DecodeConfigNBFM();
+        config.setBandwidth(DecodeConfigAnalog.Bandwidth.BW_12_5);
+        config.setLowPassEnabled(false);
+        config.setHissReductionEnabled(false);
+        config.setNoiseBlankerEnabled(false);
+        config.setAgcEnabled(false);
+        config.setAgcMaxGain(0.0f);
+        config.setMaxCallDurationEnabled(false);
+        return config;
+    }
+
+    /**
      * Creates decoder modules for a Motorola Type II (SmartNet/SmartZone) control channel or traffic channel
      * @param channel configuration
      * @param settings reference
@@ -302,7 +325,7 @@ public class DecoderFactory
         }
         else if(channel.isTrafficChannel())
         {
-            DecodeConfigNBFM nbfmConfig = new DecodeConfigNBFM();
+            DecodeConfigNBFM nbfmConfig = createTrunkedAnalogVoiceConfiguration(); //AP-fork
             modules.add(new NBFMDecoder(nbfmConfig));
             MotorolaTypeIITrafficDecoderState analogState =
                 new MotorolaTypeIITrafficDecoderState(channel.getName(), nbfmConfig);
@@ -716,7 +739,7 @@ public class DecoderFactory
             else
             {
                 //Analog traffic channel
-                DecodeConfigNBFM nbfmConfig = new DecodeConfigNBFM();
+                DecodeConfigNBFM nbfmConfig = createTrunkedAnalogVoiceConfiguration(); //AP-fork
                 modules.add(new NBFMDecoder(nbfmConfig));
                 EDACSAnalogTrafficDecoderState analogState =
                     new EDACSAnalogTrafficDecoderState(channel.getName(), nbfmConfig);
