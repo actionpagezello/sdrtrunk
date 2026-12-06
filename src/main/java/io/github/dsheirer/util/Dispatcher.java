@@ -23,6 +23,7 @@ import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.source.heartbeat.HeartbeatManager;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedTransferQueue;
 import java.util.concurrent.ScheduledExecutorService;
@@ -153,6 +154,21 @@ public class Dispatcher<E> implements Listener<E>
     public Dispatcher(String threadName, long interval, HeartbeatManager heartbeatManager, int maxQueueSize)
     {
         this(threadName, interval, maxQueueSize, heartbeatManager);
+    }
+
+    /**
+     * Upstream #2833: constructs an instance from a bounded queue.  AP-fork: this dispatcher has its own bounded
+     * queue, so only the capacity of the queue is used, and when it is full the oldest elements are discarded (upstream
+     * drops the new element).
+     * @param threadName to name the dispatcher thread
+     * @param interval for processing each batch in milliseconds.
+     * @param heartbeatManager to receive a heartbeat command at each processing interval.
+     * @param queue whose capacity bounds this dispatcher
+     */
+    public Dispatcher(String threadName, long interval, HeartbeatManager heartbeatManager, BlockingQueue<E> queue)
+    {
+        this(threadName, interval, queue.remainingCapacity() == Integer.MAX_VALUE ? DEFAULT_MAX_QUEUE_SIZE :
+            Math.max(1, queue.remainingCapacity() + queue.size()), heartbeatManager);
     }
 
     /**
