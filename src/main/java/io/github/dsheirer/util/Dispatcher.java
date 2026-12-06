@@ -158,8 +158,9 @@ public class Dispatcher<E> implements Listener<E>
 
     /**
      * Upstream #2833: constructs an instance from a bounded queue.  AP-fork: this dispatcher has its own bounded
-     * queue, so only the capacity of the queue is used, and when it is full the oldest elements are discarded (upstream
-     * drops the new element).
+     * queue, so only the capacity of the supplied queue is used.  The overlap-save channel source, which is the one
+     * user of this constructor, queues with offer(), which refuses an element when the queue is full, as upstream's
+     * does.  Unlike upstream's array queue, the fork's queue allocates a node for each element.
      * @param threadName to name the dispatcher thread
      * @param interval for processing each batch in milliseconds.
      * @param heartbeatManager to receive a heartbeat command at each processing interval.
