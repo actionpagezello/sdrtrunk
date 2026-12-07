@@ -82,7 +82,7 @@ public class ChannelMetadataViewTest
         Platform.runLater(() -> {
             handler[0] = Thread.currentThread().getUncaughtExceptionHandler();
             Thread.currentThread().setUncaughtExceptionHandler((thread, throwable) -> error.complete(throwable));
-            ChannelMetadataView view = new ChannelMetadataView(channelProcessingManager, null, settings, null);
+            ChannelMetadataView view = new ChannelMetadataView(channelProcessingManager, null, settings, null, aliasModel);
             model.add(new ChannelAndMetadata(new Channel("first"), List.of(first)));
             model.add(new ChannelAndMetadata(new Channel("second"), List.of(second)));
             created.complete(view);
