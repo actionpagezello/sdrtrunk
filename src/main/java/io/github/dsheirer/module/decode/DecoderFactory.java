@@ -825,6 +825,12 @@ public class DecoderFactory
         {
             modules.add(new AMDecoder(configAM));
             modules.add(new AMDecoderState(channel.getName(), configAM));
+
+            if(configAM.getNoiseReduction() != NoiseReduction.OFF)
+            {
+                mLog.info("AM noise reduction [" + configAM.getNoiseReduction().name() + "] is on for channel [" +
+                    channel.getName() + "]");
+            }
             List<AbstractAudioFilter> filterList = new ArrayList<>();   // no default filtering for AM
             modules.add(new AudioModule(aliasList, 0, 60000, filterList));
         }
