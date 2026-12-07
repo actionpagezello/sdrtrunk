@@ -293,8 +293,7 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
         {
             mUserSelectedChannel = mChannelMetadataModel.getChannelFromMetadata(row.getChannelMetadata());
 
-            //AP-fork: while channels are being removed (shutdown, channel stop) the selection can land on a row whose
-            //channel has already left the model.  The processing chain map can't look up a null channel.
+            //Null when the selection moves to the row of a channel that stopped along with the removed row
             if(mUserSelectedChannel != null)
             {
                 processingChain = mChannelProcessingManager.getProcessingChain(mUserSelectedChannel);
