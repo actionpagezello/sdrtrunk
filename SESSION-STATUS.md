@@ -3,6 +3,28 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-07 19:25 - `1.0.0-ap-40` delivered as `logs\ap-1.0.0-ap-40.patch`: upstream `e3d4428`, AM noise reduction log line
+
+- On `e23d98ce` (ap-39, tree `1e774f21`).  10 commits: seven upstream commits as "Upstream: <subject>" (#2840,
+  #2851, #2864, #2868, #2869, #2872, #2879), a test fitted to the fork's `ChannelMetadataView` constructor, the AM
+  log line in `DecoderFactory.processAM()`, and the version commit.
+- Two conflicts: an import block in `FMDemodulatorModule` (the fork's equalizer and noise reducer imports kept) and
+  a comment in `ChannelMetadataView` (upstream's taken; the code was already the same).
+- ap-39 ran on Somerville on 12-06 with Noise Reduction Strong on the two Logan Tower channels: no exceptions, Armen
+  found the audio much easier to understand.  Summit 800 and Cambridge are still on ap-38.
+- Somerville airband (12-06): tuner gain was 0.9 / 2.7 dB; at 20.7 to 28.0 dB Tower East has half its transmissions
+  30 dB or more above the noise.  RTL `20261206` is weak whichever channel it carries (same antenna through a
+  splitter); Armen will swap the cables to see whether it is the dongle or its feed.
+- Summit 800 (12-06, 11:08 to 21:41): Boston control decodes 87.2% of its words (Metro Boston 98.2%).  Boston and
+  Metro Boston share 15 talkgroups, 63 call segments at the same moment; no call kept twice.  Boston stays on
+  Cambridge, so those shared talkgroups should stream from one machine only.
+- Upstream on 12-07: no answer on #2771 (last comment is Armen's; conflicts in `ChannelMetadataView.java` and
+  `AliasItemEditor.java`), no comments on #2861, #2880, #2881, #2883, #2884 (all merge on `e3d4428`) or issue #2886.
+  Issue #2768 has a "BUMP!" from another user.
+- Open: prefer the cleaner copy of a duplicate call (code not read yet); start-at-sign-in switch (can wait);
+  Zello sign-in change of 2027-01-31.
+- Workspace: fork branch `ap-40-work`; upstream clone at `e3d4428` (`up-master-1207`).
+
 ## 2026-12-06 12:50 - `1.0.0-ap-39` delivered as `logs\ap-1.0.0-ap-39.patch`: AM noise reduction, upstream `cdeff95`
 
 - On `029fdbe2` (ap-38, tree `58773d00`).  9 commits: five upstream commits as "Upstream: <subject>" (#2833, #2898,

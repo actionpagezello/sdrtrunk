@@ -5,6 +5,31 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.0.0-ap-40] - 2026-12-07
+
+Upstream master taken up to `e3d4428`, and a log line for the AM noise reduction.  Builds on ap-39.
+
+### Added
+- **AM noise reduction: a log line when a channel starts with it on**, for example
+  `AM noise reduction [STRONG] is on for channel [Boston Tower East]`.  Until now a log did not show the setting.
+
+### Upstream changes taken (master `e3d4428`)
+- #2879 Now Playing: no error when the selected channel stops together with others.  The fork already had the same
+  fix; the fork's comment is replaced by upstream's.
+- #2872 no ConcurrentModificationException when a channel's modules are read while they change (#2794).
+- #2868 P25: protected (encrypted) trunking messages and Phase 2 MAC messages are no longer parsed or acted on.
+- #2851 LTR, LTR-Net, MPT1327 and Passport: 12.5 or 25 kHz channel bandwidth.
+- #2840 channel filters: NXDN 4800 edges, and checked filter designs for NXDN and the FM demodulator.
+- #2864 sync detectors build their sync pattern in the constructor.  #2869 comment fixes.
+
+### Measured in the workspace
+- The FM demodulator's channel filter after #2840 is tap for tap the same as in ap-39 at the rates it is applied at
+  for a 12.5 kHz channel (25, 25.6, 31.25 and 37.5 kHz).
+- 1,434 unit tests pass.
+
+### Not tested
+- The application itself was not run.  The overlap-save channelizer is still unread; machines stay on Polyphase.
+
 ## [1.0.0-ap-39] - 2026-12-06
 
 Noise reduction for AM channels (aircraft), and upstream master taken up to `cdeff95`.  Builds on ap-38.
