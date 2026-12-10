@@ -74,6 +74,7 @@ public class P25P1EncryptionCarryOverTest
     private static final int RADIO_C = 3003;
     private static final int CLEAR = 0x80;
     private static final int AES_256 = 0x84;
+    private static final int UNKNOWN_ALGORITHM = 0x08; //AP-fork
     //Three superframes of two LDUs with nine IMBE frames each
     private static final int TRANSMISSION_FRAMES = 3 * 2 * 9;
 
@@ -218,6 +219,40 @@ public class P25P1EncryptionCarryOverTest
         transmission(RADIO_B, CLEAR, false, true, true);
         assertEquals(TRANSMISSION_FRAMES, frames(), "B audio");
         assertEquals(2, mSegments.size(), "Audio segments");
+    }
+
+    /**
+     * AP-fork (ap-17): an unknown algorithm ID in one LDU2 in the middle of a clear transmission is taken as a decode
+     * error and doesn't mute the audio module.  Delivered to the audio module only.
+     */
+    @Test
+    public void unknownAlgorithmOnceMidTransmissionIsNotMuted()
+    {
+        mAudioModule.receive(new TestHDU(CLEAR, mTimestamp));
+        mAudioModule.receive(new TestLDU1(RADIO_A, false, mTimestamp));
+        mAudioModule.receive(new TestLDU2(CLEAR, mTimestamp));
+        mAudioModule.receive(new TestLDU1(RADIO_A, false, mTimestamp));
+        mAudioModule.receive(new TestLDU2(UNKNOWN_ALGORITHM, mTimestamp));
+        mAudioModule.receive(new TestLDU1(RADIO_A, false, mTimestamp));
+        mAudioModule.receive(new TestLDU2(CLEAR, mTimestamp));
+        assertEquals(TRANSMISSION_FRAMES, frames(), "Audio");
+    }
+
+    /**
+     * AP-fork (ap-17): an unknown algorithm ID that repeats in the next LDU2 is a real encrypted talker and mutes the
+     * audio module from the second one.  Delivered to the audio module only.
+     */
+    @Test
+    public void unknownAlgorithmRepeatedMidTransmissionIsMuted()
+    {
+        mAudioModule.receive(new TestHDU(CLEAR, mTimestamp));
+        mAudioModule.receive(new TestLDU1(RADIO_A, false, mTimestamp));
+        mAudioModule.receive(new TestLDU2(UNKNOWN_ALGORITHM, mTimestamp));
+        mAudioModule.receive(new TestLDU1(RADIO_A, false, mTimestamp));
+        mAudioModule.receive(new TestLDU2(UNKNOWN_ALGORITHM, mTimestamp));
+        mAudioModule.receive(new TestLDU1(RADIO_A, false, mTimestamp));
+        mAudioModule.receive(new TestLDU2(UNKNOWN_ALGORITHM, mTimestamp));
+        assertEquals(3 * 9, frames(), "Audio before the algorithm repeated");
     }
 
     /**
