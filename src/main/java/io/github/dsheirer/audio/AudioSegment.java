@@ -204,15 +204,27 @@ public class AudioSegment implements Listener<IdentifierUpdateNotification>
     }
 
     /**
-     * Property to signal that this audio segment should be recorded.  This property can either be set by the producer
-     * of the audio segment, or it can be flipped to true by any aliases that are added to this segment that require
-     * audio associated with the identifier to be recorded.
+     * Property set by the producer of the audio segment to force recording regardless of aliases.  Alias record
+     * settings are not accumulated here; use isRecordAudio() to test whether the segment should be recorded.
      *
      * @return
      */
     public BooleanProperty recordAudioProperty()
     {
         return mRecordAudio;
+    }
+
+    /**
+     * Indicates if this audio segment should be recorded, either because the producer requested it or because an
+     * alias of an identifier currently resident in this segment is recordable.
+     *
+     * Like getBroadcastChannels(), this is evaluated against the current identifiers rather than accumulated across
+     * the segment's life-cycle, so a recordable talkgroup whose TO identifier was replaced does not cause the call
+     * on the current talkgroup to be recorded.
+     */
+    public boolean isRecordAudio()
+    {
+        return mRecordAudio.get() || (mAliasList != null && mAliasList.isRecordable(mIdentifierCollection));
     }
 
     /**
@@ -507,7 +519,7 @@ public class AudioSegment implements Listener<IdentifierUpdateNotification>
     }
 
     /**
-     * Adds the identifier to this audio segment and updates record, priority and streaming properties.
+     * Adds the identifier to this audio segment and updates the encrypted and priority properties.
      *
      * Note: identifiers pass to this method must be checked for timeslot match.
      */
@@ -530,11 +542,6 @@ public class AudioSegment implements Listener<IdentifierUpdateNotification>
             if(!mAliases.contains(alias))
             {
                 mAliases.add(alias);
-            }
-
-            if(alias.isRecordable())
-            {
-                mRecordAudio.set(true);
             }
 
             //Only assign a playback priority if it is lower priority than the current setting.
