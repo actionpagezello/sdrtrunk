@@ -65,12 +65,9 @@ public class RTL2832TunerEditor extends TunerEditor<RTL2832Tuner, RTL2832TunerCo
     @Override
     public long getMinimumTunableFrequency()
     {
-        if(hasTuner())
+        if(hasTuner() && getTuner().getController().getTunerMinimumFrequency() > 0)
         {
-            //AP-fork (ap-20): the embedded tuner's own range, not the user's frequency limits - with the limits, a
-            //range could only be narrowed (Denmark 2026-11-23: 800-900 MHz could not be set back to 450 MHz).  The
-            //controller side was ported in ap-16.1 but this editor still asked for the limits.
-            return getTuner().getController().getMinimumTunableFrequency();
+            return getTuner().getController().getTunerMinimumFrequency();
         }
 
         return R8xTunerConfiguration.MINIMUM_TUNABLE_FREQUENCY_HZ;
@@ -79,9 +76,9 @@ public class RTL2832TunerEditor extends TunerEditor<RTL2832Tuner, RTL2832TunerCo
     @Override
     public long getMaximumTunableFrequency()
     {
-        if(hasTuner())
+        if(hasTuner() && getTuner().getController().getTunerMaximumFrequency() > 0)
         {
-            return getTuner().getController().getMaximumTunableFrequency();
+            return getTuner().getController().getTunerMaximumFrequency();
         }
 
         return R8xTunerConfiguration.MAXIMUM_TUNABLE_FREQUENCY_HZ;

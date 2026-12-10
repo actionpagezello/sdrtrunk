@@ -87,10 +87,10 @@ public class RTL2832TunerController extends TunerController
     private int mUsbSerialNumberIndex = 0;
     private SampleRate mSampleRate = DEFAULT_SAMPLE_RATE;
     private int[] mTunerGains = new int[0];
-    private long mMinimumTunableFrequency;
-    private long mMaximumTunableFrequency;
     private boolean mBiasTEnabled = false;
     private boolean mStreaming = false;
+    private long mTunerMinimumFrequency = 0;
+    private long mTunerMaximumFrequency = 0;
 
     /**
      * Constructs an instance
@@ -202,10 +202,10 @@ public class RTL2832TunerController extends TunerController
     /**
      * Applies the frequency limits and usable bandwidth for the embedded tuner type.
      */
-    private void configureTunerLimits(long minimum, long maximum, int dcSpikeHalfBandwidth, double usableBandwidth)
+    void configureTunerLimits(long minimum, long maximum, int dcSpikeHalfBandwidth, double usableBandwidth)
     {
-        mMinimumTunableFrequency = minimum;
-        mMaximumTunableFrequency = maximum;
+        mTunerMinimumFrequency = minimum;
+        mTunerMaximumFrequency = maximum;
         setMinimumFrequency(minimum);
         setMaximumFrequency(maximum);
         setMiddleUnusableHalfBandwidth(dcSpikeHalfBandwidth);
@@ -213,21 +213,21 @@ public class RTL2832TunerController extends TunerController
     }
 
     /**
-     * AP-fork (ap-16.1): lowest frequency the embedded tuner can tune.  getMinimumFrequency() is the user's frequency
-     * range once a configuration is applied, so the tuner editor uses this to validate a new range - with the range
-     * as the limit, a range could only be narrowed (Baker 2026-11-08: 450-459.9 MHz could not be moved to 154 MHz).
+     * Hardware minimum tunable frequency of the embedded tuner, independent of any user configured limit.
+     * @return minimum in Hertz, or 0 if the embedded tuner type has not been configured yet
      */
-    public long getMinimumTunableFrequency()
+    public long getTunerMinimumFrequency()
     {
-        return mMinimumTunableFrequency > 0 ? mMinimumTunableFrequency : getMinimumFrequency();
+        return mTunerMinimumFrequency;
     }
 
     /**
-     * AP-fork (ap-16.1): highest frequency the embedded tuner can tune.  See getMinimumTunableFrequency().
+     * Hardware maximum tunable frequency of the embedded tuner, independent of any user configured limit.
+     * @return maximum in Hertz, or 0 if the embedded tuner type has not been configured yet
      */
-    public long getMaximumTunableFrequency()
+    public long getTunerMaximumFrequency()
     {
-        return mMaximumTunableFrequency > 0 ? mMaximumTunableFrequency : getMaximumFrequency();
+        return mTunerMaximumFrequency;
     }
 
     /**
