@@ -3,6 +3,27 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-10 08:10 - `1.1.0-ap-1` delivered as `logs\ap-1.1.0-ap-1.patch`: the fork on upstream release 1.1.0
+
+- On `e29f6723` (ap-40, tree `aaef2e5a`).  25 commits: the 22 upstream commits from `e3d4428` to tag `v1.1.0`
+  (`45401e9`) as "Upstream: <subject>", two test commits and the version commit.  #2821 is after the tag and is not
+  taken.
+- Five conflicts: `P25P1AudioModule` (#2866; the fork's unknown-algorithm rule now applies to every LDU2),
+  `DecodeConfigMotorolaTypeII` (#2892, comment only), `AudioSegment` (#2905), `MultiFrequencyTunerChannelSource`
+  (#2914; the serialized listener's lock is taken before the source lock), and the RTL-SDR controller and editor
+  (#2924; upstream's fix taken, the fork's own removed).
+- `EDACSChannelFilterTest` fitted: the fork's NBFM configuration offers no channel filter, so an analog EDACS traffic
+  channel offers none.
+- Channel filter question (Armen, 12-10): the EDACS decoder file was identical to upstream's before #2892; the filter
+  design does not change, and on Polyphase the decoder applies it as before.  Decode counts on the MBTA and State
+  Police recordings are identical to ap-40.
+- North Hampton (12-08): HydraSDR recording has about 90 stream discontinuities a second with no drops reported by the
+  driver, so the loss is below the driver (USB or hardware).  A remote test list for Gemini was given; no result yet.
+- Radio Reference agency list is squeezed since ap-39 (#2849 layout); Armen will wait on a fix.
+- Upstream PRs on 12-10: #2883 and #2884 conflict in `DecodeConfigMotorolaTypeII.java` after #2892; #2771 conflicts
+  in five files; #2861, #2880, #2881 merge; no comments on any.
+- Workspace: fork branch `ap-1.1.0-work`; ap-40 worktree at `/home/claude/w/ap40` for comparisons.
+
 ## 2026-12-07 19:25 - `1.0.0-ap-40` delivered as `logs\ap-1.0.0-ap-40.patch`: upstream `e3d4428`, AM noise reduction log line
 
 - On `e23d98ce` (ap-39, tree `1e774f21`).  10 commits: seven upstream commits as "Upstream: <subject>" (#2840,

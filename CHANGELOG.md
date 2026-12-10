@@ -5,6 +5,46 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.1.0-ap-1] - 2026-12-10
+
+The fork on upstream release 1.1.0 (tag `v1.1.0`, `45401e9`).  Builds on 1.0.0-ap-40.  Upstream #2821 (database, API
+and web page), which came after the release, is not included.
+
+### Changed by upstream 1.1.0
+- **P25 Phase 1: each transmission gets its own encryption state (#2866).**  A clear talker after an encrypted one on
+  the same channel is now heard.  A transmission ends at its terminator, at the next header, or when the talking
+  radio changes, and the audio segment closes there.
+- **Recording follows the current talkgroup (#2905).**  A call is recorded when an alias of one of its current
+  identifiers has Record on, not when any alias it ever held did.
+- **Frequency rotation tells the decoder the new sample rate (#2914)** when a multi-frequency channel moves to a
+  tuner with a different channel rate.
+- **RTL-SDR frequency limits can be widened again (#2924).**  Upstream's fix replaces the fork's own (ap-16.1, ap-20),
+  which did the same.
+- **EDACS and TETRA can skip their channel filter when the tuner has applied it (#2892).**  Only with the overlap-save
+  channelizer.  On Polyphase the decoders filter as before.  Motorola Type II always uses its own filter.
+- Radio Reference import no longer corrupts the alias editor views (#2893).  TLS for Icecast servers (#2927).  TETRA
+  decoder state (#2921).  P25P1 NAC filter with $F7E or $F7F passes all traffic (#2888).  Bundled icons load with a
+  null context class loader (#2887).
+- P25 message fixes: #2901, #2902, #2903, #2904, #2906, #2910, #2912.  DMR fixes: #2896, #2907, #2908, #2917.
+
+### Kept from the fork where upstream changed the same code
+- **P25 Phase 1 unknown algorithm ID (ap-17).**  Upstream now reads the encryption sync of every LDU2.  The fork's
+  rule is applied to each of them: an unknown algorithm ID mutes only once it repeats, so one mis-decoded LDU2 in the
+  middle of a clear transmission does not mute the audio module.
+- Health counters, idle close, equalizer and "Talkgroup To Assign" in the P25 Phase 1 audio module and decoder state.
+- Frequency rotation: the fork's check that the channel was not stopped meanwhile.  The new sample rate notice is
+  sent inside it.
+- Thinline Radio streaming is upstream's, unchanged.  Code 3 Stream is unchanged.
+
+### Measured in the workspace (ap-40 against this build, same recordings)
+- MBTA EDACS control, four recordings: the same number of valid messages in each (1,418 / 40,475 / 42,062 / 16,549).
+- MBTA ProVoice traffic, eight recordings: the same number of voice frames in each.
+- State Police Type II control, three recordings: the same number of valid words in each (66,517 / 87,457 / 53,501).
+- 1,590 unit tests pass.
+
+### Not tested
+- The application itself was not run.  Machines stay on Polyphase; the overlap-save channelizer is still unread.
+
 ## [1.0.0-ap-40] - 2026-12-07
 
 Upstream master taken up to `e3d4428`, and a log line for the AM noise reduction.  Builds on ap-39.
