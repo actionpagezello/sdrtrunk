@@ -441,6 +441,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     private DecodeConfigEDACS getTrafficDecodeConfiguration(VoiceChannelGrant message)
     {
         DecodeConfigEDACS config = new DecodeConfigEDACS();
+        config.setTrafficChannel(true);
         config.setVoiceMode(mDecodeConfig.resolveVoiceMode(message.isDigital()));
         config.setProVoiceVoiceMarker(mDecodeConfig.getProVoiceVoiceMarker());
         mDecodeConfig.copyTrunkedVoiceSettingsTo(config); //AP-fork
