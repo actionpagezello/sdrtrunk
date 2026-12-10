@@ -37,6 +37,7 @@ import io.github.dsheirer.module.decode.dmr.message.data.csbk.CSBKMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.standard.Aloha;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.standard.Preamble;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.standard.announcement.Announcement;
+import io.github.dsheirer.module.decode.dmr.message.data.header.DataHeader;
 import io.github.dsheirer.module.decode.dmr.message.data.header.MBCHeader;
 import io.github.dsheirer.module.decode.dmr.message.data.header.PacketSequenceHeader;
 import io.github.dsheirer.module.decode.dmr.message.data.header.ProprietaryDataHeader;
@@ -279,6 +280,12 @@ public class DMRMessageProcessor implements Listener<IMessage>
             csbk.setValid(mCrcMaskManager.isValidCSBK(opcode, residual, csbk.getTimestamp()));
         }
 
+        //Confirmed packet data blocks carry a CRC-9, checked once the packet sequence header identifies confirmed data
+        if(message instanceof DataBlock dataBlock)
+        {
+            mPacketSequenceAssembler.checkCRC(dataBlock);
+        }
+
         if(message instanceof FullLCMessage flc)
         {
             if(flc.getTimeslot() == 1)
@@ -404,6 +411,12 @@ public class DMRMessageProcessor implements Listener<IMessage>
             else if(message instanceof UDTHeader header)
             {
                 mPacketSequenceAssembler.process(header);
+            }
+            //Any other data header (eg response or status) ends the current packet sequence so that the data blocks
+            //that follow it are not appended to, or CRC checked as part of, the previous packet.
+            else if(message instanceof DataHeader)
+            {
+                mPacketSequenceAssembler.dispatchPacketSequence(message.getTimeslot());
             }
             else if((message instanceof IDLEMessage || message instanceof Aloha || message instanceof Announcement) &&
                     message.getTimeslot() != 0)
