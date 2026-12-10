@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -54,7 +55,6 @@ import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressing
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
-import io.github.dsheirer.module.decode.nbfm.NBFMDecoder;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.source.SourceEvent;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
@@ -343,8 +343,10 @@ public class EDACSChannelFilterTest
     @Test
     void analogTrafficChannelPublishesTheNBFMFilter()
     {
+        //AP-fork: the fork's NBFM decoder keeps its own channel filter design and always applies it, so its
+        //configuration offers no channel filter to the source, and neither does an analog EDACS traffic channel.
         ChannelSpecification.ChannelFilter nbfm = new DecodeConfigNBFM().getChannelSpecification().getChannelFilter();
-        assertSameFilter(NBFMDecoder.getChannelFilter(12500), nbfm);
+        assertNull(nbfm);
 
         for(VoiceMode mode : VoiceMode.values())
         {
@@ -380,8 +382,16 @@ public class EDACSChannelFilterTest
             DecodeConfigEDACS traffic = assertInstanceOf(DecodeConfigEDACS.class,
                 started.getFirst().getDecodeConfiguration());
             assertTrue(traffic.isTrafficChannel(), mode.name());
-            assertSameFilter(mode == VoiceMode.ANALOG ? nbfm : AbstractEDACSDecoder.getChannelFilter(),
-                traffic.getChannelSpecification().getChannelFilter());
+
+            if(mode == VoiceMode.ANALOG)
+            {
+                assertNull(traffic.getChannelSpecification().getChannelFilter());
+            }
+            else
+            {
+                assertSameFilter(AbstractEDACSDecoder.getChannelFilter(),
+                    traffic.getChannelSpecification().getChannelFilter());
+            }
         }
     }
 
