@@ -242,26 +242,41 @@ public class MultiFrequencyTunerChannelSource extends TunerChannelSource
     {
         if(mStarted)
         {
-            Source source = mTunerManager.getSource(nextChannel, mChannelSpecification, mPreferredTuner, mThreadName);
+            Source source = getSource(nextChannel);
 
             boolean installed = false;
 
             if(source instanceof TunerChannelSource tunerChannelSource)
             {
-                synchronized(mSourceLock)
+                //The next source can come from a tuner with a different channel sample rate, and the processing chain
+                //sends the rate only at startup, so tell the consumer before the samples start.  The consumer isn't
+                //thread safe, so don't overlap a delivery still in progress from the outgoing source.  Not channel
+                //filtered, to match isChannelFiltered().
+                //AP-fork: the serialized listener's lock is taken first, as its producers do, and the source lock
+                //inside it.
+                final boolean[] started = new boolean[1];
+
+                mComplexSamplesListener.runExclusively(() ->
                 {
-                    //AP-fork: the channel may have been stopped while the tuner was being asked for the source
-                    if(mStarted)
+                    synchronized(mSourceLock)
                     {
-                        mTunerChannelSource = tunerChannelSource;
-                        mTunerChannelSource.setSourceEventListener(mConsumerSourceEventAdapter);
-                        mTunerChannelSource.setListener(mComplexSamplesListener);
-                        mTunerChannelSource.addHeartbeatListener(mHeartbeatListener);
-                        mTunerChannelSource.start();
-                        mTunerChannel = nextChannel;
-                        installed = true;
+                        //AP-fork: the channel may have been stopped while the tuner was being asked for the source
+                        if(mStarted)
+                        {
+                            mTunerChannelSource = tunerChannelSource;
+                            mTunerChannelSource.setSourceEventListener(mConsumerSourceEventAdapter);
+                            mTunerChannelSource.setListener(mComplexSamplesListener);
+                            mTunerChannelSource.addHeartbeatListener(mHeartbeatListener);
+                            broadcastConsumerSourceEvent(SourceEvent.sampleRateChange(
+                                tunerChannelSource.getSampleRate(), false, "Frequency Rotation"));
+                            mTunerChannelSource.start();
+                            mTunerChannel = nextChannel;
+                            started[0] = true;
+                        }
                     }
-                }
+                });
+
+                installed = started[0];
 
                 if(!installed)
                 {
@@ -286,6 +301,16 @@ public class MultiFrequencyTunerChannelSource extends TunerChannelSource
                 ThreadPool.SCHEDULED.schedule(() -> getNextSource(getTunerChannel(getNextFrequency())), 500, TimeUnit.MILLISECONDS);
             }
         }
+    }
+
+    /**
+     * Obtains a tuner channel source for the channel from the tuner manager.
+     * @param tunerChannel to source
+     * @return source, or null if no tuner can provide the channel
+     */
+    Source getSource(TunerChannel tunerChannel)
+    {
+        return mTunerManager.getSource(tunerChannel, mChannelSpecification, mPreferredTuner, mThreadName);
     }
 
     @Override
@@ -450,9 +475,9 @@ public class MultiFrequencyTunerChannelSource extends TunerChannelSource
     }
 
     /**
-     * Always false, even when the current tuner channel source applies the channel filter.  The consumer is told only
-     * once, at startup, and a frequency rotation replaces the source with one that may not filter, so the consumer
-     * keeps its own filter.
+     * Always false, even when the current tuner channel source applies the channel filter.  A frequency rotation
+     * replaces the source with one that may not filter, so the consumer keeps its own filter, and the sample rate
+     * change sent on each rotation is unfiltered too.
      */
     @Override
     public boolean isChannelFiltered()
