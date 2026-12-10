@@ -27,6 +27,7 @@ import io.github.dsheirer.audio.broadcast.AbstractAudioBroadcaster;
 import io.github.dsheirer.audio.broadcast.AudioRecording;
 import io.github.dsheirer.audio.broadcast.BroadcastEvent;
 import io.github.dsheirer.audio.broadcast.BroadcastState;
+import io.github.dsheirer.audio.broadcast.activity.StreamStatus;
 import io.github.dsheirer.audio.broadcast.rdioscanner.FormField;
 import io.github.dsheirer.audio.broadcast.rdioscanner.RdioScannerBuilder;
 import io.github.dsheirer.audio.convert.InputAudioFormat;
@@ -149,7 +150,7 @@ public class Code3StreamBroadcaster extends AbstractAudioBroadcaster<Code3Stream
 
         while(audioRecording != null)
         {
-            audioRecording.removePendingReplay();
+            audioRecording.setStatus(this, StreamStatus.NOT_SENT, "The stream stopped before the call was uploaded");
             audioRecording = mAudioRecordingQueue.poll();
         }
     }
@@ -202,6 +203,8 @@ public class Code3StreamBroadcaster extends AbstractAudioBroadcaster<Code3Stream
     @Override
     public void receive(AudioRecording audioRecording)
     {
+        audioRecording.setStatus(this, StreamStatus.PENDING, getBroadcastState() != BroadcastState.CONNECTED ?
+            "Waiting for the stream to connect (" + getBroadcastState() + ")" : null);
         mAudioRecordingQueue.offer(audioRecording);
 
         if(mLog.isDebugEnabled())
@@ -212,6 +215,16 @@ public class Code3StreamBroadcaster extends AbstractAudioBroadcaster<Code3Stream
         }
 
         broadcast(new BroadcastEvent(this, BroadcastEvent.Event.BROADCASTER_QUEUE_CHANGE));
+    }
+
+    /**
+     * Stream activity detail for a call that waited too long to be uploaded
+     */
+    private String getAgedOffDetail()
+    {
+        return "Waited longer than the maximum recording age of " +
+            (getBroadcastConfiguration().getMaximumRecordingAge() / 1000) + " seconds (stream " + getBroadcastState() +
+            ")";
     }
 
     private boolean isValid(AudioRecording audioRecording)
@@ -227,8 +240,22 @@ public class Code3StreamBroadcaster extends AbstractAudioBroadcaster<Code3Stream
             final AudioRecording audioRecording = mAudioRecordingQueue.poll();
             broadcast(new BroadcastEvent(this, BroadcastEvent.Event.BROADCASTER_QUEUE_CHANGE));
 
-            if(isValid(audioRecording) && audioRecording.getRecordingLength() > 0)
+            if(!isValid(audioRecording))
             {
+                if(audioRecording != null)
+                {
+                    audioRecording.setStatus(this, StreamStatus.AGED_OFF, getAgedOffDetail());
+                    incrementAgedOffAudioCount();
+                    broadcast(new BroadcastEvent(this, BroadcastEvent.Event.BROADCASTER_AGED_OFF_COUNT_CHANGE));
+                }
+            }
+            else if(audioRecording.getRecordingLength() <= 0)
+            {
+                audioRecording.setStatus(this, StreamStatus.NOT_SENT, "The call has no audio");
+            }
+            else
+            {
+                audioRecording.setStatus(this, StreamStatus.UPLOADING, null);
                 float durationSeconds = (float)(audioRecording.getRecordingLength() / 1E3f);
                 long timestampSeconds = (int)(audioRecording.getStartTime() / 1E3);
                 String talkgroup = getTo(audioRecording);
@@ -306,6 +333,9 @@ public class Code3StreamBroadcaster extends AbstractAudioBroadcaster<Code3Stream
                                     incrementErrorAudioCount();
                                     broadcast(new BroadcastEvent(Code3StreamBroadcaster.this,
                                         BroadcastEvent.Event.BROADCASTER_ERROR_COUNT_CHANGE));
+                                    audioRecording.setStatus(Code3StreamBroadcaster.this, StreamStatus.ERROR,
+                                        "Upload failed: " + cause.getClass().getSimpleName() +
+                                        (cause.getMessage() != null ? " " + cause.getMessage() : ""));
                                 }
                                 else if(fileResponse.statusCode() != 200)
                                 {
@@ -317,6 +347,8 @@ public class Code3StreamBroadcaster extends AbstractAudioBroadcaster<Code3Stream
                                     incrementErrorAudioCount();
                                     broadcast(new BroadcastEvent(Code3StreamBroadcaster.this,
                                         BroadcastEvent.Event.BROADCASTER_ERROR_COUNT_CHANGE));
+                                    audioRecording.setStatus(Code3StreamBroadcaster.this, StreamStatus.ERROR,
+                                        "Upload failed: HTTP " + fileResponse.statusCode());
                                 }
                                 else
                                 {
@@ -329,13 +361,14 @@ public class Code3StreamBroadcaster extends AbstractAudioBroadcaster<Code3Stream
                                         incrementStreamedAudioCount();
                                         broadcast(new BroadcastEvent(Code3StreamBroadcaster.this,
                                             BroadcastEvent.Event.BROADCASTER_STREAMED_COUNT_CHANGE));
-                                        audioRecording.removePendingReplay();
+                                        audioRecording.setStatus(Code3StreamBroadcaster.this, StreamStatus.SENT, null);
                                     }
                                     else if(fileResponseString.contains("duplicate call rejected"))
                                     {
                                         mLog.debug("Code 3 Stream duplicate rejected by server - talkgroup [{}] ({} ms)",
                                             talkgroup, elapsed);
-                                        audioRecording.removePendingReplay();
+                                        audioRecording.setStatus(Code3StreamBroadcaster.this, StreamStatus.DUPLICATE,
+                                            "The server already has this call");
                                     }
                                     else
                                     {
@@ -343,6 +376,8 @@ public class Code3StreamBroadcaster extends AbstractAudioBroadcaster<Code3Stream
                                         mLog.error("Code 3 Stream API unexpected response - talkgroup [" +
                                             talkgroup + "] HTTP [" + fileResponse.statusCode() + "] after " +
                                             elapsed + "ms - response [" + fileResponse.body() + "]");
+                                        audioRecording.setStatus(Code3StreamBroadcaster.this, StreamStatus.ERROR,
+                                            "Unexpected server response: HTTP " + fileResponse.statusCode());
                                     }
                                 }
                             });
@@ -354,7 +389,7 @@ public class Code3StreamBroadcaster extends AbstractAudioBroadcaster<Code3Stream
                         incrementErrorAudioCount();
                         broadcast(new BroadcastEvent(Code3StreamBroadcaster.this,
                             BroadcastEvent.Event.BROADCASTER_ERROR_COUNT_CHANGE));
-                        audioRecording.removePendingReplay();
+                        audioRecording.setStatus(this, StreamStatus.ERROR, "The recording file could not be read");
                     }
                 }
                 catch(Exception e)
@@ -363,7 +398,7 @@ public class Code3StreamBroadcaster extends AbstractAudioBroadcaster<Code3Stream
                     setBroadcastState(BroadcastState.ERROR);
                     incrementErrorAudioCount();
                     broadcast(new BroadcastEvent(this, BroadcastEvent.Event.BROADCASTER_ERROR_COUNT_CHANGE));
-                    audioRecording.removePendingReplay();
+                    audioRecording.setStatus(this, StreamStatus.ERROR, "Upload error: " + e);
                 }
             }
         }
@@ -384,7 +419,7 @@ public class Code3StreamBroadcaster extends AbstractAudioBroadcaster<Code3Stream
                     getBroadcastConfiguration().getMaximumRecordingAge(), mAudioRecordingQueue.size());
 
                 mAudioRecordingQueue.poll();
-                audioRecording.removePendingReplay();
+                audioRecording.setStatus(this, StreamStatus.AGED_OFF, getAgedOffDetail());
                 incrementAgedOffAudioCount();
                 broadcast(new BroadcastEvent(this, BroadcastEvent.Event.BROADCASTER_AGED_OFF_COUNT_CHANGE));
                 audioRecording = mAudioRecordingQueue.peek();

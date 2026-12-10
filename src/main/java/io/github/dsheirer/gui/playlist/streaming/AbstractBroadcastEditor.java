@@ -25,7 +25,9 @@ import io.github.dsheirer.audio.broadcast.BroadcastServerType;
 import io.github.dsheirer.gui.control.AccessibleToggleSwitch;
 import io.github.dsheirer.gui.control.IntegerTextField;
 import io.github.dsheirer.gui.playlist.Editor;
+import io.github.dsheirer.gui.playlist.ExternalChangeGuard;
 import io.github.dsheirer.playlist.PlaylistManager;
+import io.github.dsheirer.web.playlist.BroadcastService;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
@@ -53,6 +55,8 @@ public abstract class AbstractBroadcastEditor<T extends BroadcastConfiguration> 
     public static final double STREAM_FIELD_MAX_WIDTH = 420;
 
     private PlaylistManager mPlaylistManager;
+    private final ExternalChangeGuard<T> mExternalChangeGuard =
+        new ExternalChangeGuard<>(this, BroadcastService::version, "stream");
     private Button mSaveButton;
     private Button mResetButton;
     private Button mReconnectButton;
@@ -68,6 +72,18 @@ public abstract class AbstractBroadcastEditor<T extends BroadcastConfiguration> 
     public AbstractBroadcastEditor(PlaylistManager playlistManager)
     {
         mPlaylistManager = playlistManager;
+
+        //Notices changes made elsewhere, for example through the web API, to the configuration being edited
+        mPlaylistManager.getBroadcastModel().addListener(event -> {
+            if(event.getEvent() == BroadcastEvent.Event.CONFIGURATION_CHANGE)
+            {
+                //The guard ignores a configuration that isn't the one in this editor
+                @SuppressWarnings("unchecked")
+                T configuration = (T)event.getBroadcastConfiguration();
+                mExternalChangeGuard.changed(configuration);
+            }
+        });
+
         getFormatField().setText(getBroadcastServerType().toString());
 
         VBox buttonBox = new VBox();
@@ -137,6 +153,8 @@ public abstract class AbstractBroadcastEditor<T extends BroadcastConfiguration> 
             getNameTextField().setText(null);
             getEnabledSwitch().selectedProperty().set(false);
         }
+
+        mExternalChangeGuard.loaded(item);
     }
 
     /**
@@ -152,6 +170,11 @@ public abstract class AbstractBroadcastEditor<T extends BroadcastConfiguration> 
     }
 
     public void save()
+    {
+        mExternalChangeGuard.save(this::saveChanges);
+    }
+
+    private void saveChanges()
     {
         BroadcastConfiguration configuration = getItem();
 

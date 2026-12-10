@@ -27,6 +27,7 @@ import io.github.dsheirer.audio.broadcast.AbstractAudioBroadcaster;
 import io.github.dsheirer.audio.broadcast.AudioRecording;
 import io.github.dsheirer.audio.broadcast.BroadcastEvent;
 import io.github.dsheirer.audio.broadcast.BroadcastState;
+import io.github.dsheirer.audio.broadcast.activity.StreamStatus;
 import io.github.dsheirer.audio.convert.InputAudioFormat;
 import io.github.dsheirer.audio.convert.MP3Setting;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceDecoder;
@@ -150,7 +151,7 @@ public class RdioScannerBroadcaster extends AbstractAudioBroadcaster<RdioScanner
 
         while(audioRecording != null)
         {
-            audioRecording.removePendingReplay();
+            audioRecording.setStatus(this, StreamStatus.NOT_SENT, "The stream stopped before the call was uploaded");
             audioRecording = mAudioRecordingQueue.poll();
         }
     }
@@ -167,30 +168,17 @@ public class RdioScannerBroadcaster extends AbstractAudioBroadcaster<RdioScanner
         if(getBroadcastState() != BroadcastState.CONNECTED &&
             (System.currentTimeMillis() - mLastConnectionAttempt > mConnectionAttemptInterval))
         {
-            BroadcastState previousState = getBroadcastState();
             setBroadcastState(BroadcastState.CONNECTING);
-
-            mLog.debug(getBroadcastConfiguration().getServiceName() + " connection test to [{}] - previous state [{}] queue depth [{}]",
-                getBroadcastConfiguration().getHost(), previousState, mAudioRecordingQueue.size());
 
             String response = testConnection(getBroadcastConfiguration());
             mLastConnectionAttempt = System.currentTimeMillis();
 
             if(response != null && response.toLowerCase().startsWith("incomplete call data: no talkgroup"))
             {
-                if(previousState != BroadcastState.CONNECTED)
-                {
-                    mLog.info(getBroadcastConfiguration().getServiceName() + " reconnected to [{}] after state [{}]",
-                        getBroadcastConfiguration().getHost(), previousState);
-                }
-
                 setBroadcastState(BroadcastState.CONNECTED);
             }
             else
             {
-                //Previously silent - a failing feed produced no log output at all between uploads.
-                mLog.warn(getBroadcastConfiguration().getServiceName() + " connection test failed for [{}] - response [{}] - retrying in {} ms",
-                    getBroadcastConfiguration().getHost(), response, mConnectionAttemptInterval);
                 setBroadcastState(BroadcastState.ERROR);
             }
         }
@@ -207,16 +195,42 @@ public class RdioScannerBroadcaster extends AbstractAudioBroadcaster<RdioScanner
     @Override
     public void receive(AudioRecording audioRecording)
     {
+        audioRecording.setStatus(this, StreamStatus.PENDING, getBroadcastState() != BroadcastState.CONNECTED ?
+            "Waiting for the stream to connect (" + getBroadcastState() + ")" : null);
         mAudioRecordingQueue.offer(audioRecording);
+        broadcast(new BroadcastEvent(this, BroadcastEvent.Event.BROADCASTER_QUEUE_CHANGE));
+    }
 
-        if(mLog.isDebugEnabled())
+    /**
+     * Stream activity detail for a call that waited too long to be uploaded
+     */
+    private String getAgedOffDetail()
+    {
+        return "Waited longer than the maximum recording age of " +
+            (getBroadcastConfiguration().getMaximumRecordingAge() / 1000) + " seconds (stream " + getBroadcastState() +
+            ")";
+    }
+
+    /**
+     * Describes a failed HTTP exchange: the status code and response, or the exception.
+     */
+    private static String describe(HttpResponse<String> response, Throwable throwable)
+    {
+        if(throwable != null)
         {
-            mLog.debug(getBroadcastConfiguration().getServiceName() + " queued recording - {}s audio - queue depth now [{}] state [{}]",
-                String.format("%.1f", audioRecording.getRecordingLength() / 1E3f),
-                mAudioRecordingQueue.size(), getBroadcastState());
+            Throwable cause = throwable instanceof CompletionException && throwable.getCause() != null ?
+                throwable.getCause() : throwable;
+            return cause.getClass().getSimpleName() + (cause.getMessage() != null ? " " + cause.getMessage() : "");
         }
 
-        broadcast(new BroadcastEvent(this, BroadcastEvent.Event.BROADCASTER_QUEUE_CHANGE));
+        if(response != null)
+        {
+            String body = response.body() != null ? response.body().trim() : "";
+            return "HTTP " + response.statusCode() + (body.isEmpty() ? "" : " " +
+                (body.length() > 200 ? body.substring(0, 200) + "..." : body));
+        }
+
+        return "no response";
     }
 
     /**
@@ -245,8 +259,22 @@ public class RdioScannerBroadcaster extends AbstractAudioBroadcaster<RdioScanner
             final AudioRecording audioRecording = mAudioRecordingQueue.poll();
             broadcast(new BroadcastEvent(this, BroadcastEvent.Event.BROADCASTER_QUEUE_CHANGE));
 
-            if(isValid(audioRecording) && audioRecording.getRecordingLength() > 0)
+            if(!isValid(audioRecording))
             {
+                if(audioRecording != null)
+                {
+                    audioRecording.setStatus(this, StreamStatus.AGED_OFF, getAgedOffDetail());
+                    incrementAgedOffAudioCount();
+                    broadcast(new BroadcastEvent(this, BroadcastEvent.Event.BROADCASTER_AGED_OFF_COUNT_CHANGE));
+                }
+            }
+            else if(audioRecording.getRecordingLength() <= 0)
+            {
+                audioRecording.setStatus(this, StreamStatus.NOT_SENT, "The call has no audio");
+            }
+            else
+            {
+                audioRecording.setStatus(this, StreamStatus.UPLOADING, null);
                 float durationSeconds = (float)(audioRecording.getRecordingLength() / 1E3f);
                 long timestampSeconds = (int)(audioRecording.getStartTime() / 1E3);
                 String talkgroup = getTo(audioRecording);
@@ -300,39 +328,24 @@ public class RdioScannerBroadcaster extends AbstractAudioBroadcaster<RdioScanner
                             .POST(bodyBuilder.build())
                             .build();
 
-                        final long uploadStartTime = System.currentTimeMillis();
-                        final int uploadByteCount = audioBytes.length;
-
-                        mLog.debug(getBroadcastConfiguration().getServiceName() + " upload starting - talkgroup [{}] radio [{}] {} bytes -> [{}]",
-                            talkgroup, radioId, uploadByteCount, getBroadcastConfiguration().getHost());
-
                         mHttpClient.sendAsync(fileRequest, HttpResponse.BodyHandlers.ofString())
                             .whenComplete((fileResponse, throwable1) -> {
-                                long elapsed = System.currentTimeMillis() - uploadStartTime;
-
-                                //A non-null throwable means the request never produced a response, so fileResponse
-                                //is null here and must not be dereferenced.
-                                if(throwable1 != null)
+                                if(throwable1 != null || fileResponse.statusCode() != 200)
                                 {
-                                    Throwable cause = (throwable1 instanceof CompletionException &&
-                                        throwable1.getCause() != null) ? throwable1.getCause() : throwable1;
-
-                                    setBroadcastState(BroadcastState.TEMPORARY_BROADCAST_ERROR);
-                                    mLog.error(getBroadcastConfiguration().getServiceName() + " API upload failed - talkgroup [" + talkgroup +
-                                        "] no response from [" + getBroadcastConfiguration().getHost() +
-                                        "] after " + elapsed + "ms - " + cause.getClass().getSimpleName() +
-                                        ": " + cause.getMessage());
-
-                                    incrementErrorAudioCount();
-                                    broadcast(new BroadcastEvent(RdioScannerBroadcaster.this,
-                                        BroadcastEvent.Event.BROADCASTER_ERROR_COUNT_CHANGE));
-                                }
-                                else if(fileResponse.statusCode() != 200)
-                                {
-                                    setBroadcastState(BroadcastState.TEMPORARY_BROADCAST_ERROR);
-                                    mLog.error(getBroadcastConfiguration().getServiceName() + " API upload rejected - talkgroup [" + talkgroup +
-                                        "] HTTP [" + fileResponse.statusCode() + "] after " + elapsed +
-                                        "ms - response [" + fileResponse.body() + "]");
+                                    audioRecording.setStatus(RdioScannerBroadcaster.this, StreamStatus.ERROR,
+                                        "Upload failed: " + describe(fileResponse, throwable1));
+                                    if(throwable1 instanceof IOException || throwable1 instanceof CompletionException)
+                                    {
+                                        //We get socket reset exceptions occasionally when the remote server doesn't
+                                        //fully read our request and immediately responds.
+                                        setBroadcastState(BroadcastState.TEMPORARY_BROADCAST_ERROR);
+                                        mLog.error(getBroadcastConfiguration().getServiceName() + " API file upload fail " + describe(fileResponse, throwable1));
+                                    }
+                                    else
+                                    {
+                                        setBroadcastState(BroadcastState.TEMPORARY_BROADCAST_ERROR);
+                                        mLog.error(getBroadcastConfiguration().getServiceName() + " API file upload fail " + describe(fileResponse, throwable1));
+                                    }
 
                                     incrementErrorAudioCount();
                                     broadcast(new BroadcastEvent(RdioScannerBroadcaster.this,
@@ -344,28 +357,31 @@ public class RdioScannerBroadcaster extends AbstractAudioBroadcaster<RdioScanner
 
                                     if(fileResponseString.contains("Call imported successfully."))
                                     {
-                                        mLog.debug(getBroadcastConfiguration().getServiceName() + " upload accepted - talkgroup [{}] {} bytes in {} ms",
-                                            talkgroup, uploadByteCount, elapsed);
+                                        audioRecording.setStatus(RdioScannerBroadcaster.this, StreamStatus.SENT, null);
                                         incrementStreamedAudioCount();
                                         broadcast(new BroadcastEvent(RdioScannerBroadcaster.this,
-                                            BroadcastEvent.Event.BROADCASTER_STREAMED_COUNT_CHANGE));
-                                        audioRecording.removePendingReplay();
+                                            BroadcastEvent.Event.BROADCASTER_STREAMED_COUNT_CHANGE)); 
                                     }
                                     else if(fileResponseString.contains("duplicate call rejected"))
                                     {
                                         //Rdio Scanner is telling us to skip audio upload - someone already uploaded it
-                                        mLog.debug(getBroadcastConfiguration().getServiceName() + " duplicate rejected by server - talkgroup [{}] ({} ms)",
-                                            talkgroup, elapsed);
-                                        audioRecording.removePendingReplay();
+                                        audioRecording.setStatus(RdioScannerBroadcaster.this, StreamStatus.DUPLICATE,
+                                            "The server rejected the call as a duplicate");
                                     }
                                     else
                                     {
+                                        audioRecording.setStatus(RdioScannerBroadcaster.this, StreamStatus.ERROR,
+                                            "Unexpected server response: " + describe(fileResponse, null));
+                                        incrementErrorAudioCount();
+                                        broadcast(new BroadcastEvent(RdioScannerBroadcaster.this,
+                                            BroadcastEvent.Event.BROADCASTER_ERROR_COUNT_CHANGE));
                                         setBroadcastState(BroadcastState.TEMPORARY_BROADCAST_ERROR);
-                                        mLog.error(getBroadcastConfiguration().getServiceName() + " API unexpected response - talkgroup [" + talkgroup +
-                                            "] HTTP [" + fileResponse.statusCode() + "] after " + elapsed +
-                                            "ms - response [" + fileResponse.body() + "]");
+                                        mLog.error(getBroadcastConfiguration().getServiceName() + " API file upload fail " + describe(fileResponse, throwable1));
                                     }
+
+
                                 }
+                         
                             });
                     }
                     else
@@ -373,19 +389,20 @@ public class RdioScannerBroadcaster extends AbstractAudioBroadcaster<RdioScanner
                         //Register an error for the file not found exception
                         mLog.error(getBroadcastConfiguration().getServiceName() + " API - upload file not found [" +
                             audioRecording.getPath().toString() + "]");
+                        audioRecording.setStatus(RdioScannerBroadcaster.this, StreamStatus.ERROR,
+                            "The temporary recording file is missing");
                         incrementErrorAudioCount();
                         broadcast(new BroadcastEvent(RdioScannerBroadcaster.this,
                             BroadcastEvent.Event.BROADCASTER_ERROR_COUNT_CHANGE));
-                        audioRecording.removePendingReplay();
                     }
                 }
                 catch(Exception e)
                 {
                     mLog.error("Unknown Error", e);
+                    audioRecording.setStatus(this, StreamStatus.ERROR, "Upload error: " + e);
                     setBroadcastState(BroadcastState.ERROR);
                     incrementErrorAudioCount();
                     broadcast(new BroadcastEvent(this, BroadcastEvent.Event.BROADCASTER_ERROR_COUNT_CHANGE));
-                    audioRecording.removePendingReplay();
                 }
             }
         }
@@ -403,13 +420,8 @@ public class RdioScannerBroadcaster extends AbstractAudioBroadcaster<RdioScanner
             else
             {
                 //Remove the recording from the queue, remove a replay, and peek at the next recording in the queue
-                //Previously silent - recordings were discarded without any indication.
-                mLog.debug(getBroadcastConfiguration().getServiceName() + " aged off recording - older than {} ms, discarded without upload - " +
-                    "queue depth [{}]", getBroadcastConfiguration().getMaximumRecordingAge(),
-                    mAudioRecordingQueue.size());
-
                 mAudioRecordingQueue.poll();
-                audioRecording.removePendingReplay();
+                audioRecording.setStatus(this, StreamStatus.AGED_OFF, getAgedOffDetail());
                 incrementAgedOffAudioCount();
                 broadcast(new BroadcastEvent(this, BroadcastEvent.Event.BROADCASTER_AGED_OFF_COUNT_CHANGE));
                 audioRecording = mAudioRecordingQueue.peek();

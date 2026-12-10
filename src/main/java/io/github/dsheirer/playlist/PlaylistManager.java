@@ -18,48 +18,40 @@
  */
 package io.github.dsheirer.playlist;
 
-import io.github.dsheirer.module.decode.config.DecodeConfigJMBE;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.dataformat.xml.JacksonXmlModule;
-import com.fasterxml.jackson.dataformat.xml.XmlMapper;
 import io.github.dsheirer.alias.Alias;
 import io.github.dsheirer.alias.AliasListConfiguration;
 import io.github.dsheirer.alias.AliasModel;
 import io.github.dsheirer.audio.broadcast.BroadcastModel;
-import io.github.dsheirer.controller.channel.Channel;
+import io.github.dsheirer.controller.NamingThreadFactory;
 import io.github.dsheirer.controller.channel.Channel.ChannelType;
+import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.ChannelEvent;
 import io.github.dsheirer.controller.channel.ChannelModel;
 import io.github.dsheirer.controller.channel.ChannelProcessingManager;
 import io.github.dsheirer.controller.channel.map.ChannelMap;
 import io.github.dsheirer.controller.channel.map.ChannelMapModel;
+import io.github.dsheirer.database.DatabaseEvent;
+import io.github.dsheirer.database.DatabaseManager;
+import io.github.dsheirer.database.playlist.PlaylistRecord;
 import io.github.dsheirer.eventbus.MyEventBus;
 import io.github.dsheirer.gui.playlist.IAliasListRefreshListener;
 import io.github.dsheirer.icon.IconModel;
-import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
+import io.github.dsheirer.module.decode.config.DecodeConfigJMBE;
 import io.github.dsheirer.module.log.EventLogManager;
+import io.github.dsheirer.playlist.PlaylistStore.PlaylistReplacedException;
+import io.github.dsheirer.playlist.PlaylistStore.PlaylistStoreException;
 import io.github.dsheirer.settings.Settings;
-import io.github.dsheirer.settings.playlist.PlaylistSettings;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.service.radioreference.AliasListSynchronizer;
 import io.github.dsheirer.service.radioreference.RadioReference;
 import io.github.dsheirer.source.tuner.manager.TunerManager;
 import io.github.dsheirer.util.ThreadPool;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.Comparator;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -68,13 +60,17 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Manages all aspects of playlists and related models
+ * Manages all aspects of playlists and related models.  Playlists are stored in the database (see PlaylistStore).
+ *
+ * When the database isn't available at startup, no playlist is loaded and the playlist is never saved, so that empty
+ * models can't replace the stored playlist.  The playlist loads when the database becomes available.
  */
 public class PlaylistManager implements Listener<ChannelEvent>
 {
     private final static Logger mLog = LoggerFactory.getLogger(PlaylistManager.class);
 
     public static final int PLAYLIST_CURRENT_VERSION = 4;
+    private static final long SAVE_RETRY_SECONDS = 30;
 
     private AliasModel mAliasModel;
     private ChannelMapModel mChannelMapModel = new ChannelMapModel();
@@ -87,30 +83,23 @@ public class PlaylistManager implements Listener<ChannelEvent>
     private Settings mSettings;
     private RadioReference mRadioReference;
     private AliasListSynchronizer mAliasListSynchronizer;
+    private final Object mLoadLock = new Object();
+    private final DatabaseManager mDatabaseManager;
+    private final PlaylistStore mPlaylistStore;
+    private final ExecutorService mDatabaseEventExecutor =
+        Executors.newSingleThreadExecutor(new NamingThreadFactory("sdrtrunk playlist database events"));
+    private final Listener<DatabaseEvent> mDatabaseEventListener = this::receiveDatabaseEvent;
+    private final List<Runnable> mDelayedLoadListeners = new CopyOnWriteArrayList<>();
     private AtomicBoolean mPlaylistSavePending = new AtomicBoolean();
     private ScheduledFuture<?> mPlaylistSaveFuture;
-    private boolean mPlaylistLoading = false;
-
-    /**
-     * AP-fork: playlist protection.  When the playlist on disk could not be read, saving is blocked for the rest of
-     * the session so the empty in-memory playlist can never be written over it.  Upstream (and this fork until
-     * ap-15.9.25) replaced an unreadable playlist with an empty one and saved it: Somerville 2026-10-22, the upstream
-     * release and nightly each wiped the fork playlist that way (Zello/ThinLine stream types it does not know).
-     */
-    private volatile boolean mSaveBlocked = false;
-
-    //AP-fork (ap-15.9.33): when the pending playlist save was requested, for the save log line
-    private volatile long mSaveRequestedMs = 0;
-    private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
-    private static final String HISTORY_FOLDER = "history";
-    private static final int HISTORY_KEEP = 20;
-    private static final long HISTORY_INTERVAL_MS = 60 * 60 * 1000;
-    private long mLastHistoryCopyMs = 0;
+    private volatile boolean mPlaylistLoading = false;
+    private volatile boolean mPlaylistLoaded = false;
+    private volatile String mLoadError;
     private List<IAliasListRefreshListener> mAliasListRefreshListeners = new ArrayList<>();
 
     /**
      * Playlist manager - manages all channel configurations, channel maps, and alias lists and handles loading or
-     * persisting to the current playlist file
+     * persisting the current playlist to the database
      *
      * Monitors playlist changes to automatically save configuration changes after they occur.
      *
@@ -119,16 +108,20 @@ public class PlaylistManager implements Listener<ChannelEvent>
      * @param aliasModel for aliases
      * @param eventLogManager for event logging
      * @param iconModel for icons
+     * @param databaseManager that stores the playlists
      */
     public PlaylistManager(Settings settings, TunerManager tunerManager, AliasModel aliasModel,
-                           EventLogManager eventLogManager, IconModel iconModel)
+                           EventLogManager eventLogManager, IconModel iconModel, DatabaseManager databaseManager)
     {
         mSettings = settings;
+        mDatabaseManager = databaseManager;
+        mPlaylistStore = new PlaylistStore(databaseManager, settings.getPlaylistSettings());
         mTunerManager = tunerManager;
         mAliasModel = aliasModel;
         mIconModel = iconModel;
 
         mBroadcastModel = new BroadcastModel(mAliasModel, mIconModel, settings);
+        mBroadcastModel.start();
         mRadioReference = new RadioReference(mSettings);
         mAliasListSynchronizer = new AliasListSynchronizer(mAliasModel, mRadioReference, mSettings);
 
@@ -148,6 +141,7 @@ public class PlaylistManager implements Listener<ChannelEvent>
             mTunerManager.setRspRecoveryChannels(mChannelProcessingManager,
                 channel -> mChannelModel.getChannels().contains(channel));
         }
+
         mChannelProcessingManager.addChannelEventListener(mChannelModel);
 
         //Register for alias, channel and channel map events so that we can
@@ -173,6 +167,36 @@ public class PlaylistManager implements Listener<ChannelEvent>
                     break;
             }
         });
+    }
+
+    /**
+     * AP-fork (ap-15.10.10): the fork wrote JMBE comfort noise gain 1.0 (upstream's original default) to every digital
+     * channel before it applied the per-channel JMBE settings.  JMBE's own default, and upstream's since #2530, is 0.05.
+     * Changes a stored comfort noise gain of 1.0 to the default, unless the preference key shows it was done before.
+     * The playlist file reader (PlaylistCodec) does this once per playlist file on each machine.
+     * @return number of channels changed, or -1 if the migration was already done
+     */
+    static int migrateJmbeComfortNoiseGain(List<Channel> channels, java.util.prefs.Preferences preferences, String key)
+    {
+        if(channels == null || preferences.getBoolean(key, false))
+        {
+            return -1;
+        }
+
+        int count = 0;
+
+        for(Channel channel: channels)
+        {
+            if(channel.getDecodeConfiguration() instanceof DecodeConfigJMBE jmbe &&
+               jmbe.getComfortNoiseGain() == DecodeConfigJMBE.LEGACY_FORK_COMFORT_NOISE_GAIN)
+            {
+                jmbe.setComfortNoiseGain(DecodeConfigJMBE.DEFAULT_COMFORT_NOISE_GAIN);
+                count++;
+            }
+        }
+
+        preferences.putBoolean(key, true);
+        return count;
     }
 
     /**
@@ -301,99 +325,227 @@ public class PlaylistManager implements Listener<ChannelEvent>
         return mChannelMapModel;
     }
 
+
     /**
-     * Loads playlist from the current playlist file, or the default playlist file,
-     * as specified in the current SDRTRunk system settings
+     * Loads the active playlist from the database and starts the alias list synchronizer.  When the database isn't
+     * available, no playlist is loaded (see {@link #getLoadError()}) and the playlist loads when the database becomes
+     * available, followed by a notification to the delayed load listeners.
      */
     public void init()
     {
-        PlaylistV2 playlist = load();
-        transferPlaylistToModels(playlist);
+        mDatabaseManager.addListener(mDatabaseEventListener);
+        loadActive();
         mAliasListSynchronizer.start();
     }
 
     /**
-     * Closes the current playlist, saving if necessary, clears the models and sets the current playlist to use
-     * the specified playlist path.
-     * @param path to use for the playlist.
+     * Saves any pending playlist changes and stops listening for database events.  Invoke before stopping the
+     * database manager.
      */
-    public void setPlaylist(Path path) throws IOException
+    public void stop()
     {
-        if(path == null)
+        mDatabaseManager.removeListener(mDatabaseEventListener);
+        mDatabaseEventExecutor.shutdownNow();
+
+        synchronized(mLoadLock)
         {
-            throw new IllegalArgumentException("Specified playlist path does not exist");
+            saveNow();
         }
-
-        //Complete any pending playlist save
-        saveNow();
-
-        mSettings.getPlaylistSettings().setPlaylist(path);
-
-        if(!Files.exists(path))
-        {
-            createEmptyPlaylist(path);
-        }
-
-        init();
     }
 
     /**
-     * Checks the path argument to determine if it is a valid V2 playlist file by loading and deserializer the file.
-     * @param path to check
-     * @return true if the path is a valid playist.
+     * Indicates if a playlist is loaded.  False when the database wasn't available to load the playlist.
      */
-    public static boolean isPlaylist(Path path)
+    public boolean isLoaded()
     {
-        if(path == null || !Files.exists(path))
-        {
-            return false;
-        }
-
-        JacksonXmlModule xmlModule = new JacksonXmlModule();
-        xmlModule.setDefaultUseWrapper(false);
-        ObjectMapper objectMapper = new XmlMapper(xmlModule)
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-
-        try(InputStream in = Files.newInputStream(path))
-        {
-            PlaylistV2 playlist = objectMapper.readValue(in, PlaylistV2.class);
-
-            //If jackson can successfully deserialize the file, then it's a good V2 playlist
-            return true;
-        }
-        catch(IOException ioe)
-        {
-            mLog.error("IO error while reading playlist file", ioe);
-        }
-
-        return false;
+        return mPlaylistLoaded;
     }
 
     /**
-     * Creates an empty serialized playlist
-     * @param path for storing the playlist
-     * @throws IOException if there is an error writing to disk
+     * Reason that the playlist couldn't be loaded, or null when the playlist is loaded
      */
-    public void createEmptyPlaylist(Path path) throws IOException
+    public String getLoadError()
     {
-        PlaylistV2 playlist = new PlaylistV2();
+        return mLoadError;
+    }
 
-        try(OutputStream out = Files.newOutputStream(path))
+    /**
+     * Name of the loaded playlist, or null when no playlist is loaded
+     */
+    public String getActivePlaylistName()
+    {
+        return mPlaylistStore.getActiveName();
+    }
+
+    /**
+     * Adds a listener to be notified (on a background thread) when a playlist loads after startup: when the database
+     * becomes available after it wasn't available at startup, or after a backup restore replaced the playlists.
+     */
+    public void addDelayedLoadListener(Runnable listener)
+    {
+        mDelayedLoadListeners.add(listener);
+    }
+
+    /**
+     * Loads the active playlist into the models
+     * @return true if loaded
+     */
+    private boolean loadActive()
+    {
+        synchronized(mLoadLock)
         {
-            JacksonXmlModule xmlModule = new JacksonXmlModule();
-            xmlModule.setDefaultUseWrapper(false);
-            ObjectMapper objectMapper = new XmlMapper(xmlModule);
-            objectMapper.enable(SerializationFeature.INDENT_OUTPUT);
-            objectMapper.writeValue(out, playlist);
-            out.flush();
+            try
+            {
+                PlaylistV2 playlist = mPlaylistStore.loadActive();
+                transferPlaylistToModels(playlist);
+                mLoadError = null;
+                mPlaylistLoaded = true;
+                saveAssignedUids();
+                return true;
+            }
+            catch(PlaylistStoreException pse)
+            {
+                mLoadError = pse.getMessage();
+                mLog.error("Unable to load the playlist from the database - no channels or aliases are loaded until " +
+                    "the database is available: " + pse.getMessage());
+                return false;
+            }
         }
-        catch(IOException ioe)
+    }
+
+    /**
+     * Saves the current playlist and then loads the named playlist and makes it the active playlist.  When the named
+     * playlist can't be loaded, the current playlist stays loaded.
+     * @param name of the playlist to load
+     * @throws PlaylistStoreException if the current playlist can't be saved or the named playlist can't be loaded
+     */
+    public void selectPlaylist(String name) throws PlaylistStoreException
+    {
+        synchronized(mLoadLock)
         {
-            throw ioe;
+            if(!saveNow())
+            {
+                throw new PlaylistStoreException("Unable to save the changes of the current playlist");
+            }
+
+            PlaylistV2 playlist = mPlaylistStore.load(name);
+            transferPlaylistToModels(playlist);
+            mLoadError = null;
+            mPlaylistLoaded = true;
+            saveAssignedUids();
+        }
+    }
+
+    /**
+     * Playlists in the database, ordered by name
+     */
+    public List<PlaylistRecord> getPlaylists() throws PlaylistStoreException
+    {
+        return mPlaylistStore.list();
+    }
+
+    /**
+     * Creates an empty playlist
+     */
+    public PlaylistRecord createPlaylist(String name) throws PlaylistStoreException
+    {
+        return mPlaylistStore.create(name);
+    }
+
+    /**
+     * Creates a copy of the playlist, including the latest changes when it is the active playlist
+     */
+    public PlaylistRecord copyPlaylist(String source, String name) throws PlaylistStoreException
+    {
+        saveIfActive(source);
+        return mPlaylistStore.copy(source, name);
+    }
+
+    /**
+     * Renames the playlist
+     */
+    public void renamePlaylist(String name, String newName) throws PlaylistStoreException
+    {
+        synchronized(mLoadLock)
+        {
+            mPlaylistStore.rename(name, newName);
+        }
+    }
+
+    /**
+     * Deletes the playlist.  The active playlist can't be deleted.
+     */
+    public void deletePlaylist(String name) throws PlaylistStoreException
+    {
+        mPlaylistStore.delete(name);
+    }
+
+    /**
+     * Imports a playlist file as a new playlist.  The file isn't changed.
+     */
+    public PlaylistRecord importPlaylist(Path file, String name) throws PlaylistStoreException
+    {
+        return mPlaylistStore.importFile(file, name);
+    }
+
+    /**
+     * Exports the playlist to a playlist file, including the latest changes when it is the active playlist
+     */
+    public void exportPlaylist(String name, Path file) throws PlaylistStoreException
+    {
+        saveIfActive(name);
+        mPlaylistStore.exportFile(name, file);
+    }
+
+    /**
+     * Imports playlist file content as a new playlist
+     * @param xml content of a playlist file
+     * @param name for the new playlist
+     * @throws PlaylistStoreException with reason INVALID when the content isn't a playlist
+     */
+    public PlaylistRecord importPlaylist(byte[] xml, String name) throws PlaylistStoreException
+    {
+        PlaylistStore.checkName(name);
+        PlaylistV2 playlist;
+
+        try
+        {
+            playlist = PlaylistCodec.readXml(xml);
         }
         catch(Exception e)
         {
-            mLog.error("Error while creating empty playlist [" + path.toString() + "]", e);
+            throw new PlaylistStoreException(PlaylistStoreException.Reason.INVALID, "The content is not a readable " +
+                "playlist - " + e.getMessage(), e);
+        }
+
+        return mPlaylistStore.importPlaylist(playlist, name, "content");
+    }
+
+    /**
+     * Playlist file content of the playlist, including the latest changes when it is the active playlist
+     */
+    public byte[] exportPlaylist(String name) throws PlaylistStoreException
+    {
+        saveIfActive(name);
+
+        try
+        {
+            return PlaylistCodec.writeXml(mPlaylistStore.export(name));
+        }
+        catch(java.io.IOException ioe)
+        {
+            throw new PlaylistStoreException("Unable to write the playlist - " + ioe.getMessage(), ioe);
+        }
+    }
+
+    private void saveIfActive(String name) throws PlaylistStoreException
+    {
+        synchronized(mLoadLock)
+        {
+            if(name.equals(mPlaylistStore.getActiveName()) && !saveNow())
+            {
+                throw new PlaylistStoreException("Unable to save the changes of the current playlist");
+            }
         }
     }
 
@@ -412,26 +564,51 @@ public class PlaylistManager implements Listener<ChannelEvent>
         mPlaylistLoading = false;
     }
 
-    private void saveNow()
+    /**
+     * Cancels a scheduled save and saves now when there are unsaved changes.
+     * @return true if there was nothing to save or the save succeeded
+     */
+    private boolean saveNow()
     {
-        //Complete any pending playlist save
-        if(mPlaylistSaveFuture != null)
-        {
-            try
-            {
-                mPlaylistSaveFuture.cancel(true);
-            }
-            catch(Exception e)
-            {
-                mLog.error("Error trying to cancel pending playlist save");
-            }
-
-            mPlaylistSaveFuture = null;
-        }
+        cancelScheduledSave();
 
         if(mPlaylistSavePending.getAndSet(false))
         {
-            save();
+            if(!save())
+            {
+                scheduleRetry();
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void cancelScheduledSave()
+    {
+        ScheduledFuture<?> future = mPlaylistSaveFuture;
+
+        if(future != null)
+        {
+            future.cancel(false);
+            mPlaylistSaveFuture = null;
+        }
+    }
+
+    /**
+     * Saves the playlist when loading it gave channels or aliases their persistent uids (a playlist from an older
+     * version, or copied items), so that the uids stay the same at the next start.
+     */
+    private void saveAssignedUids()
+    {
+        //Both are consumed, so neither is left set for a later load
+        boolean channels = mChannelModel.consumeUidAssignments();
+        boolean aliases = mAliasModel.consumeUidAssignments();
+
+        if(channels || aliases)
+        {
+            mLog.info("Assigned persistent ids to playlist channels or aliases - saving the playlist");
+            schedulePlaylistSave();
         }
     }
 
@@ -454,69 +631,11 @@ public class PlaylistManager implements Listener<ChannelEvent>
 
             mChannelMapModel.addChannelMaps(playlist.getChannelMaps());
 
-            boolean migrated = migrateJmbeComfortNoiseGain(playlist.getChannels());
-
             //Channel model has to be loaded last since it will auto-start channels that are enabled
             mChannelModel.addChannels(playlist.getChannels());
 
             mPlaylistLoading = false;
-
-            if(migrated)
-            {
-                schedulePlaylistSave();
-            }
         }
-    }
-
-    /**
-     * AP-fork (ap-15.10.10): the fork wrote JMBE comfort noise gain 1.0 (upstream's original default) to every digital
-     * channel before it applied the per-channel JMBE settings.  JMBE's own default, and upstream's since #2530, is 0.05.
-     * Once per playlist on each machine, a stored 1.0 becomes the default; values set after that are kept.
-     * @return true if any channel was changed
-     */
-    private boolean migrateJmbeComfortNoiseGain(List<Channel> channels)
-    {
-        Path path = mSettings.getPlaylistSettings().getPlaylist();
-        String key = "apJmbeNoiseMigrated." + (path != null ? Integer.toHexString(path.toAbsolutePath().toString()
-                .toLowerCase().hashCode()) : "default");
-        int count = migrateJmbeComfortNoiseGain(channels,
-                java.util.prefs.Preferences.userNodeForPackage(PlaylistManager.class), key);
-
-        if(count >= 0)
-        {
-            mLog.info("JMBE comfort noise gain: " + count + " channel(s) changed from " +
-                    DecodeConfigJMBE.LEGACY_FORK_COMFORT_NOISE_GAIN + " to the default " +
-                    DecodeConfigJMBE.DEFAULT_COMFORT_NOISE_GAIN + " (one time for this playlist)");
-        }
-
-        return count > 0;
-    }
-
-    /**
-     * Changes a stored comfort noise gain of 1.0 to the default, unless the preference key shows it was done before.
-     * @return number of channels changed, or -1 if the migration was already done
-     */
-    static int migrateJmbeComfortNoiseGain(List<Channel> channels, java.util.prefs.Preferences preferences, String key)
-    {
-        if(channels == null || preferences.getBoolean(key, false))
-        {
-            return -1;
-        }
-
-        int count = 0;
-
-        for(Channel channel: channels)
-        {
-            if(channel.getDecodeConfiguration() instanceof DecodeConfigJMBE jmbe &&
-               jmbe.getComfortNoiseGain() == DecodeConfigJMBE.LEGACY_FORK_COMFORT_NOISE_GAIN)
-            {
-                jmbe.setComfortNoiseGain(DecodeConfigJMBE.DEFAULT_COMFORT_NOISE_GAIN);
-                count++;
-            }
-        }
-
-        preferences.putBoolean(key, true);
-        return count;
     }
 
     /**
@@ -541,414 +660,45 @@ public class PlaylistManager implements Listener<ChannelEvent>
     }
 
     /**
-     * Saves the current playlist
+     * Playlist model objects in stored order: aliases, alias lists, broadcast configurations, channel maps, channels.
      */
-    private void save()
+    private List<Object> getModelObjects()
     {
-        PlaylistSettings playlistSettings = mSettings.getPlaylistSettings();
-        long saveStartMs = System.currentTimeMillis();
-
-        if(mSaveBlocked)
-        {
-            mLog.warn("Playlist NOT saved - the playlist file [" + playlistSettings.getPlaylist() + "] could not be " +
-                "read at startup, so saving is blocked to protect it.  Fix or restore the file, then restart.");
-            return;
-        }
-
-        if(System.currentTimeMillis() - mLastHistoryCopyMs >= HISTORY_INTERVAL_MS)
-        {
-            copyToHistory(playlistSettings.getPlaylist(), true);
-            copyToHistory(PlaylistCompatibility.getCompanion(playlistSettings.getPlaylist()), true);
-        }
-
         PlaylistV2 playlist = new PlaylistV2();
-
-        playlist.setAliases(new ArrayList(mAliasModel.getAliases()));
+        playlist.setAliases(new ArrayList<>(mAliasModel.getAliases()));
         playlist.setAliasListConfigurations(new ArrayList<>(mAliasModel.aliasListConfigurations()));
-        playlist.setBroadcastConfigurations(new ArrayList(mBroadcastModel.getBroadcastConfigurations()));
-        playlist.setChannels(new ArrayList(mChannelModel.getChannels()));
-        playlist.setChannelMaps(new ArrayList(mChannelMapModel.getChannelMaps()));
-        playlist.setVersion(PLAYLIST_CURRENT_VERSION);
-
-        //Create a backup copy of the current playlist
-        if(Files.exists(playlistSettings.getPlaylist()))
-        {
-            try
-            {
-                Files.copy(playlistSettings.getPlaylist(), playlistSettings.getPlaylistBackup(),
-                    StandardCopyOption.REPLACE_EXISTING);
-            }
-            catch(Exception e)
-            {
-                mLog.error("Error creating backup copy of current playlist prior to saving updates [" +
-                    playlistSettings.getPlaylist().toString() + "]", e);
-            }
-        }
-
-        //Create a temporary lock file to signify that we're in the process of updating the playlist
-        if(!Files.exists(playlistSettings.getPlaylistLock()))
-        {
-            try
-            {
-                Files.createFile(playlistSettings.getPlaylistLock());
-            }
-            catch(IOException e)
-            {
-                mLog.error("Error creating temporary lock file prior to saving playlist [" +
-                    playlistSettings.getPlaylistLock().toString() + "]", e);
-            }
-        }
-
-        //AP-fork: write to a temporary file and move it into place, so the playlist is never left half-written.
-        //AP-fork (ap-15.9.26): two files - the complete playlist goes to the companion, and the playlist file gets
-        //everything except the element types upstream SDRTrunk cannot read.  See PlaylistCompatibility.
-        try
-        {
-            JacksonXmlModule xmlModule = new JacksonXmlModule();
-            xmlModule.setDefaultUseWrapper(false);
-            ObjectMapper objectMapper = new XmlMapper(xmlModule);
-            objectMapper.enable(SerializationFeature.INDENT_OUTPUT);
-            String complete = objectMapper.writeValueAsString(playlist);
-            PlaylistCompatibility.SaveFiles files = PlaylistCompatibility.prepareSave(complete,
-                LocalDateTime.now().format(STAMP) + "-" + System.nanoTime());
-
-            Path companion = PlaylistCompatibility.getCompanion(playlistSettings.getPlaylist());
-            writeAtomically(companion, files.companion());
-            writeAtomically(playlistSettings.getPlaylist(), files.playlist());
-
-            //Remove the playlist lock file to indicate that we successfully saved the file
-            if(Files.exists(playlistSettings.getPlaylistLock()))
-            {
-                Files.delete(playlistSettings.getPlaylistLock());
-            }
-
-            //AP-fork (ap-15.9.33): one line per save, so an edit that seems not to stick can be checked against it
-            long now = System.currentTimeMillis();
-            long requestedMs = mSaveRequestedMs;
-            mLog.info("Playlist saved - {} channel(s), {} alias(es), {} stream(s) - written in {} ms, {} ms after the " +
-                    "change that requested it", playlist.getChannels().size(), playlist.getAliases().size(),
-                playlist.getBroadcastConfigurations().size(), now - saveStartMs,
-                requestedMs > 0 ? now - requestedMs : -1);
-        }
-        catch(IOException ioe)
-        {
-            mLog.error("IO error while writing the playlist to a file [" + playlistSettings.getPlaylist().toString() + "]", ioe);
-        }
-        catch(Exception e)
-        {
-            mLog.error("Error while saving playlist [" + playlistSettings.getPlaylist().toString() + "]", e);
-        }
+        playlist.setBroadcastConfigurations(new ArrayList<>(mBroadcastModel.getBroadcastConfigurations()));
+        playlist.setChannelMaps(new ArrayList<>(mChannelMapModel.getChannelMaps()));
+        playlist.setChannels(new ArrayList<>(mChannelModel.getChannels()));
+        return PlaylistCodec.getModelObjects(playlist);
     }
 
     /**
-     * Loads a version 2 playlist
+     * Saves the current playlist to the database
+     * @return true if saved (or nothing to save), false on error
      */
-    public PlaylistV2 load()
+    private boolean save()
     {
-        PlaylistSettings files = mSettings.getPlaylistSettings();
-
-        PlaylistV2 playlist = null;
-        boolean readFailed = false;
-        mSaveBlocked = false;
-
-        //Check for a lock file that indicates the previous save attempt was incomplete or had an error
-        if(Files.exists(files.getPlaylistLock()))
+        if(!mPlaylistLoaded)
         {
-            mLog.info("Previous playlist save was incomplete -- restoring from backup file (if possible)");
-
-            try
-            {
-                //AP-fork: the backup replaces the playlist only when the playlist itself cannot be read, and the file it
-                //replaces is kept as a dated copy.  Previously the playlist was deleted and replaced with whatever the
-                //backup held, even when the playlist was intact - and after another program's failed load the backup
-                //can be an empty playlist.  This fork writes the playlist atomically, so a readable playlist with a
-                //lock file means the last save completed.
-                if(Files.exists(files.getPlaylist()) && isPlaylist(files.getPlaylist()))
-                {
-                    mLog.info("Playlist is readable - keeping it rather than restoring the backup");
-                }
-                else if(Files.exists(files.getPlaylistBackup()) && isPlaylist(files.getPlaylistBackup()))
-                {
-                    copyToHistory(files.getPlaylist(), true);
-                    Files.copy(files.getPlaylistBackup(), files.getPlaylist(), StandardCopyOption.REPLACE_EXISTING);
-                    mLog.info("Playlist was unreadable - restored from the backup");
-                }
-                else
-                {
-                    mLog.warn("Neither the playlist nor its backup is readable - leaving both untouched");
-                }
-
-                //Remove the lock file
-                Files.delete(files.getPlaylistLock());
-            }
-            catch(IOException ioe)
-            {
-                mLog.error("Previous playlist save attempt was incomplete and there was an error restoring the " +
-                    "playlist backup file", ioe);
-            }
-        }
-
-        if(Files.exists(files.getPlaylist()))
-        {
-            mLog.info("Loading playlist [" + files.getPlaylist().toString() + "]");
-
-            JacksonXmlModule xmlModule = new JacksonXmlModule();
-            xmlModule.setDefaultUseWrapper(false);
-            ObjectMapper objectMapper = new XmlMapper(xmlModule)
-                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-
-            //AP-fork (ap-15.9.26): the playlist is merged with its companion (see PlaylistCompatibility) before it is read
-            try
-            {
-                playlist = readPlaylist(files.getPlaylist(), objectMapper);
-
-                if(PlaylistUpdater.update(playlist))
-                {
-                    schedulePlaylistSave();
-                }
-            }
-            catch(Exception ioe)
-            {
-                readFailed = true;
-                blockSaving(files.getPlaylist(), ioe);
-            }
-        }
-        else if(Files.exists(files.getLegacyPlaylist()))
-        {
-            mLog.info("Loading legacy playlist [" + files.getLegacyPlaylist().toString() + "]");
-
-            JacksonXmlModule xmlModule = new JacksonXmlModule();
-            xmlModule.setDefaultUseWrapper(false);
-            ObjectMapper objectMapper = new XmlMapper(xmlModule)
-                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-
-            try(InputStream in = Files.newInputStream(files.getLegacyPlaylist()))
-            {
-                playlist = objectMapper.readValue(in, PlaylistV2.class);
-
-                //Perform any updates that may be needed for the playist.
-                if(PlaylistUpdater.update(playlist))
-                {
-                    mLog.info("Legacy playlist was updated to version [" + PLAYLIST_CURRENT_VERSION + "] - saving");
-                    schedulePlaylistSave();
-                }
-            }
-            catch(IOException ioe)
-            {
-                readFailed = true;
-                blockSaving(files.getLegacyPlaylist(), ioe);
-            }
-        }
-        else
-        {
-            mLog.info("PlaylistManager - playlist not found at [" + files.getPlaylist().toString() + "] - creating new (empty) playlist");
-        }
-
-        if(playlist == null)
-        {
-            playlist = new PlaylistV2();
-
-            //AP-fork: only a missing playlist is replaced with a new empty one on disk - never an unreadable one
-            if(!readFailed)
-            {
-                schedulePlaylistSave();
-            }
-        }
-
-        return playlist;
-    }
-
-    /**
-     * AP-fork (ap-15.9.26): reads the playlist merged with its companion.  If the companion exists but cannot be used,
-     * the playlist is read on its own and saving is blocked, so the companion - which may hold the only copy of the
-     * Zello and ThinLine streams - is never overwritten by a playlist that lacks them.
-     */
-    private PlaylistV2 readPlaylist(Path path, ObjectMapper objectMapper) throws Exception
-    {
-        String playlistXml = Files.readString(path);
-        Path companionPath = PlaylistCompatibility.getCompanion(path);
-        PlaylistCompatibility.LoadResult result;
-
-        try
-        {
-            String companionXml = Files.exists(companionPath) ? Files.readString(companionPath) : null;
-            result = PlaylistCompatibility.prepareLoad(playlistXml, companionXml);
-        }
-        catch(Exception companionError)
-        {
-            result = PlaylistCompatibility.prepareLoad(playlistXml, null);
-            mSaveBlocked = true;
-            mLog.error("PLAYLIST COMPANION COULD NOT BE READ [" + companionPath + "] - loaded the playlist without its " +
-                "Zello/ThinLine streams and fork-only settings, and blocked saving so the companion is not " +
-                "overwritten.  Fix or restore it (playlist\\history holds dated copies), then restart.  Cause: " +
-                companionError.getMessage());
-        }
-
-        PlaylistV2 playlist;
-
-        try
-        {
-            playlist = objectMapper.readValue(result.xml(), PlaylistV2.class);
-        }
-        catch(Exception mergeError)
-        {
-            //AP-fork (ap-15.9.30): safety net - if the merged playlist cannot be read but the file itself can, run on
-            //the file as it is (without the companion's Zello/ThinLine streams and fork-only settings) rather than
-            //on an empty playlist, and block saving so neither file is changed.  The original error is rethrown
-            //when the file itself is unreadable too.
-            playlist = objectMapper.readValue(playlistXml, PlaylistV2.class);
-            mSaveBlocked = true;
-            mLog.error("PLAYLIST MERGE FAILED - loaded [" + path + "] WITHOUT its companion (no Zello/ThinLine " +
-                "streams or fork-only settings) and blocked saving so neither file is changed.  Please report this " +
-                "with the log.  Cause: " + mergeError.getMessage(), mergeError);
-            return playlist;
-        }
-
-        if(result.convertedTypeII() > 0)
-        {
-            //AP-fork (ap-38): an ap-37 or earlier build can't read the playlist once this build has saved it, so keep
-            //a copy of both files as they were, for going back to one.
-            backupBeforeTypeIIConversion(path, companionPath);
-            mLog.info("Playlist: converted " + result.convertedTypeII() + " Motorola Type II channel(s) and alias " +
-                "identifier(s) of ap-37 and earlier to the current Type II decoder.  The playlist as it was is kept " +
-                "beside it with [" + BEFORE_AP_38 + "] in the name.");
-        }
-
-        int adopted = 0;
-
-        for(io.github.dsheirer.controller.channel.Channel channel : playlist.getChannels())
-        {
-            if(channel.getDecodeConfiguration() instanceof DecodeConfigNBFM nbfm && nbfm.adoptUpstreamSquelchDecoders())
-            {
-                adopted++;
-            }
-        }
-
-        mLog.info("Playlist read - last saved by " + (result.foreignWriter() ? "ANOTHER PROGRAM (or an older version)" :
-            "this fork") + "; from the companion: " + result.restoredStreams() + " stream(s), " +
-            result.restoredChannels() + " Type II/EDACS channel(s), " +
-            result.restoredAliasIds() + " alias identifier(s), fork settings for " + result.restoredSettings() +
-            " channel(s)/alias(es); CTCSS/DCS taken from upstream squelch settings on " + adopted + " channel(s)");
-
-        return playlist;
-    }
-
-    private static final String BEFORE_AP_38 = ".before-ap-38";
-
-    /**
-     * AP-fork (ap-38): copies a playlist and its companion to files with BEFORE_AP_38 before the extension, unless
-     * the copies exist already.  The two copies are a playlist and its companion by name, so they can be opened as
-     * they are.
-     */
-    private void backupBeforeTypeIIConversion(Path path, Path companionPath)
-    {
-        try
-        {
-            String name = path.getFileName().toString();
-            int extension = name.toLowerCase().endsWith(".xml") ? name.length() - 4 : name.length();
-            Path backup = path.toAbsolutePath().resolveSibling(name.substring(0, extension) + BEFORE_AP_38 +
-                name.substring(extension));
-
-            if(!Files.exists(backup))
-            {
-                Files.copy(path, backup);
-
-                if(Files.exists(companionPath))
-                {
-                    Files.copy(companionPath, PlaylistCompatibility.getCompanion(backup),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                }
-            }
-        }
-        catch(Exception e)
-        {
-            mLog.error("Couldn't copy the playlist [" + path + "] before converting it", e);
-        }
-    }
-
-    private static void writeAtomically(Path path, String content) throws IOException
-    {
-        Path temporary = Path.of(path.toAbsolutePath() + ".tmp");
-        Files.writeString(temporary, content);
-
-        try
-        {
-            Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        }
-        catch(IOException atomicNotSupported)
-        {
-            Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
-        }
-    }
-
-    /**
-     * AP-fork: a playlist file exists but could not be read.  Keeps a dated copy of it, logs why, and blocks saving
-     * for this session so the empty playlist the application falls back to is never written over it.
-     */
-    private void blockSaving(Path playlist, Exception cause)
-    {
-        mSaveBlocked = true;
-        Path copy = Path.of(playlist.toAbsolutePath() + ".unreadable-" + LocalDateTime.now().format(STAMP));
-
-        try
-        {
-            Files.copy(playlist, copy, StandardCopyOption.REPLACE_EXISTING);
-        }
-        catch(Exception e)
-        {
-            copy = null;
-        }
-
-        mLog.error("PLAYLIST COULD NOT BE READ [" + playlist + "] - starting with an empty playlist IN MEMORY ONLY.  " +
-            "The file is left untouched and saving is blocked until restart" +
-            (copy != null ? "; a copy was kept as [" + copy + "]" : "") + ".  Cause: " + cause.getMessage(), cause);
-    }
-
-    /**
-     * AP-fork: keeps dated copies of the playlist in a history folder beside it, at most one an hour (or whenever
-     * forced) and the newest HISTORY_KEEP, so a playlist damaged by any program - this one, upstream, or a manual
-     * edit - can be recovered.
-     *
-     * @param playlist file to copy
-     * @param force true to copy regardless of when the last copy was taken
-     */
-    private void copyToHistory(Path playlist, boolean force)
-    {
-        long now = System.currentTimeMillis();
-
-        if(playlist == null || !Files.exists(playlist) || (!force && now - mLastHistoryCopyMs < HISTORY_INTERVAL_MS))
-        {
-            return;
+            //Never write the empty models of a playlist that wasn't loaded
+            return true;
         }
 
         try
         {
-            Path folder = playlist.toAbsolutePath().getParent().resolve(HISTORY_FOLDER);
-            Files.createDirectories(folder);
-            String name = playlist.getFileName().toString();
-            String base = name.endsWith(".xml") ? name.substring(0, name.length() - 4) : name;
-            Files.copy(playlist, folder.resolve(base + "-" + LocalDateTime.now().format(STAMP) + ".xml"),
-                StandardCopyOption.REPLACE_EXISTING);
-            mLastHistoryCopyMs = now;
-
-            List<Path> copies;
-
-            try(Stream<Path> files = Files.list(folder))
-            {
-                copies = files.filter(p -> p.getFileName().toString().startsWith(base + "-") &&
-                        p.getFileName().toString().endsWith(".xml"))
-                    .sorted(Comparator.comparing((Path p) -> p.getFileName().toString()).reversed())
-                    .collect(Collectors.toList());
-            }
-
-            for(int x = HISTORY_KEEP; x < copies.size(); x++)
-            {
-                Files.deleteIfExists(copies.get(x));
-            }
+            mPlaylistStore.save(getModelObjects(), PLAYLIST_CURRENT_VERSION);
+            return true;
         }
-        catch(Exception e)
+        catch(PlaylistReplacedException pre)
         {
-            mLog.error("Unable to keep a history copy of the playlist [" + playlist + "]", e);
+            mLog.info("Playlist changes were not saved because a backup restore replaced the playlists");
+            return true;
+        }
+        catch(PlaylistStoreException pse)
+        {
+            mLog.error("Unable to save the playlist to the database - will retry: " + pse.getMessage());
+            return false;
         }
     }
 
@@ -958,13 +708,24 @@ public class PlaylistManager implements Listener<ChannelEvent>
      */
     public void schedulePlaylistSave()
     {
-        if(!mPlaylistLoading)
+        if(!mPlaylistLoading && mPlaylistLoaded)
         {
             if(mPlaylistSavePending.compareAndSet(false, true))
             {
-                mSaveRequestedMs = System.currentTimeMillis();
                 mPlaylistSaveFuture = ThreadPool.SCHEDULED.schedule(new PlaylistSaveTask(), 2, TimeUnit.SECONDS);
             }
+        }
+    }
+
+    /**
+     * Schedules another save attempt after a failed save
+     */
+    private void scheduleRetry()
+    {
+        if(mPlaylistSavePending.compareAndSet(false, true))
+        {
+            mPlaylistSaveFuture = ThreadPool.SCHEDULED.schedule(new PlaylistSaveTask(), SAVE_RETRY_SECONDS,
+                TimeUnit.SECONDS);
         }
     }
 
@@ -976,10 +737,128 @@ public class PlaylistManager implements Listener<ChannelEvent>
         @Override
         public void run()
         {
-            save();
+            synchronized(mLoadLock)
+            {
+                mPlaylistSaveFuture = null;
 
-            mPlaylistSaveFuture = null;
+                //Clear the flag before saving, so that a change during the save schedules another save
+                if(mPlaylistSavePending.getAndSet(false) && !save())
+                {
+                    scheduleRetry();
+                }
+            }
+        }
+    }
+
+    //----------------------------------------------------------------------------------------------------------------
+    // Database events
+    //----------------------------------------------------------------------------------------------------------------
+
+    /**
+     * Receives database events on the database thread and handles them on the playlist database event thread, since
+     * the playlist store waits for work on the database thread.
+     */
+    private void receiveDatabaseEvent(DatabaseEvent event)
+    {
+        try
+        {
+            switch(event.type())
+            {
+                case CONNECTED -> mDatabaseEventExecutor.execute(this::loadIfNotLoaded);
+                case SWITCHED -> mDatabaseEventExecutor.execute(this::databaseSwitched);
+                case PLAYLISTS_RESTORED -> mDatabaseEventExecutor.execute(this::playlistsRestored);
+                default -> {}
+            }
+        }
+        catch(Exception e)
+        {
+            //Executor shut down while the application stops
+        }
+    }
+
+    /**
+     * Loads the playlist when the database becomes available after it wasn't available at startup
+     */
+    private void loadIfNotLoaded()
+    {
+        boolean loaded;
+
+        synchronized(mLoadLock)
+        {
+            loaded = !mPlaylistLoaded && loadActive();
+        }
+
+        if(loaded)
+        {
+            mLog.info("The database is available - loaded playlist [" + getActivePlaylistName() + "]");
+            notifyDelayedLoad();
+        }
+    }
+
+    /**
+     * Writes the running playlist to the database that was switched to, so that the new database has the playlist as
+     * it is now.  The save detects the new database and writes all of the playlist items.
+     */
+    private void databaseSwitched()
+    {
+        if(!mPlaylistLoaded)
+        {
+            loadIfNotLoaded();
+            return;
+        }
+
+        synchronized(mLoadLock)
+        {
+            cancelScheduledSave();
             mPlaylistSavePending.set(false);
+
+            if(!save())
+            {
+                scheduleRetry();
+            }
+        }
+    }
+
+    /**
+     * Reloads the active playlist after a backup restore replaced the playlists.
+     */
+    private void playlistsRestored()
+    {
+        boolean loaded;
+
+        synchronized(mLoadLock)
+        {
+            cancelScheduledSave();
+            mPlaylistSavePending.set(false);
+            mPlaylistLoaded = false;
+            mPlaylistStore.unload();
+            loaded = loadActive();
+        }
+
+        if(loaded)
+        {
+            mLog.info("Reloaded playlist [" + getActivePlaylistName() + "] after the backup restore");
+            notifyDelayedLoad();
+        }
+        else
+        {
+            //Nothing is loaded, so clear the models of the replaced playlist
+            clearModels();
+        }
+    }
+
+    private void notifyDelayedLoad()
+    {
+        for(Runnable listener: mDelayedLoadListeners)
+        {
+            try
+            {
+                listener.run();
+            }
+            catch(Exception e)
+            {
+                mLog.error("Error notifying playlist load listener", e);
+            }
         }
     }
 }

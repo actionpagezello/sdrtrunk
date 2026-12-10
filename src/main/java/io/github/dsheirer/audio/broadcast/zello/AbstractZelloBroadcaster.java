@@ -28,6 +28,7 @@ import io.github.dsheirer.audio.broadcast.AudioRecording;
 import io.github.dsheirer.audio.broadcast.BroadcastConfiguration;
 import io.github.dsheirer.audio.broadcast.BroadcastEvent;
 import io.github.dsheirer.audio.broadcast.BroadcastState;
+import io.github.dsheirer.audio.broadcast.activity.StreamStatus;
 import io.github.dsheirer.audio.broadcast.IRealTimeAudioBroadcaster;
 import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.util.ThreadPool;
@@ -561,7 +562,8 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
     {
         if(audioRecording != null)
         {
-            audioRecording.removePendingReplay();
+            //Zello streams audio live, so the completed recording is not used
+            audioRecording.setStatus(this, StreamStatus.SENT, "Streamed live");
         }
     }
 
