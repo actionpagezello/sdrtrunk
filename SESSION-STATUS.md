@@ -3,6 +3,39 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-12 16:15 - `1.1.0-ap-2` delivered as `logs\ap-1.1.0-ap-2.patch`: the fork on upstream master `23af7ae`, database included
+
+- On `7ca7b6fa` (1.1.0-ap-1).  Armen, 12-12: "take the rest of the upstream. fix hover listen and the radio reference
+  fix", and for #2821: "Everything, including the database".  Sample packing is on hold until North Hampton is
+  tested on site.
+- Upstream commits `384184df` (#2821) to `23af7aef` as "Upstream: <subject>".  Three are not commits here because
+  nothing was left of them: the two README commits (the fork has its own README) and #2880 (the fork's own, already
+  in).  #2881 adds one test.
+- #2821, 13 conflicted files.  `PlaylistManager` is upstream's database-backed one plus the RSP recovery hook; the
+  fork's file handling moved to `PlaylistCodec` (read: playlist + companion, conversions; write: two files).
+  `PlaylistStore` takes the backup of an older version's playlist only when the playlist itself can't be read.
+  `AudioPlaybackManager` rebuilt from upstream's with the fork's muted-segment hand-back and audio routing.
+  `AudioStreamingManager` keeps real-time Zello forwarding and the call log, with upstream's activity rows.
+  Broadcastify, OpenMHz and Rdio Scanner broadcasters are upstream's.  `AliasList` keeps the fork's fully-qualified
+  fallbacks.
+- Fitted afterwards: Code 3 Stream and Zello use `AudioRecording.setStatus(broadcaster, status, detail)` (a final
+  status releases the recording; `removePendingReplay()` is gone); `CallRecorder.Recording.complete()` deletes the
+  partial file of a silent segment; `PlaylistJson` (API) ignores the fork's catch-all accessors so unknown fields
+  are refused; `RecordSettings.DEFAULT_RECORD_ALL_CALLS` false.
+- #2938: the optimizer row and the fork's Gain Check section are both in the Airspy, HydraSDR, RTL and RSP editors;
+  `TunerNoiseFloorEstimator.Estimate` carries both the peak and the timestamp.
+- #2911: `P25P1DecoderState.updateChannelUserIdentifiers` applies the talkgroup override, then
+  `removeReplacedCallTarget`, then the update.
+- Radio Reference: `AgencyEditor` uses a vertical `SplitPane`; `AgencyFrequencyEditor` wraps the right column in a
+  `ScrollPane`.  Checked with a screenshot at 420 and 700 pixels of height.
+- Tests fitted: playlist file comparisons leave out `apSaveId`; `TalkgroupHoldTest` uses `suppressLocalPlayback()`
+  (the fork's do-not-monitor comes from the aliases).  New: `ForkPlaylistDatabaseTest`.
+- Upstream on 12-12: #2880 and #2881 merged; #2883 and #2884 rebased on `23af7aef` and pushed (`48a2596d`,
+  `6333addd`), "Rebased onto master." posted on both.  Hover Listen (#2861) re-fitted as
+  `logs\pr-hover-listen-v2.patch`, not yet confirmed applied.  Whichever of #2883/#2884 merges second needs
+  `config.setNoiseReduction(...)` in `getTrafficDecodeConfiguration()`.
+- Workspace: fork branch `ap2-work`; classpath for harnesses `/tmp/cp_ap2.txt`.
+
 ## 2026-12-10 08:10 - `1.1.0-ap-1` delivered as `logs\ap-1.1.0-ap-1.patch`: the fork on upstream release 1.1.0
 
 - On `e29f6723` (ap-40, tree `aaef2e5a`).  25 commits: the 22 upstream commits from `e3d4428` to tag `v1.1.0`

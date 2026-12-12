@@ -5,6 +5,71 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.1.0-ap-2] - 2026-12-12
+
+The fork on upstream master `23af7ae` (21 commits after release 1.1.0), with the Radio Reference agency list fix.
+Builds on 1.1.0-ap-1.  **Install on one machine first.**  The playlist moves into a database on first start.
+
+### The playlist is now in a database (upstream #2821)
+- On first start the playlist file and its companion (`default.xml` and `default.ap.xml`) are read together and
+  stored in `SDRTrunk\db`.  Zello and Code 3 Stream streams, CTCSS and NAC alias identifiers, and Type II, EDACS and
+  TETRA channels come across with everything else.
+- **The playlist files are left as they were and are no longer updated.**  A change made in this build is in the
+  database only.  Going back to 1.1.0-ap-1 gives the playlist as it was at the moment of the upgrade.
+- Playlists are managed in the application (create, copy, rename, import, export).  An export writes the two files
+  again, so an exported playlist opens in 1.1.0-ap-1 and in upstream SDRTrunk.
+- A backup of a machine now has to include `SDRTrunk\db`, or an exported playlist.  The database also keeps its own
+  daily backups (seven by default).
+- The fork's protection for the playlist file (blocked saving after a failed read, dated history copies, the
+  save log line) is gone with the file.  The one-time conversions still run when a playlist file is read: Type II
+  channels of ap-37 and earlier, CTCSS/DCS from upstream squelch settings, JMBE comfort noise gain.
+
+### New from upstream
+- **Calls tab and call database (#2821, #2943).**  Each call is stored with its recording, if it has one.  Calls
+  tagged Duplicate or Do Not Monitor are shown.
+- **Stream Activity (#2821).**  One row per call and stream: sent, duplicate, aged off, error.  Code 3 Stream and
+  Zello report here too.
+- **Web page and API (#2821).**  Off by default, and when on it listens on this computer only (127.0.0.1) unless
+  changed.  `--headless` runs without the window.
+- **Talkgroup hold and replay** in audio playback (#2821).
+- **Tuner gain optimizer (#2938).**  A button in the gain section of each tuner.  It needs a running channel with a
+  steady signal, such as a control channel.  The fork's Gain Check is still there beside it.
+- **Radio Reference frequency markers (#2941)** at the bottom of the spectral display, for frequencies downloaded
+  with a premium account that are not in the playlist.
+- **New decoders: Yaesu System Fusion (#2950) and dPMR (#2954).**  Callsign alias identifier.
+- DMR talkgroup alias by timeslot (#2846).  Do Not Follow in the multiple alias editor and the alias table (#2894,
+  #2926).
+- P25: SNDCP data channel announcement, telephone interconnect calls shown as TEL: (#2911).  P25 Phase 2: a release
+  with another color code does not end the call (#2909); Motorola extended function command (#2934).
+- DMR: #2918, #2933, #2935.
+- Type II low-speed data filter (#2880) and site number (#2881) are the fork's own, now merged upstream.
+
+### Changed in the fork
+- **Record All Calls is off unless turned on.**  Upstream turns it on by default and deletes nothing until a
+  retention rule is turned on, which would fill the disk of an unattended machine.  As before, a call is recorded
+  when its alias has Record on.  Settings > Recording to change it; Settings > Database for the retention rules.
+- **A silent call leaves no recording** (edacs-23), now in the new call recorder.
+- **Radio Reference: the agency list has a divider.**  Drag it to give the list or the frequencies more height.
+  The right column scrolls when it is short of room.  The list was squeezed since ap-39.
+- "Talkgroup To Assign" still replaces the decoded talkgroup on P25 Phase 1 call activity, ahead of upstream's new
+  call target clean-up (#2911).
+- A request to the API with a field name it does not know is refused, as upstream intends.  The fork's playlist
+  classes otherwise keep fields they do not recognise.
+- Zello: the derived WebSocket address is no longer written into the playlist.
+
+### Measured in the workspace (ap-40 against this build, same recordings)
+- MBTA EDACS control, two recordings: the same number of valid messages in each (42,055 / 40,475).
+- State Police Type II control, two recordings: the same number of valid words in each (62,824 / 62,041).
+- 1,930 unit tests pass.
+- The application was started once on Linux with a fork playlist and its companion: the database was created, the
+  playlist was stored complete (3 fork-only streams, 1 Type II channel, 1 NAC identifier), and the window opened.
+
+### Not tested
+- No tuner, no audio device, no stream and no Windows in the workspace.  The Calls tab, Stream Activity, the web
+  page, talkgroup hold and the gain optimizer were not operated.
+- How fast `SDRTrunk\db` grows on a busy machine is not measured.  Decode events are kept 30 days by default and
+  calls are kept until the age rule is turned on.
+
 ## [1.1.0-ap-1] - 2026-12-10
 
 The fork on upstream release 1.1.0 (tag `v1.1.0`, `45401e9`).  Builds on 1.0.0-ap-40.  Upstream #2821 (database, API
