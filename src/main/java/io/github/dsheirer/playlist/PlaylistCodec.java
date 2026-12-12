@@ -236,8 +236,8 @@ public final class PlaylistCodec
      */
     public static byte[] writeXml(PlaylistV2 playlist) throws IOException
     {
-        //AP-fork: the complete playlist, which is what the companion file holds
-        return split(playlist).companion().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        //AP-fork: the complete playlist in one piece, including what upstream SDRTrunk can't read
+        return MAPPER.writerWithDefaultPrettyPrinter().writeValueAsBytes(playlist);
     }
 
     /**

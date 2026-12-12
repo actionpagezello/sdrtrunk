@@ -124,10 +124,20 @@ public class PlaylistCodecTest
         Path copy = mTempDir.resolve("copy.xml");
         PlaylistCodec.writeFile(restored, copy);
 
-        assertEquals(java.nio.file.Files.readString(original), java.nio.file.Files.readString(copy));
+        //AP-fork: each save of a playlist file is stamped (apSaveId), so the stamp is left out of the comparison
+        assertEquals(withoutSaveStamp(java.nio.file.Files.readString(original)),
+            withoutSaveStamp(java.nio.file.Files.readString(copy)));
         assertEquals(2, restored.getAliases().size());
         assertEquals(1, restored.getChannels().size());
         assertTrue(PlaylistCodec.isPlaylist(copy));
         assertFalse(PlaylistCodec.isPlaylist(mTempDir.resolve("missing.xml")));
+    }
+
+    /**
+     * AP-fork: playlist file content without the stamp that this fork writes on each save
+     */
+    static String withoutSaveStamp(String xml)
+    {
+        return xml.replaceAll(" apSaveId=\"[^\"]*\"", "");
     }
 }

@@ -74,7 +74,29 @@ public final class PlaylistJson
                 return true;
             }
 
+            //AP-fork: the catch-all accessors for unrecognised settings aren't request fields (see below)
+            if(_findAnnotation(member, com.fasterxml.jackson.annotation.JsonAnyGetter.class) != null ||
+                _findAnnotation(member, com.fasterxml.jackson.annotation.JsonAnySetter.class) != null)
+            {
+                return true;
+            }
+
             return super.hasIgnoreMarker(member);
+        }
+
+        //AP-fork (ap-15.9.26): the playlist classes of this fork keep settings they don't recognise and write them
+        //back, so that another program's playlist is never trimmed.  A request must not be read that way - a mistyped
+        //field would be accepted and stored - so the API mapper doesn't use those catch-all accessors.
+        @Override
+        public Boolean hasAnySetter(com.fasterxml.jackson.databind.introspect.Annotated annotated)
+        {
+            return Boolean.FALSE;
+        }
+
+        @Override
+        public Boolean hasAnyGetter(com.fasterxml.jackson.databind.introspect.Annotated annotated)
+        {
+            return Boolean.FALSE;
         }
     }
 

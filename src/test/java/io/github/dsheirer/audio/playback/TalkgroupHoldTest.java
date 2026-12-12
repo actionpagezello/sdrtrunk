@@ -158,7 +158,7 @@ public class TalkgroupHoldTest
     {
         mLeft.setHold(hold(100));
         AudioSegment held = call(100);
-        held.monitorPriorityProperty().set(-1);
+        held.suppressLocalPlayback(); //AP-fork: do-not-monitor comes from the aliases or this, not the priority property
         assertTrue(held.isDoNotMonitor());
         AudioSegment other = call(200);
 

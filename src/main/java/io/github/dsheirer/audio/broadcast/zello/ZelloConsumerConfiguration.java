@@ -205,6 +205,14 @@ public class ZelloConsumerConfiguration extends BroadcastConfiguration implement
     // Network Name — not used for Consumer, but needed for broadcaster compat
     // ========================================================================
 
+    @com.fasterxml.jackson.annotation.JsonIgnore //not a setting of this stream type
+    @Override
+    public boolean isUseSharedPool()
+    {
+        return false;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore //not a setting of this stream type
     public String getNetworkName()
     {
         return null;
@@ -217,6 +225,7 @@ public class ZelloConsumerConfiguration extends BroadcastConfiguration implement
     /**
      * Returns the fixed WebSocket URL for Zello Consumer.
      */
+    @com.fasterxml.jackson.annotation.JsonIgnore //derived from the other settings, not a setting itself
     public String getWebSocketUrl()
     {
         return CONSUMER_WS_URL;

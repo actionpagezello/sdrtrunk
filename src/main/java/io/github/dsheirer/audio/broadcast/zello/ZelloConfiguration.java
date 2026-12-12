@@ -231,6 +231,7 @@ public class ZelloConfiguration extends BroadcastConfiguration implements ZelloC
      * Returns the WebSocket URL for this Zello Work network.
      * Format: wss://zellowork.io/ws/{network_name}
      */
+    @com.fasterxml.jackson.annotation.JsonIgnore //derived from the other settings, not a setting itself
     public String getWebSocketUrl()
     {
         String network = getNetworkName();

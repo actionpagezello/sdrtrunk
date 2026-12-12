@@ -334,7 +334,8 @@ public class PlaylistStoreTest
         store.exportFile("Renamed", exported);
         Path original = mTempDir.resolve("original.xml");
         PlaylistCodec.writeFile(PlaylistCodecTest.createPlaylist(), original);
-        assertEquals(Files.readString(original), Files.readString(exported));
+        assertEquals(PlaylistCodecTest.withoutSaveStamp(Files.readString(original)),
+            PlaylistCodecTest.withoutSaveStamp(Files.readString(exported)));
 
         store.importFile(exported, "Imported");
         assertEquals(2, store.load("Imported").getAliases().size());
