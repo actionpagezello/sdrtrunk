@@ -31,6 +31,8 @@ import javafx.beans.binding.Bindings;
 import javafx.beans.property.IntegerProperty;
 import javafx.beans.property.SimpleIntegerProperty;
 import javafx.geometry.Insets;
+import javafx.scene.control.SplitPane;
+import javafx.geometry.Orientation;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -47,6 +49,8 @@ import java.util.List;
  */
 public class AgencyEditor extends VBox
 {
+    //AP-fork: room for about four agencies, however far the divider is dragged
+    private static final double AGENCY_LIST_MINIMUM_HEIGHT = 110;
     private static final Logger mLog = LoggerFactory.getLogger(AgencyEditor.class);
     private Settings mSettings;
     private RadioReference mRadioReference;
@@ -75,8 +79,16 @@ public class AgencyEditor extends VBox
 
         setPadding(new Insets(10,10,10,10));
         setSpacing(10);
-        VBox.setVgrow(getAgencyFrequencyEditor(), Priority.ALWAYS);
-        getChildren().addAll(getAgencyListView(), getAgencyFrequencyEditor());
+
+        //AP-fork: the agency list and the frequencies share the height through a divider that the user can drag.  The
+        //list was a fixed 200 pixels above the frequency editor, and the editor's taller right column (#2849) left
+        //the list squeezed with no way to give it room.
+        SplitPane splitPane = new SplitPane(getAgencyListView(), getAgencyFrequencyEditor());
+        splitPane.setOrientation(Orientation.VERTICAL);
+        splitPane.setDividerPositions(0.35);
+        SplitPane.setResizableWithParent(getAgencyListView(), Boolean.FALSE);
+        VBox.setVgrow(splitPane, Priority.ALWAYS);
+        getChildren().add(splitPane);
     }
 
     /**
@@ -201,6 +213,7 @@ public class AgencyEditor extends VBox
             mAgencyListView = new ListView<>();
             mAgencyListView.setAccessibleText("Agencies");
             mAgencyListView.setPrefHeight(200);
+            mAgencyListView.setMinHeight(AGENCY_LIST_MINIMUM_HEIGHT); //AP-fork
             mAgencyListView.setCellFactory(param -> new AgencyListCell());
             mAgencyListView.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> setAgency(newValue));

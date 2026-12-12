@@ -35,6 +35,7 @@ import javafx.geometry.HPos;
 import javafx.geometry.Insets;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
@@ -58,6 +59,8 @@ import java.util.List;
  */
 public class AgencyFrequencyEditor extends GridPane
 {
+    //AP-fork: category selectors and a few rows of the frequency table
+    private static final double FREQUENCY_EDITOR_MINIMUM_HEIGHT = 170;
     private static final Logger mLog = LoggerFactory.getLogger(AgencyFrequencyEditor.class);
     private static final Category ALL_CATEGORIES = new AllCategories();
     private static final SubCategory ALL_SUB_CATEGORIES = new AllSubCategories();
@@ -134,9 +137,18 @@ public class AgencyFrequencyEditor extends GridPane
         GridPane.setVgrow(getFrequencyTableView(), Priority.ALWAYS);
         getChildren().add(getFrequencyTableView());
 
-        GridPane.setConstraints(getFrequencyEditor(), 2, 0, 1, 3);
-        GridPane.setHgrow(getFrequencyEditor(), Priority.ALWAYS);
-        getChildren().add(getFrequencyEditor());
+        //AP-fork: the right column scrolls when it is taller than the space it has, so that its height doesn't set
+        //the least height of this editor (and squeeze the agency list above it)
+        ScrollPane frequencyEditorScroller = new ScrollPane(getFrequencyEditor());
+        frequencyEditorScroller.setFitToWidth(true);
+        frequencyEditorScroller.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        frequencyEditorScroller.setMinHeight(0);
+        frequencyEditorScroller.setStyle("-fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 0;");
+        GridPane.setConstraints(frequencyEditorScroller, 2, 0, 1, 3);
+        GridPane.setHgrow(frequencyEditorScroller, Priority.ALWAYS);
+        GridPane.setVgrow(frequencyEditorScroller, Priority.ALWAYS);
+        getChildren().add(frequencyEditorScroller);
+        setMinHeight(FREQUENCY_EDITOR_MINIMUM_HEIGHT);
     }
 
     public void setLoading(boolean loading)
@@ -348,6 +360,7 @@ public class AgencyFrequencyEditor extends GridPane
             mFrequencyTableView = new TableView<>();
             mFrequencyTableView.setAccessibleText("Agency frequencies");
             mFrequencyTableView.setMaxHeight(Double.MAX_VALUE);
+            mFrequencyTableView.setMinHeight(60); //AP-fork
             mFrequencyTableView.setPlaceholder(getPlaceholderLabel());
 
             TableColumn descriptionColumn = new TableColumn();
