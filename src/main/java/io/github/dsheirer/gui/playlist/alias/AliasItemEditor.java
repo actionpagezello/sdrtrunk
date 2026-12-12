@@ -42,6 +42,7 @@ import io.github.dsheirer.alias.id.broadcast.BroadcastChannel;
 import io.github.dsheirer.alias.id.ctcss.Ctcss;
 import io.github.dsheirer.alias.id.dcs.Dcs;
 import io.github.dsheirer.alias.id.nac.Nac;
+import io.github.dsheirer.alias.id.callsign.Callsign;
 import io.github.dsheirer.alias.id.esn.Esn;
 import io.github.dsheirer.alias.id.lojack.LoJackFunctionAndID;
 import io.github.dsheirer.alias.id.radio.NXDNTypeDRadio;
@@ -926,12 +927,17 @@ public class AliasItemEditor extends Editor<Alias>
             tetraMenu.getItems().add(new AddRadioIdRangeItem(Protocol.TETRA));
             tetraMenu.getItems().add(new AddTetraIdentifierItem("TETRA Radio ID (MCC/MNC)", TetraRadio::new));
 
+            Menu ysfMenu = new ProtocolMenu(Protocol.YSF);
+            ysfMenu.getItems().add(new AddTalkgroupItem(Protocol.YSF, "Digital Group ID (DG-ID)"));
+            ysfMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.YSF, "Digital Group ID (DG-ID) Range"));
+            ysfMenu.getItems().add(new AddCallsignItem());
+
             Menu lojackMenu = new ProtocolMenu(Protocol.LOJACK);
             lojackMenu.getItems().add(new AddLojackItem());
 
             mAddIdentifierButton.getItems().addAll(amMenu, p25Menu, dmrMenu, edacsMenu, fleetsyncMenu, flexMenu, ltrMenu,
                 mdcMenu, mptMenu, motoMenu, nbfmMenu, nxdnMenu, passportMenu, pocsagMenu, taitMenu, tetraMenu,
-                new SeparatorMenuItem(), lojackMenu);
+                ysfMenu, new SeparatorMenuItem(), lojackMenu);
         }
 
         return mAddIdentifierButton;
@@ -1598,6 +1604,24 @@ public class AliasItemEditor extends Editor<Alias>
     }
 
     /**
+     * Menu Item for adding a new callsign alias identifier
+     */
+    public class AddCallsignItem extends MenuItem
+    {
+        public AddCallsignItem()
+        {
+            super("Callsign");
+            setOnAction(event -> {
+                Callsign callsign = new Callsign();
+                getIdentifiersList().getItems().add(callsign);
+                getIdentifiersList().getSelectionModel().select(callsign);
+                getIdentifiersList().scrollTo(callsign);
+                modifiedProperty().set(true);
+            });
+        }
+    }
+
+    /**
      * Menu Item for adding a new ESN alias identifier
      */
     public class AddEsnItem extends MenuItem
@@ -1865,7 +1889,12 @@ public class AliasItemEditor extends Editor<Alias>
 
         public AddTalkgroupItem(Protocol protocol)
         {
-            super("Talkgroup");
+            this(protocol, "Talkgroup");
+        }
+
+        public AddTalkgroupItem(Protocol protocol, String label)
+        {
+            super(label);
             mProtocol = protocol;
             setOnAction(event -> {
                 Talkgroup talkgroup = new Talkgroup();
@@ -1887,7 +1916,12 @@ public class AliasItemEditor extends Editor<Alias>
 
         public AddTalkgroupRangeItem(Protocol protocol)
         {
-            super("Talkgroup Range");
+            this(protocol, "Talkgroup Range");
+        }
+
+        public AddTalkgroupRangeItem(Protocol protocol, String label)
+        {
+            super(label);
             mProtocol = protocol;
             setOnAction(event -> {
                 TalkgroupRange talkgroupRange = new TalkgroupRange();

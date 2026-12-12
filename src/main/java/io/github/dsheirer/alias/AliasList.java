@@ -24,6 +24,7 @@ import io.github.dsheirer.alias.id.ITetraNetworkAlias;
 import io.github.dsheirer.alias.id.broadcast.BroadcastChannel;
 import io.github.dsheirer.alias.id.ctcss.Ctcss;
 import io.github.dsheirer.alias.id.dcs.Dcs;
+import io.github.dsheirer.alias.id.callsign.Callsign;
 import io.github.dsheirer.alias.id.esn.Esn;
 import io.github.dsheirer.alias.id.nac.Nac;
 import io.github.dsheirer.alias.id.priority.Priority;
@@ -85,6 +86,7 @@ public class AliasList
     private Map<DCSCode,Alias> mDCSCodeAliasMap = new EnumMap<>(DCSCode.class);
     private Map<Integer,Alias> mNACValueAliasMap = new HashMap<>();
     private Map<String,Alias> mESNMap = new HashMap<>();
+    private Map<String,Alias> mCallsignMap = new HashMap<>();
     private Map<Integer,Alias> mUnitStatusMap = new HashMap<>();
     private Map<Integer,Alias> mUserStatusMap = new HashMap<>();
     private Map<ToneSequence,Alias> mToneSequenceMap = new HashMap<>();
@@ -245,6 +247,14 @@ public class AliasList
                             mNACValueAliasMap.put(nac.getNacValue(), alias);
                         }
                         break;
+                    case CALLSIGN:
+                        String callsign = ((Callsign)id).getNormalizedCallsign();
+
+                        if(callsign != null)
+                        {
+                            mCallsignMap.put(callsign, alias);
+                        }
+                        break;
                     case ESN:
                         String esn = ((Esn)id).getEsn();
 
@@ -340,6 +350,7 @@ public class AliasList
         Collection<Alias> collection = Collections.singleton(alias);
         mNACValueAliasMap.values().removeAll(collection);
         mESNMap.values().removeAll(collection);
+        mCallsignMap.values().removeAll(collection);
         mUnitStatusMap.values().removeAll(collection);
         mUserStatusMap.values().removeAll(collection);
         mToneSequenceMap.values().removeAll(collection);
@@ -370,6 +381,15 @@ public class AliasList
         }
 
         overlapAliases.stream().forEach(alias -> addAlias(alias));
+    }
+
+    /**
+     * Lookup alias by callsign, without regard to case.
+     */
+    public Alias getCallsignAlias(String callsign)
+    {
+        String normalized = Callsign.normalize(callsign);
+        return normalized != null ? mCallsignMap.get(normalized) : null;
     }
 
     /**
@@ -507,6 +527,12 @@ public class AliasList
                     if(radioAliasList != null)
                     {
                         return toList(radioAliasList.getAlias(radio));
+                    }
+                    break;
+                case CALLSIGN:
+                    if(identifier.getValue() instanceof String callsign)
+                    {
+                        return toList(getCallsignAlias(callsign));
                     }
                     break;
                 case ESN:
