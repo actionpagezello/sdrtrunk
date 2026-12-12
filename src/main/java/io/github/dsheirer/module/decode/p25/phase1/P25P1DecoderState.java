@@ -501,7 +501,13 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
 
         //AP-fork: the channel's "Talkgroup To Assign" replaces the decoded talkgroup on call activity (link control
         //channel user), as before the upstream talker alias rework
-        getIdentifierCollection().update(isCallActivity ? applyTalkgroupOverride(identifiers) : identifiers);
+        if(isCallActivity)
+        {
+            identifiers = applyTalkgroupOverride(identifiers);
+        }
+
+        getIdentifierCollection().removeReplacedCallTarget(identifiers);
+        getIdentifierCollection().update(identifiers);
 
         if(isCallActivity)
         {
@@ -1133,6 +1139,9 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
         //Remembers the talker for a talker alias that completes after the call ends
         mTalkerAliasTracker.callEnded();
         getIdentifierCollection().remove(IdentifierClass.USER, Role.FROM);
+        //A telephone interconnect call's radio (role ANY) stands in for the talker, so it goes too.  The call's TO
+        //stays, so the next transmission of the same call matches its event.
+        getIdentifierCollection().remove(IdentifierClass.USER, Form.RADIO, Role.ANY);
     }
 
     /**
