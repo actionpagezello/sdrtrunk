@@ -144,4 +144,14 @@ class MotorolaTypeIIDecoderStateSiteTest
         assertEquals(7, fixture.mState.getSite());
         assertTrue(fixture.mState.isOtherSite());
     }
+
+    @Test
+    void siteIsKeptWhenAChannelIsCopied()
+    {
+        DecodeConfigMotorolaTypeII config = new DecodeConfigMotorolaTypeII();
+        config.setSite(14);
+        DecodeConfigMotorolaTypeII copy =
+            (DecodeConfigMotorolaTypeII)io.github.dsheirer.module.decode.DecoderFactory.copy(config);
+        assertEquals(14, copy.getSite());
+    }
 }
