@@ -379,7 +379,10 @@ public class DecoderFactory
         else
         {
             //The control channel carries no audio
-            modules.add(new MotorolaTypeIIDecoder(decodeConfig));
+            MotorolaTypeIIDecoder controlDecoder = new MotorolaTypeIIDecoder(decodeConfig);
+            //AP-fork (ap-3): reception line in the log every ten minutes
+            controlDecoder.setReceptionLogName(channel.getSystem() + "/" + channel.getSite() + "/" + channel.getName());
+            modules.add(controlDecoder);
             MotorolaTypeIITrafficChannelManager trafficChannelManager =
                 new MotorolaTypeIITrafficChannelManager(channel, decodeConfig);
             modules.add(trafficChannelManager);

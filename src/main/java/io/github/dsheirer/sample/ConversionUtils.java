@@ -124,13 +124,32 @@ public class ConversionUtils
         ByteBuffer converted = ByteBuffer.allocate(samples.i().length * 4);
         converted.order(ByteOrder.LITTLE_ENDIAN);
 
+        //AP-fork (ap-3): a sample above full scale is recorded at full scale.  Casting it to a short wrapped it to
+        //the opposite sign, which made a baseband recording of a strong signal undecodable.
         for(int x = 0; x < samples.i().length; x++)
         {
-            converted.putShort((short)(samples.i()[x] * Short.MAX_VALUE));
-            converted.putShort((short)(samples.q()[x] * Short.MAX_VALUE));
+            converted.putShort(toSigned16Bit(samples.i()[x]));
+            converted.putShort(toSigned16Bit(samples.q()[x]));
         }
 
         return converted;
+    }
+
+    /**
+     * Converts a float sample to a 16-bit sample, limited to full scale
+     */
+    static short toSigned16Bit(float sample)
+    {
+        if(sample > 1.0f)
+        {
+            return Short.MAX_VALUE;
+        }
+        else if(sample < -1.0f)
+        {
+            return (short)-Short.MAX_VALUE;
+        }
+
+        return (short)(sample * Short.MAX_VALUE);
     }
 
     /**

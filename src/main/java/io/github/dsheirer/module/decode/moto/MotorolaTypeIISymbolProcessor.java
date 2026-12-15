@@ -26,6 +26,8 @@ import io.github.dsheirer.module.decode.moto.message.OswQueue;
 import io.github.dsheirer.module.decode.moto.message.OutboundSignallingWord;
 import io.github.dsheirer.sample.Listener;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Motorola Type II control channel symbol processor.  Frames the outbound signalling words (OSW) in matched filtered
@@ -119,6 +121,46 @@ public class MotorolaTypeIISymbolProcessor
     private int mFlywheelMissedCount;
     private int mMissedWordCount;
     private int mActivePhase;
+    //AP-fork (ap-3): reception log line of a control channel
+    private static final Logger LOG = LoggerFactory.getLogger(MotorolaTypeIISymbolProcessor.class);
+    private static final long RECEPTION_LOG_SAMPLES = 600L * SAMPLES_PER_SYMBOL * 3600;
+    private volatile String mReceptionLogName;
+    private long mReceptionSamples;
+    private long mReceptionWords;
+
+    /**
+     * AP-fork (ap-3): logs the reception of a control channel every ten minutes: the words (OSWs) decoded out of the
+     * number that a control channel sends in that time, e.g. "25,650 of about 25,714 OSWs decoded - 0.2% lost".  Off
+     * unless a name is set, so the Signal Analyzer's decoder doesn't log.
+     * @param name of the channel for the log line, or null for no line
+     */
+    public void setReceptionLogName(String name)
+    {
+        mReceptionLogName = name;
+    }
+
+    private void logReception(int sampleCount)
+    {
+        String name = mReceptionLogName;
+
+        if(name == null)
+        {
+            return;
+        }
+
+        mReceptionSamples += sampleCount;
+
+        if(mReceptionSamples >= RECEPTION_LOG_SAMPLES)
+        {
+            long expected = mReceptionSamples / WORD_SAMPLES;
+            long decoded = Math.min(mReceptionWords, expected);
+            LOG.info("Motorola Type II [" + name + "] reception: " + String.format("%,d", decoded) + " of about " +
+                String.format("%,d", expected) + " OSWs decoded in 10 minutes - " +
+                String.format("%.1f", 100.0 * (expected - decoded) / expected) + "% lost");
+            mReceptionSamples = 0;
+            mReceptionWords = 0;
+        }
+    }
 
     /**
      * Constructs an instance
@@ -223,6 +265,8 @@ public class MotorolaTypeIISymbolProcessor
 
             mSampleCount++;
         }
+
+        logReception(samples.length);
     }
 
     /**
@@ -360,6 +404,7 @@ public class MotorolaTypeIISymbolProcessor
         mFlywheelMissedCount = 0;
         mActivePhase = (int)(end % SAMPLES_PER_SYMBOL);
         mDecoder.wordDecoded();
+        mReceptionWords++;
         process(word);
     }
 

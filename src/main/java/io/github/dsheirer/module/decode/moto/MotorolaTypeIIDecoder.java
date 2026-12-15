@@ -151,6 +151,15 @@ public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBuffe
         mSymbolProcessor = new MotorolaTypeIISymbolProcessor(this, getMessageListener(), new Bandplan(config));
     }
 
+    /**
+     * AP-fork (ap-3): logs the reception of the control channel every ten minutes under the name
+     * @param name of the channel for the log line, or null for no line
+     */
+    public void setReceptionLogName(String name)
+    {
+        mSymbolProcessor.setReceptionLogName(name);
+    }
+
     @Override
     public DecoderType getDecoderType()
     {

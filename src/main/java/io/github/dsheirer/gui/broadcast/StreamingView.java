@@ -761,7 +761,22 @@ public class StreamingView extends StackPane
     {
         TreeSet<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 
-        for(ConfiguredBroadcast broadcast: mBroadcastModel.getConfiguredBroadcasts())
+        List<ConfiguredBroadcast> broadcasts;
+
+        try
+        {
+            broadcasts = new ArrayList<>(mBroadcastModel.getConfiguredBroadcasts());
+        }
+        catch(java.util.ConcurrentModificationException e)
+        {
+            //AP-fork (ap-3): at start-up the playlist loader adds the configured streams from the main thread while
+            //this runs on the JavaFX thread (seen once at Monson).  The list is still changing, so update again after
+            //it settles instead of letting the exception reach the uncaught exception handler.
+            scheduleUpdate();
+            return;
+        }
+
+        for(ConfiguredBroadcast broadcast: broadcasts)
         {
             if(broadcast.getBroadcastConfiguration().getName() != null)
             {
