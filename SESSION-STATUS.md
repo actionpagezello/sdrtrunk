@@ -3,8 +3,14 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
-## 2026-12-15 09:45 - `1.1.0-ap-3` delivered as `logs\ap-1.1.0-ap-3.patch`: upstream to `4fbc0c6`, Hover Listen on the Signal Analyzer
+## 2026-12-15 10:05 - `1.1.0-ap-3` applied, built and pushed (`6dbe6050`): upstream to `4fbc0c6`, Hover Listen on the Signal Analyzer
 
+- **State 12-15 10:01:** applied on the dev PC (tree `6f48df3a1db5d35da972196745d58ce9b3dfade0`), `gradlew test` passed,
+  zip built in `sdrtrunk-ap-versions\v1.1.0-ap-3`, pushed `39e6279c..6dbe6050` on `ap-1.0`.  Not yet installed on any
+  machine: the fleet is on ap-2.  First install on one PC and check Hover Listen, Analyze, start at sign-in, the
+  backup copy and the Type II reception line.
+- **Open:** Armen's rule for the cleaner copy of a duplicate call (keep the copy with fewer voice errors for
+  recordings and uploads only / prefer the site with the better control channel, live audio included / leave as is).
 - On `44f02667` (1.1.0-ap-2).  Armen, 12-15: "you can delete sample packing. Listen off retention can remain at 1
   hour. Let's build everything else".
 - Upstream `942706b1` (#2969) to `4fbc0c69` (#2991), cherry-picked with `-x`, original subjects.  Only #2991
