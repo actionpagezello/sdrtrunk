@@ -136,6 +136,8 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
         mRadioReferenceLayer = radioReferenceLayer;
         mSignalAnalysisLayer = signalAnalysisLayer;
         mSignalAnalysisLayer.setTunerSupplier(this::getTuner);
+        //AP-fork (ap-3): hover listening uses the Signal Analyzer on the same tuner
+        hoverListenLayer.setTunerSupplier(this::getTuner);
         mDiscoveredTunerModel = discoveredTunerModel;
         getSpectralDisplay().messageProperty().set(MESSAGE_NO_TUNER);
 

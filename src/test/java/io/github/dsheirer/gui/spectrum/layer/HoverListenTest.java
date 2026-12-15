@@ -19,9 +19,13 @@
 package io.github.dsheirer.gui.spectrum.layer;
 
 import io.github.dsheirer.controller.channel.Channel;
-import io.github.dsheirer.dsp.detect.SignalTypeDetector.SignalType;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceTone;
 import io.github.dsheirer.gui.spectrum.layer.HoverListenTracker.Action;
+import io.github.dsheirer.module.analyze.AnalysisSnapshot;
+import io.github.dsheirer.module.analyze.AnalysisState;
+import io.github.dsheirer.module.analyze.CandidateGroup;
+import io.github.dsheirer.module.analyze.CandidateResult;
+import io.github.dsheirer.module.analyze.HeuristicResult;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
@@ -224,59 +228,63 @@ public class HoverListenTest
     }
 
     @Test
-    public void recognisedDigitalSignalReplacesTheFmChannelOnTheSameFrequency()
+    public void anIdentifiedDigitalSignalReplacesTheFmChannelOnTheSameFrequency()
     {
         HoverListenPlan unlisted = HoverListenPlan.create(461_712_600L, HZ_PER_PIXEL, List.of(), null);
         assertTrue(unlisted.unlisted());
+        assertEquals(461_712_500L, unlisted.frequency());
 
-        HoverListenPlan dmr = HoverListenPlan.forRecognised(unlisted, SignalType.DMR);
+        HoverListenPlan dmr = HoverListenPlan.forAnalyzed(unlisted, "DMR");
         assertTrue(dmr.canListen());
-        assertFalse(dmr.unlisted(), "not watched again");
+        assertFalse(dmr.unlisted(), "not analyzed again");
         assertEquals(DecoderType.DMR, dmr.channel().getDecodeConfiguration().getDecoderType());
         assertEquals(461_712_500L, ((SourceConfigTuner)dmr.channel().getSourceConfiguration()).getFrequency());
         assertEquals(HoverListenPlan.SYSTEM, dmr.channel().getSystem());
-        assertTrue(dmr.detail().contains("recognised"), dmr.detail());
+        assertTrue(dmr.detail().contains("Signal Analyzer"), dmr.detail());
+        assertTrue(dmr.detail().contains("no Radio Reference listing"), dmr.detail());
 
-        assertEquals(DecoderType.P25_PHASE1, HoverListenPlan.forRecognised(unlisted, SignalType.P25_PHASE1).channel()
+        assertEquals(Modulation.C4FM, ((DecodeConfigP25Phase1)HoverListenPlan.forAnalyzed(unlisted, "P25 Phase 1 C4FM")
+            .channel().getDecodeConfiguration()).getModulation());
+        assertEquals(Modulation.CQPSK, ((DecodeConfigP25Phase1)HoverListenPlan.forAnalyzed(unlisted, "P25 Phase 1 LSM")
+            .channel().getDecodeConfiguration()).getModulation());
+        assertEquals(DecoderType.NXDN, HoverListenPlan.forAnalyzed(unlisted, "NXDN96").channel()
             .getDecodeConfiguration().getDecoderType());
-        assertEquals(DecoderType.NXDN, HoverListenPlan.forRecognised(unlisted, SignalType.NXDN_9600).channel()
-            .getDecodeConfiguration().getDecoderType());
-        assertEquals(DecoderType.NXDN, HoverListenPlan.forRecognised(unlisted, SignalType.NXDN_4800).channel()
-            .getDecodeConfiguration().getDecoderType());
+        assertNull(HoverListenPlan.forAnalyzed(unlisted, "Not a protocol"));
+        assertNull(HoverListenPlan.forAnalyzed(null, "DMR"));
 
-        //A listed frequency is played as listed and never watched
+        //A listed frequency is played as listed
         HoverListenPlan listed = HoverListenPlan.create(154_235_000L, HZ_PER_PIXEL,
             List.of(conventional(154_235_000L, "Bridgton Fire", "FMN", null)), null);
         assertFalse(listed.unlisted());
     }
 
     @Test
-    public void p25StartsAsC4fmAndFallsBackToSimulcastOnce()
+    public void p25ListingStartsAsC4fmAndTheAnalyzerSaysWhenItIsSimulcast()
     {
         HoverListenPlan listed = HoverListenPlan.create(470_587_500L, HZ_PER_PIXEL,
             List.of(conventional(470_587_500L, "Medford Police", "P25", null)), null);
-        assertTrue(listed.watchesModulation(), "Radio Reference doesn't say C4FM or LSM");
-        assertEquals(Modulation.C4FM, ((DecodeConfigP25Phase1)listed.channel().getDecodeConfiguration()).getModulation());
+        DecodeConfigP25Phase1 c4fm = (DecodeConfigP25Phase1)listed.channel().getDecodeConfiguration();
+        assertEquals(Modulation.C4FM, c4fm.getModulation(), "Radio Reference doesn't say C4FM or LSM");
 
-        HoverListenPlan simulcast = HoverListenPlan.forSimulcast(listed);
+        //The same decoder isn't restarted; LSM is a different one
+        assertTrue(HoverListenAnalysis.isSameDecoder(c4fm, "P25 Phase 1 C4FM"));
+        assertFalse(HoverListenAnalysis.isSameDecoder(c4fm, "P25 Phase 1 LSM"));
+        assertFalse(HoverListenAnalysis.isSameDecoder(c4fm, "DMR"));
+        assertFalse(HoverListenAnalysis.isSameDecoder(null, "DMR"));
+
+        HoverListenPlan simulcast = HoverListenPlan.forAnalyzed(listed, "P25 Phase 1 LSM");
         assertTrue(simulcast.canListen());
         assertEquals(Modulation.CQPSK,
             ((DecodeConfigP25Phase1)simulcast.channel().getDecodeConfiguration()).getModulation());
-        assertEquals(470_587_500L, ((SourceConfigTuner)simulcast.channel().getSourceConfiguration()).getFrequency());
-        assertEquals("Medford Police", simulcast.title());
+        assertEquals(470_587_500L, simulcast.frequency());
+        assertEquals("Medford Police", simulcast.title(), "named from the P25 listing");
         assertTrue(simulcast.detail().contains("LSM"), simulcast.detail());
-        assertFalse(simulcast.watchesModulation(), "one change, not back and forth");
+        assertFalse(simulcast.detail().contains("not what the listings"), simulcast.detail());
 
-        //A P25 signal recognised on an unlisted frequency and a P25 trunked system frequency are watched too
-        HoverListenPlan unlisted = HoverListenPlan.create(470_587_500L, HZ_PER_PIXEL, List.of(), null);
-        assertTrue(HoverListenPlan.forRecognised(unlisted, SignalType.P25_PHASE1).watchesModulation());
-        assertTrue(HoverListenPlan.create(160_350_000L, HZ_PER_PIXEL, List.of(site(160_350_000L, "Denmark")),
-            candidate -> Set.of(DecoderType.P25_PHASE1)).watchesModulation());
-
-        //Other decoders aren't
-        assertFalse(HoverListenPlan.forRecognised(unlisted, SignalType.DMR).watchesModulation());
-        assertFalse(unlisted.watchesModulation());
-        assertNull(HoverListenPlan.forSimulcast(unlisted));
+        HoverListenPlan nxdn = HoverListenPlan.forAnalyzed(HoverListenPlan.create(461_000_000L, HZ_PER_PIXEL,
+            List.of(), null), "NXDN48");
+        assertTrue(HoverListenAnalysis.isSameDecoder(nxdn.channel().getDecodeConfiguration(), "NXDN48"));
+        assertFalse(HoverListenAnalysis.isSameDecoder(nxdn.channel().getDecodeConfiguration(), "NXDN96"));
     }
 
     @Test
@@ -304,7 +312,8 @@ public class HoverListenTest
         assertEquals("Medford Police", HoverListenPlan.name(p25.match(
             new RadioReferenceTone(RadioReferenceTone.Type.NAC, null, null, 0x293))));
         assertNull(p25.match(new RadioReferenceTone(RadioReferenceTone.Type.NAC, null, null, 0x123)));
-        assertEquals(2, HoverListenPlan.forSimulcast(p25).listings().size(), "kept through the change to LSM");
+        assertEquals(2, HoverListenPlan.forAnalyzed(p25, "P25 Phase 1 LSM").listings().size(),
+            "kept through the change to LSM");
     }
 
     @Test
@@ -315,45 +324,80 @@ public class HoverListenTest
             List.of(conventional(472_337_500L, "Swampscott Police", "FMN", "131.8 PL"),
                 conventional(472_337_500L, "Delivery Co", "DMR", "CC 3")), null);
         assertEquals("Swampscott Police", fm.title());
-        assertTrue(fm.watchesSignalType(), "an FM channel is watched for a digital signal, listed or not");
+        assertTrue(fm.watchesSignalType(), "an FM channel is searched for a tone or code");
 
-        HoverListenPlan dmr = HoverListenPlan.forRecognised(fm, SignalType.DMR);
+        HoverListenPlan dmr = HoverListenPlan.forAnalyzed(fm, "DMR");
         assertEquals("Delivery Co", dmr.title());
         assertEquals(DecoderType.DMR, dmr.channel().getDecodeConfiguration().getDecoderType());
         assertFalse(dmr.watchesSignalType());
 
         //P25 with no P25 listing keeps the name it had and says so
-        HoverListenPlan p25 = HoverListenPlan.forRecognised(fm, SignalType.P25_PHASE1);
+        HoverListenPlan p25 = HoverListenPlan.forAnalyzed(fm, "P25 Phase 1 C4FM");
         assertEquals("Swampscott Police", p25.title());
         assertTrue(p25.detail().contains("not what the listings here say"), p25.detail());
     }
 
-    @Test
-    public void everyChannelExpectsOnlyItsOwnKindOfSignal()
+    private static AnalysisSnapshot snapshot(AnalysisState state, double centerOffset, double bandwidth, String protocol,
+                                             double score, HeuristicResult... heuristics)
     {
-        //Medford Police on Audubon: listed as P25, with a DMR user on the frequency
-        HoverListenPlan p25 = HoverListenPlan.create(470_587_500L, HZ_PER_PIXEL,
-            List.of(conventional(470_587_500L, "Medford PD", "P25", null)), null);
-        assertEquals(Set.of(SignalType.P25_PHASE1), p25.expectedSignalTypes());
+        List<CandidateResult> candidates = protocol == null ? List.of() :
+            List.of(new CandidateResult(protocol, CandidateGroup.PROTOCOL, score, 10, 0, null, null));
+        return new AnalysisSnapshot(state, 1500, centerOffset, bandwidth, 20.0, candidates, List.of(heuristics), null,
+            461_000_000L);
+    }
 
-        HoverListenPlan dmr = HoverListenPlan.forRecognised(p25, SignalType.DMR);
-        assertEquals(DecoderType.DMR, dmr.channel().getDecodeConfiguration().getDecoderType());
-        assertEquals("Medford PD", dmr.title(), "no DMR listing to take a name from");
-        assertTrue(dmr.detail().contains("not what the listings here say"), dmr.detail());
-        assertEquals(Set.of(SignalType.DMR), dmr.expectedSignalTypes());
+    @Test
+    public void theAnalyzerResultIsUsedOnlyWhenIdentifiedPlayableAndOnTheFrequency()
+    {
+        assertNull(HoverListenAnalysis.evaluate(null));
 
-        //When Medford Police transmits again the channel goes back to P25, named from its listing
-        HoverListenPlan back = HoverListenPlan.forRecognised(dmr, SignalType.P25_PHASE1);
-        assertEquals(DecoderType.P25_PHASE1, back.channel().getDecodeConfiguration().getDecoderType());
-        assertEquals("Medford PD", back.title());
-        assertTrue(back.watchesModulation(), "and tries LSM again if C4FM doesn't decode it");
+        //Identified and playable
+        HoverListenAnalysis.Result dmr = HoverListenAnalysis.evaluate(
+            snapshot(AnalysisState.ANALYZING, 300, 7_600, "DMR", 0.9));
+        assertEquals("DMR", dmr.protocol());
+        assertTrue(dmr.identified());
+        assertTrue(dmr.playable());
+        assertFalse(dmr.offFrequency());
+        assertTrue(dmr.summary().contains("DMR"), dmr.summary());
 
-        HoverListenPlan unlisted = HoverListenPlan.create(461_000_000L, HZ_PER_PIXEL, List.of(), null);
-        assertTrue(unlisted.expectedSignalTypes().isEmpty(), "FM expects no digital signal");
-        assertEquals(Set.of(SignalType.NXDN_9600),
-            HoverListenPlan.forRecognised(unlisted, SignalType.NXDN_9600).expectedSignalTypes());
-        assertEquals(Set.of(SignalType.NXDN_4800),
-            HoverListenPlan.forRecognised(unlisted, SignalType.NXDN_4800).expectedSignalTypes());
+        //Possible but not identified: shown, not acted on
+        HoverListenAnalysis.Result possible = HoverListenAnalysis.evaluate(
+            snapshot(AnalysisState.ANALYZING, 0, 7_600, "DMR", 0.6));
+        assertEquals("DMR", possible.protocol());
+        assertFalse(possible.identified());
+        assertFalse(possible.playable());
+        assertTrue(possible.summary().contains("possibly"), possible.summary());
+
+        //A low score is not named
+        HoverListenAnalysis.Result low = HoverListenAnalysis.evaluate(
+            snapshot(AnalysisState.ANALYZING, 0, 7_600, "DMR", 0.1));
+        assertNull(low.protocol());
+        assertTrue(low.summary().contains("analyzing"), low.summary());
+
+        //A trunked control channel is named but there is nothing to play on it
+        HoverListenAnalysis.Result control = HoverListenAnalysis.evaluate(
+            snapshot(AnalysisState.ANALYZING, 0, 9_000, "Motorola Type II", 0.99));
+        assertTrue(control.identified());
+        assertFalse(control.playable());
+
+        //The strongest signal is a neighbour (West Springfield: 11 kHz below): not used
+        HoverListenAnalysis.Result neighbour = HoverListenAnalysis.evaluate(
+            snapshot(AnalysisState.ANALYZING, -11_000, 8_000, "P25 Phase 1 C4FM", 0.99));
+        assertTrue(neighbour.offFrequency());
+        assertFalse(neighbour.identified());
+        assertFalse(neighbour.playable());
+        assertNull(neighbour.protocol());
+        assertTrue(neighbour.summary().contains("11.0 kHz below"), neighbour.summary());
+
+        //Complete with nothing decoded: says what the signal looks like
+        HoverListenAnalysis.Result voice = HoverListenAnalysis.evaluate(snapshot(AnalysisState.COMPLETE, 0, 9_000, null,
+            0, new HeuristicResult(HeuristicResult.Heuristic.VOICE, 0.9, "FM")));
+        assertNull(voice.protocol());
+        assertTrue(voice.summary().contains("analog voice (FM)"), voice.summary());
+
+        HoverListenAnalysis.Result nothing = HoverListenAnalysis.evaluate(
+            snapshot(AnalysisState.COMPLETE, 0, 0, null, 0));
+        assertTrue(nothing.summary().contains("no signal found"), nothing.summary());
     }
 
     /**

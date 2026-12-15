@@ -22,10 +22,7 @@ import io.github.dsheirer.channel.metadata.ChannelMetadata;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.ChannelException;
 import io.github.dsheirer.controller.channel.ChannelProcessingManager;
-import io.github.dsheirer.dsp.detect.SignalTypeDetector.SignalType;
-import io.github.dsheirer.dsp.detect.P25ModulationProbe;
 import io.github.dsheirer.dsp.detect.SignalIdentifierProbe;
-import io.github.dsheirer.dsp.detect.SignalTypeProbe;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferencePlaylistActions;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceTone;
 import io.github.dsheirer.service.radioreference.SiteRecord;
@@ -39,14 +36,19 @@ import io.github.dsheirer.gui.spectrum.SpectralDisplayLayer;
 import io.github.dsheirer.gui.spectrum.SpectralDisplayModel;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.ProcessingChain;
+import io.github.dsheirer.module.analyze.AnalysisSnapshot;
+import io.github.dsheirer.module.analyze.LiveSignalAnalysis;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
 import io.github.dsheirer.service.radioreference.RadioReferenceFrequencyIndex;
+import io.github.dsheirer.source.tuner.Tuner;
 import io.github.dsheirer.util.ThreadPool;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
@@ -63,9 +65,13 @@ import org.slf4j.LoggerFactory;
  *
  * The signal is played by a temporary channel that is started for it and stopped afterwards.  The channel is never
  * added to the playlist, has no alias list, streams nowhere and records nothing.  Its decoder comes from the nearest
- * Radio Reference listing (see {@link HoverListenPlan}); a frequency with no listing is played as narrowband FM, and
- * when a P25, DMR or NXDN signal is recognised on it (ap-29, see SignalTypeDetector) the channel is replaced with one
- * for that decoder.  A frequency that a running channel already decodes is left to that channel.
+ * Radio Reference listing (see {@link HoverListenPlan}); a frequency with no listing is played as narrowband FM.  A
+ * frequency that a running channel already decodes is left to that channel.
+ *
+ * AP-fork (ap-3): the Signal Analyzer (module.analyze) identifies what the listings can't.  It runs behind the
+ * temporary channel when the frequency has no listing, or when the listed decoder hasn't decoded the transmission
+ * after a short wait, and the channel is replaced with one for the protocol it identifies (see
+ * {@link HoverListenAnalysis}).  This replaces the fork's own recognition of P25, DMR and NXDN (ap-29, ap-32).
  *
  * The Channels hover card lists what is being played, with the decoder's state and the identifiers it has decoded.
  */
@@ -96,6 +102,13 @@ public class HoverListenLayer extends SpectralDisplayLayer
     private FrequencyCandidate mMatched;
     //Guarded by mChannelLock: the channel that is started or starting
     private Channel mChannel;
+    //AP-fork (ap-3): the Signal Analyzer behind the temporary channel.  JavaFX application thread only.
+    private final AtomicReference<AnalysisSnapshot> mPendingSnapshot = new AtomicReference<>();
+    private Supplier<Tuner> mTunerSupplier;
+    private LiveSignalAnalysis mAnalysis;
+    private HoverListenAnalysis.Result mAnalysisResult;
+    private boolean mAnalysisAttempted;
+    private long mPlanStarted;
 
     /**
      * Constructs an instance.
@@ -120,6 +133,15 @@ public class HoverListenLayer extends SpectralDisplayLayer
     public BooleanProperty hoverListenProperty()
     {
         return mHoverListen;
+    }
+
+    /**
+     * AP-fork (ap-3): sets the supplier of the tuner that the Signal Analyzer takes its channel from, the tuner shown
+     * in the display.  Without it nothing is analyzed.
+     */
+    public void setTunerSupplier(Supplier<Tuner> tunerSupplier)
+    {
+        mTunerSupplier = tunerSupplier;
     }
 
     @Override
@@ -154,6 +176,7 @@ public class HoverListenLayer extends SpectralDisplayLayer
         }
 
         mTracker.update(null, 1.0, System.currentTimeMillis());
+        stopAnalysis();
         stopChannel();
         mPlan = null;
     }
@@ -196,6 +219,7 @@ public class HoverListenLayer extends SpectralDisplayLayer
                 start(mTracker.getListenFrequency(), hertzPerPixel);
                 break;
             case STOP:
+                stopAnalysis();
                 stopChannel();
                 mPlan = null;
                 requestRender();
@@ -211,6 +235,8 @@ public class HoverListenLayer extends SpectralDisplayLayer
                 }
                 break;
         }
+
+        checkAnalysis(System.currentTimeMillis());
     }
 
     private void start(long frequency, double hertzPerPixel)
@@ -230,8 +256,12 @@ public class HoverListenLayer extends SpectralDisplayLayer
             HoverListenPlan.nearestFrequency(mIndex.lookup(frequency, tolerance)) : new ArrayList<>();
 
         HoverListenPlan plan = HoverListenPlan.create(frequency, hertzPerPixel, candidates, this::getSiteDecoders);
+        stopAnalysis();
         mIdentifier = null;
         mMatched = null;
+        mAnalysisResult = null;
+        mAnalysisAttempted = false;
+        mPlanStarted = System.currentTimeMillis();
         mPlan = plan;
         requestRender();
 
@@ -245,7 +275,7 @@ public class HoverListenLayer extends SpectralDisplayLayer
     }
 
     /**
-     * Starts the plan's temporary channel.  An unlisted frequency is watched for a digital signal while it plays.
+     * Starts the plan's temporary channel
      */
     private void startChannel(HoverListenPlan plan)
     {
@@ -277,13 +307,6 @@ public class HoverListenLayer extends SpectralDisplayLayer
                 else
                 {
                     addIdentifierProbe(plan);
-                    //Every channel is watched for a digital signal that isn't its own (ap-32)
-                    addProbe(plan);
-
-                    if(plan.watchesModulation())
-                    {
-                        addModulationProbe(plan);
-                    }
                 }
             }
             catch(ChannelException | RuntimeException e)
@@ -337,70 +360,90 @@ public class HoverListenLayer extends SpectralDisplayLayer
             mMatched = plan.match(identifier);
             LOG.info("Hover listen: [" + plan.title() + "] transmission has " + identifier + (mMatched != null ?
                 " - " + HoverListenPlan.name(mMatched) : plan.listings().isEmpty() ? "" : " - not among the listings here"));
+
+            //The listed decoder is decoding the transmission: there is nothing left for the analyzer to find
+            if(isConfirmed())
+            {
+                stopAnalysis();
+            }
+
             requestRender();
         }
     }
 
     /**
-     * Watches the plan's channel for a digital signal that its decoder doesn't handle
+     * AP-fork (ap-3): indicates if the plan's own decoder has shown that it decodes the transmission: a digital
+     * decoder has decoded its NAC, color code or RAN, or an FM channel carries the tone or code of a listing.
      */
-    private void addProbe(HoverListenPlan plan)
+    private boolean isConfirmed()
     {
-        ProcessingChain chain = mChannelProcessingManager.getProcessingChain(plan.channel());
-
-        if(chain != null)
-        {
-            double sampleRate = chain.getSource() != null ? chain.getSource().getSampleRate() : 0;
-            chain.addModule(new SignalTypeProbe(sampleRate > 0 ? sampleRate : 25_000, plan.expectedSignalTypes(),
-                type -> Platform.runLater(() -> recognised(plan, type))));
-        }
+        HoverListenPlan plan = mPlan;
+        return plan != null && mIdentifier != null && (mMatched != null || !plan.watchesSignalType());
     }
 
     /**
-     * Watches a C4FM P25 channel for a P25 signal that its decoder doesn't decode
+     * AP-fork (ap-3): starts the Signal Analyzer behind the temporary channel when it is needed, once for each hover:
+     * at once for a frequency with no listing, and for a listed one when its decoder hasn't decoded the transmission
+     * after {@link HoverListenAnalysis#START_DELAY_MILLISECONDS}.
      */
-    private void addModulationProbe(HoverListenPlan plan)
+    private void checkAnalysis(long now)
     {
-        ProcessingChain chain = mChannelProcessingManager.getProcessingChain(plan.channel());
+        HoverListenPlan plan = mPlan;
 
-        if(chain != null)
-        {
-            double sampleRate = chain.getSource() != null ? chain.getSource().getSampleRate() : 0;
-            chain.addModule(new P25ModulationProbe(sampleRate > 0 ? sampleRate : 25_000,
-                () -> Platform.runLater(() -> undecoded(plan))));
-        }
-    }
-
-    /**
-     * Replaces a C4FM P25 channel that isn't decoding the P25 signal on its frequency with a simulcast (LSM) one
-     */
-    private void undecoded(HoverListenPlan plan)
-    {
-        if(mPlan != plan || !mTracker.isListening())
+        if(plan == null || !plan.canListen() || !mTracker.isListening() || mAnalysisAttempted || isConfirmed())
         {
             return;
         }
 
-        HoverListenPlan simulcast = HoverListenPlan.forSimulcast(plan);
+        if(plan.unlisted() || now - mPlanStarted >= HoverListenAnalysis.START_DELAY_MILLISECONDS)
+        {
+            startAnalysis(plan);
+        }
+    }
 
-        if(simulcast == null || !simulcast.canListen())
+    private void startAnalysis(HoverListenPlan plan)
+    {
+        Tuner tuner = mTunerSupplier != null ? mTunerSupplier.get() : null;
+        long frequency = plan.frequency();
+        mAnalysisAttempted = true;
+
+        if(tuner == null || frequency <= 0)
         {
             return;
         }
 
-        LOG.info("Hover listen: P25 on [" + plan.title() + "] isn't decoding as C4FM - trying LSM");
-        stopChannel();
-        mIdentifier = null;
-        mMatched = null;
-        mPlan = simulcast;
-        requestRender();
-        startChannel(simulcast);
+        LiveSignalAnalysis analysis = new LiveSignalAnalysis(tuner, frequency,
+            HoverListenAnalysis.DURATION_SECONDS * 1000L, snapshot -> receive(plan, snapshot));
+        mAnalysis = analysis;
+        LOG.info("Hover listen: Signal Analyzer started on [" + plan.title() + "] - " + (plan.unlisted() ?
+            "no Radio Reference listing" : "the listed decoder has not decoded it"));
+        //Obtaining a channel can retune the tuner, so it's off the JavaFX thread
+        ThreadPool.CACHED.execute(analysis::start);
     }
 
     /**
-     * Replaces the channel with one for the digital signal recognised on its frequency
+     * Receives a snapshot on the analysis thread and handles the latest one on the JavaFX thread
      */
-    private void recognised(HoverListenPlan plan, SignalType type)
+    private void receive(HoverListenPlan plan, AnalysisSnapshot snapshot)
+    {
+        if(mPendingSnapshot.getAndSet(snapshot) == null)
+        {
+            Platform.runLater(() -> {
+                AnalysisSnapshot latest = mPendingSnapshot.getAndSet(null);
+
+                if(latest != null)
+                {
+                    analyzed(plan, latest);
+                }
+            });
+        }
+    }
+
+    /**
+     * Shows what the analyzer found, and replaces the channel when it identified a protocol that a temporary channel
+     * can play and that isn't the one being played
+     */
+    private void analyzed(HoverListenPlan plan, AnalysisSnapshot snapshot)
     {
         //Only while that plan is still the one playing
         if(mPlan != plan || !mTracker.isListening())
@@ -408,20 +451,70 @@ public class HoverListenLayer extends SpectralDisplayLayer
             return;
         }
 
-        HoverListenPlan digital = HoverListenPlan.forRecognised(plan, type);
+        HoverListenAnalysis.Result result = HoverListenAnalysis.evaluate(snapshot);
 
-        if(digital == null || !digital.canListen())
+        if(result == null)
         {
             return;
         }
 
-        LOG.info("Hover listen: recognised " + type + " on [" + plan.title() + "]");
+        HoverListenAnalysis.Result previous = mAnalysisResult;
+        mAnalysisResult = result;
+
+        if(previous == null || !result.summary().equals(previous.summary()))
+        {
+            if(result.identified() || result.offFrequency())
+            {
+                LOG.info("Hover listen: [" + plan.title() + "] " + result.summary());
+            }
+
+            requestRender();
+        }
+
+        if(!result.identified())
+        {
+            return;
+        }
+
+        //Identified: the analyzer has done its work
+        stopAnalysis();
+
+        if(!result.playable() || HoverListenAnalysis.isSameDecoder(plan.channel().getDecodeConfiguration(),
+            result.protocol()))
+        {
+            return;
+        }
+
+        HoverListenPlan identified = HoverListenPlan.forAnalyzed(plan, result.protocol());
+
+        if(identified == null || !identified.canListen())
+        {
+            return;
+        }
+
+        LOG.info("Hover listen: playing [" + plan.title() + "] as " + result.protocol());
         stopChannel();
         mIdentifier = null;
         mMatched = null;
-        mPlan = digital;
+        mPlanStarted = System.currentTimeMillis();
+        mPlan = identified;
         requestRender();
-        startChannel(digital);
+        startChannel(identified);
+    }
+
+    /**
+     * Stops the Signal Analyzer, if it is running, which releases its tuner channel
+     */
+    private void stopAnalysis()
+    {
+        LiveSignalAnalysis analysis = mAnalysis;
+        mAnalysis = null;
+        mPendingSnapshot.set(null);
+
+        if(analysis != null)
+        {
+            ThreadPool.CACHED.execute(analysis::stop);
+        }
     }
 
     /**
@@ -496,6 +589,7 @@ public class HoverListenLayer extends SpectralDisplayLayer
 
         List<String> details = new ArrayList<>();
         details.add(plan.detail());
+        HoverListenAnalysis.Result analysis = mAnalysisResult;
         String title = plan.title();
 
         if(plan.canListen())
@@ -549,6 +643,11 @@ public class HoverListenLayer extends SpectralDisplayLayer
             {
                 details.add(decoded);
             }
+        }
+
+        if(analysis != null && plan.canListen())
+        {
+            details.add(analysis.summary());
         }
 
         return List.of(new ChannelCardEntry((plan.canListen() ? "Listening: " : "") + title, details,
