@@ -156,6 +156,35 @@ public class DatabaseSettings extends AbstractSettings
     }
 
     /**
+     * AP-fork (ap-3): folder that each backup is also copied to, for example a folder on another disk, a network
+     * share, or a folder that Google Drive or OneDrive synchronizes.  Null when backups aren't copied.
+     */
+    public java.nio.file.Path getBackupCopyDirectory()
+    {
+        String value = Setting.DATABASE_BACKUP_COPY_DIRECTORY.get("");
+
+        if(value == null || value.isBlank())
+        {
+            return null;
+        }
+
+        try
+        {
+            return java.nio.file.Path.of(value.trim());
+        }
+        catch(java.nio.file.InvalidPathException e)
+        {
+            return null;
+        }
+    }
+
+    public void setBackupCopyDirectory(java.nio.file.Path directory)
+    {
+        Setting.DATABASE_BACKUP_COPY_DIRECTORY.put(directory != null ? directory.toString() : "");
+        notifySettingsUpdated();
+    }
+
+    /**
      * Indicates if the event age rule (delete decode events older than a number of days) is enabled.  Enabled by
      * default, because a busy control channel produces many events.
      */

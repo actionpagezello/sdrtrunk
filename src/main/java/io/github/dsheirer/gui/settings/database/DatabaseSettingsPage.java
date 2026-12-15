@@ -379,6 +379,12 @@ public class DatabaseSettingsPage extends SettingsPage
             .defaultValue(retain.valueProperty(), DatabaseSettings.DEFAULT_BACKUP_RETAIN,
                 retain.getValueFactory()::setValue);
 
+        //AP-fork (ap-3)
+        section.addRow("Copy each backup to", mBackupPane.getCopyDirectoryControls())
+            .help("A second copy of every automatic and Back Up Now backup, for example on another disk, a network " +
+                "share, or a folder that Google Drive or OneDrive synchronizes.  The same number of backups is kept " +
+                "there.");
+
         String folder = mBackupPane.getBackupDirectory();
         section.addHelp("Backup folder: " + (folder != null ? folder : "not available"));
         section.addContent(mBackupPane);

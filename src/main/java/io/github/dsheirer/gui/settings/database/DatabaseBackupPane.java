@@ -143,6 +143,47 @@ public class DatabaseBackupPane extends VBox
     }
 
     /**
+     * AP-fork (ap-3): controls for the folder that each backup is also copied to: the folder, Choose and Clear
+     */
+    public HBox getCopyDirectoryControls()
+    {
+        Label folder = new Label();
+        Button choose = new Button("Choose...");
+        Button clear = new Button("Clear");
+        Runnable update = () -> {
+            java.nio.file.Path directory = mSettings.getBackupCopyDirectory();
+            folder.setText(directory != null ? directory.toString() : "Not copied");
+            clear.setDisable(directory == null);
+        };
+        choose.setOnAction(event -> {
+            javafx.stage.DirectoryChooser chooser = new javafx.stage.DirectoryChooser();
+            chooser.setTitle("Folder to copy each backup to");
+            java.nio.file.Path current = mSettings.getBackupCopyDirectory();
+
+            if(current != null && java.nio.file.Files.isDirectory(current))
+            {
+                chooser.setInitialDirectory(current.toFile());
+            }
+
+            java.io.File selected = chooser.showDialog(getScene() != null ? getScene().getWindow() : null);
+
+            if(selected != null)
+            {
+                mSettings.setBackupCopyDirectory(selected.toPath());
+                update.run();
+            }
+        });
+        clear.setOnAction(event -> {
+            mSettings.setBackupCopyDirectory(null);
+            update.run();
+        });
+        update.run();
+        HBox controls = new HBox(8, folder, choose, clear);
+        controls.setAlignment(Pos.CENTER_RIGHT);
+        return controls;
+    }
+
+    /**
      * Folder that holds the backup files, or null when the database isn't available
      */
     public String getBackupDirectory()

@@ -248,6 +248,26 @@ public class BackupManager
             {
                 LOGGER.info("Deleted old database backup [" + deleted + "]");
             }
+
+            //AP-fork (ap-3): second copy in the folder the user chose.  A failure there doesn't fail the backup.
+            Path copyDirectory = mDatabaseSettings.getBackupCopyDirectory();
+
+            if(copyDirectory != null)
+            {
+                try
+                {
+                    Path copy = copyBackup(backup.path(), copyDirectory, mDatabaseSettings.getBackupRetain());
+
+                    if(copy != null)
+                    {
+                        LOGGER.info("Database backup copied to [" + copy + "]");
+                    }
+                }
+                catch(IOException | RuntimeException e)
+                {
+                    LOGGER.warn("Database backup could not be copied to [" + copyDirectory + "] - " + e);
+                }
+            }
         }
 
         mBackupBroadcaster.broadcast(backup);
@@ -942,6 +962,51 @@ public class BackupManager
                     json.has("playlists") ? json.get("playlists").getAsLong() : -1);
             }
         }
+    }
+
+    /**
+     * AP-fork (ap-3): copies a backup file to another folder and keeps no more than the retention count there.  The
+     * file is written under a temporary name and renamed when it is whole, so a program that synchronizes the folder
+     * (e.g. Google Drive) never sees a partial backup.
+     * @param backup file to copy
+     * @param directory to copy it to; created when it doesn't exist
+     * @param retain number of backups to keep in the directory
+     * @return the copy, or null when the directory is the folder that the backup is already in
+     */
+    public static Path copyBackup(Path backup, Path directory, int retain) throws IOException
+    {
+        Path source = backup.toAbsolutePath().normalize();
+        Path target = directory.toAbsolutePath().normalize();
+
+        if(target.equals(source.getParent()))
+        {
+            return null;
+        }
+
+        Files.createDirectories(target);
+        Path copy = target.resolve(source.getFileName().toString());
+        Path partial = target.resolve(source.getFileName() + ".part");
+
+        try
+        {
+            Files.copy(source, partial, StandardCopyOption.REPLACE_EXISTING);
+
+            try
+            {
+                Files.move(partial, copy, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            }
+            catch(AtomicMoveNotSupportedException e)
+            {
+                Files.move(partial, copy, StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        finally
+        {
+            Files.deleteIfExists(partial);
+        }
+
+        applyRetention(target, retain, copy);
+        return copy;
     }
 
     /**

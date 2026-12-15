@@ -382,6 +382,43 @@ public class BackupManagerTest
         }
     }
 
+    /**
+     * AP-fork (ap-3): each backup is copied to a second folder, which keeps the same number of backups
+     */
+    @Test
+    public void backupIsCopiedToASecondFolderWithTheSameRetention() throws Exception
+    {
+        Path backups = mTempDir.resolve("copy-source");
+        Path copies = mTempDir.resolve("copy-target").resolve("sdrtrunk");
+
+        try(CallDatabase database = open(h2()))
+        {
+            long now = System.currentTimeMillis();
+            BackupInfo last = null;
+
+            for(int x = 0; x < 3; x++)
+            {
+                last = BackupManager.writeBackup(database, backups, null, now + x * 60_000L);
+                Path copy = BackupManager.copyBackup(last.path(), copies, 2);
+                assertEquals(copies.toAbsolutePath().normalize().resolve(last.path().getFileName()), copy);
+                assertEquals(Files.size(last.path()), Files.size(copy));
+            }
+
+            List<BackupInfo> copied = BackupManager.list(copies);
+            assertEquals(2, copied.size(), "the same number kept as in the backup folder");
+            assertEquals(last.path().getFileName(), copied.getFirst().path().getFileName(), "newest first");
+
+            try(java.util.stream.Stream<Path> files = Files.list(copies))
+            {
+                assertEquals(2, files.count(), "no partial file left");
+            }
+
+            //The backup folder itself is not a second folder
+            assertNull(BackupManager.copyBackup(last.path(), backups, 2));
+            assertEquals(3, BackupManager.list(backups).size());
+        }
+    }
+
     @Test
     public void scheduleIsDueAfterInterval()
     {

@@ -60,6 +60,8 @@ public enum Setting
     DATABASE_AGE_RULE_ENABLED(Node.DATABASE, "ageoff.age.enabled"),
     DATABASE_BACKUP_INTERVAL(Node.DATABASE, "backup.interval"),
     DATABASE_BACKUP_RETAIN(Node.DATABASE, "backup.retain"),
+    //AP-fork (ap-3): folder that each backup is also copied to
+    DATABASE_BACKUP_COPY_DIRECTORY(Node.DATABASE, "backup.copy.directory"),
     DATABASE_DUPLICATE_DNM_RETENTION(Node.DATABASE, "ageoff.duplicate.dnm.retention"),
     DATABASE_AUDIT_RULE_DAYS(Node.DATABASE, "ageoff.audit.days"),
     DATABASE_AUDIT_RULE_ENABLED(Node.DATABASE, "ageoff.audit.enabled"),

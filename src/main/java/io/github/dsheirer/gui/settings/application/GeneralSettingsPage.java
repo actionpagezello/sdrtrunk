@@ -24,6 +24,9 @@ import io.github.dsheirer.gui.settings.SettingsPageType;
 import io.github.dsheirer.gui.settings.SettingsSection;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.settings.application.ApplicationSettings;
+import io.github.dsheirer.util.StartAtSignIn;
+import io.github.dsheirer.util.ThreadPool;
+import javafx.application.Platform;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
 import javafx.scene.control.Spinner;
@@ -38,6 +41,8 @@ public class GeneralSettingsPage extends SettingsPage
     private ApplicationSettings mApplicationSettings;
     private Spinner<Integer> mTimeoutSpinner;
     private ToggleSwitch mAutomaticDiagnosticMonitoringToggle;
+    private ToggleSwitch mStartAtSignInToggle;
+    private boolean mUpdatingStartAtSignIn;
 
     /**
      * Constructs an instance
@@ -62,6 +67,55 @@ public class GeneralSettingsPage extends SettingsPage
             .defaultValue(getTimeoutSpinner().valueProperty(), ApplicationSettings.DEFAULT_CHANNEL_AUTO_START_TIMEOUT,
                 value -> getTimeoutSpinner().getValueFactory().setValue(value))
             .help("Countdown at application start-up before the channels that are set to auto-start are started.");
+
+        //AP-fork (ap-3): start at sign-in, on an installed copy on Windows
+        if(StartAtSignIn.isSupported())
+        {
+            SettingsSection startup = addSection("Start-up");
+            startup.addRow("Start sdrtrunk when I sign in to Windows", getStartAtSignInToggle())
+                .help("Windows starts this version of sdrtrunk when you sign in.  Each version is installed in its " +
+                    "own folder, so turn this on again in a new version after you install it.");
+        }
+    }
+
+    /**
+     * AP-fork (ap-3): toggle for the Windows Run entry of this installation.  Windows is asked off the JavaFX thread.
+     */
+    private ToggleSwitch getStartAtSignInToggle()
+    {
+        if(mStartAtSignInToggle == null)
+        {
+            mStartAtSignInToggle = new ToggleSwitch();
+            mStartAtSignInToggle.setDisable(true);
+            ThreadPool.CACHED.execute(() -> {
+                boolean enabled = StartAtSignIn.isEnabled();
+                Platform.runLater(() -> {
+                    mStartAtSignInToggle.setSelected(enabled);
+                    mStartAtSignInToggle.setDisable(false);
+                    mStartAtSignInToggle.selectedProperty().addListener((observable, oldValue, selected) -> {
+                        if(mUpdatingStartAtSignIn)
+                        {
+                            return;
+                        }
+
+                        mStartAtSignInToggle.setDisable(true);
+                        ThreadPool.CACHED.execute(() -> {
+                            StartAtSignIn.setEnabled(selected);
+                            boolean now = StartAtSignIn.isEnabled();
+                            Platform.runLater(() -> {
+                                //Show what Windows now holds, which is the old state when the change was refused
+                                mUpdatingStartAtSignIn = true;
+                                mStartAtSignInToggle.setSelected(now);
+                                mUpdatingStartAtSignIn = false;
+                                mStartAtSignInToggle.setDisable(false);
+                            });
+                        });
+                    });
+                });
+            });
+        }
+
+        return mStartAtSignInToggle;
     }
     /**
      * Spinner to select channel auto-start timeout value in range 0-30 seconds.
