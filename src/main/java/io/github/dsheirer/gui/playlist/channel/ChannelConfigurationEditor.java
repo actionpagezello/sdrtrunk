@@ -695,10 +695,30 @@ public abstract class ChannelConfigurationEditor extends Editor<Channel>
             mAliasListComboBox.setDisable(true);
             mAliasListComboBox.setEditable(false);
             mAliasListComboBox.setMaxWidth(Double.MAX_VALUE);
-            mAliasListComboBox.setOnAction(event -> modifiedProperty().set(true));
+            //AP-fork (1.1.0-ap-4): only a different alias list is an edit.  When an alias list is added anywhere in
+            //the playlist the names are re-sorted and this combo box clears and restores its value, firing two
+            //actions without the user touching it; the editor then asked to save a channel nobody had changed.
+            mAliasListComboBox.setOnAction(event -> {
+                if(isAliasListEdit(mAliasListComboBox.getSelectionModel().getSelectedItem(),
+                    getItem() != null ? getItem().getAliasListName() : null))
+                {
+                    modifiedProperty().set(true);
+                }
+            });
         }
 
         return mAliasListComboBox;
+    }
+
+    /**
+     * Indicates if the alias list selected in the editor is an edit of the channel.
+     * @param selected alias list name in the combo box, null while the combo box has no value
+     * @param current alias list name of the channel being edited, or null
+     * @return true when an alias list is selected and it isn't the channel's alias list
+     */
+    static boolean isAliasListEdit(String selected, String current)
+    {
+        return selected != null && !selected.equals(current);
     }
 
     /**
