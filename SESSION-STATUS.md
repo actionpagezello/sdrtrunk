@@ -3,6 +3,23 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-15 12:30 - `1.1.0-ap-4` delivered: the Channels page no longer asks to save an unchanged channel
+
+- **State:** delivered as `logs\ap-1.1.0-ap-4.patch` (2 commits on `015fc6d0`), not yet applied.  ap-3 runs on
+  Cambridge, Somerville and Georgetown (Armen, 12-15 10:29): Hover Listen and right-click Analyze work there.
+- **Bug (Armen, 12-15):** on an NBFM channel, he created channels on the Radio Reference page, went back to Channels,
+  selected a new channel and was asked to save changes he had not made.
+- **Cause, measured:** `AliasModel.addAliasList` adds the name and sorts `aliasListNames()` (the sort is the fork's;
+  upstream only adds).  The sort makes the channel editor's alias list combo box set its value to null and back,
+  firing two actions, and `ChannelConfigurationEditor` marked the channel modified on any action.  Test combo box on
+  the JavaFX of JDK 27: modified in 12 of 12 cases with add + sort, 0 of 12 with add only, 0 of 4 with no selection.
+- **Fix:** `ChannelConfigurationEditor.isAliasListEdit(selected, current)` - an action is an edit only when a name is
+  selected and it differs from the channel's alias list.  Test `ChannelAliasListEditTest` (fails on the old rule).
+- **Not changed, fork code, same symptom by another route:** the NBFM editor's number boxes beside the audio sliders
+  (`commitTextFieldToSlider`) mark the channel modified when the cursor leaves the box, value changed or not, and
+  round the slider to the displayed digits.  Armen had not touched them when he saw the prompt.
+- **Not for upstream:** upstream does not sort the list, so its combo box does not do this.
+
 ## 2026-12-15 10:05 - `1.1.0-ap-3` applied, built and pushed (`6dbe6050`): upstream to `4fbc0c6`, Hover Listen on the Signal Analyzer
 
 - **State 12-15 10:01:** applied on the dev PC (tree `6f48df3a1db5d35da972196745d58ce9b3dfade0`), `gradlew test` passed,

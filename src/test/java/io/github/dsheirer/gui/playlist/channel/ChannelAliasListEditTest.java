@@ -29,7 +29,6 @@ import javafx.collections.transformation.FilteredList;
 import javafx.scene.Scene;
 import javafx.scene.control.ComboBox;
 import javafx.scene.layout.VBox;
-import javafx.stage.Stage;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -72,7 +71,7 @@ public class ChannelAliasListEditTest
     }
 
     /**
-     * Same combo box as the editor, on screen, with the channel's alias list selected.  Every value the combo box
+     * Same combo box as the editor, in a scene, with the channel's alias list selected.  Every value the combo box
      * reports while alias lists are added is collected and judged with the editor's rule.
      */
     @Test
@@ -94,9 +93,12 @@ public class ChannelAliasListEditTest
                 ComboBox<String> comboBox = new ComboBox<>(names);
                 comboBox.setEditable(false);
 
-                Stage stage = new Stage();
-                stage.setScene(new Scene(new VBox(comboBox), 300, 100));
-                stage.show();
+                //In a scene with its skin created, as in the editor.  No window: closing the last window would
+                //shut the JavaFX toolkit down for the tests that follow.
+                VBox root = new VBox(comboBox);
+                new Scene(root, 300, 100);
+                root.applyCss();
+                root.layout();
 
                 String channelAliasList = "Medford";
                 comboBox.getSelectionModel().select(channelAliasList);
@@ -122,7 +124,6 @@ public class ChannelAliasListEditTest
 
                 //The user chooses another list
                 comboBox.getSelectionModel().select("Cambridge");
-                stage.close();
 
                 if(!afterAdds.isEmpty())
                 {

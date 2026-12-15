@@ -5,6 +5,16 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.1.0-ap-4] - 2026-12-15
+
+One fix.  Builds on 1.1.0-ap-3.
+
+### Fixes
+- Channels page: the editor asked "Do you want to save these changes?" for a channel nobody had changed.  It happened
+  after an alias list was added while a channel with an alias list was open, for example by creating channels on the
+  Radio Reference page and then selecting a channel.  Answering Yes or No changed nothing.  The Alias List box now
+  counts as edited only when a different alias list is chosen.
+
 ## [1.1.0-ap-3] - 2026-12-15
 
 Upstream master `4fbc0c6` (eight commits after ap-2, with the Signal Analyzer), Hover Listen rebuilt on the Signal
