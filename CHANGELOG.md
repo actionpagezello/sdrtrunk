@@ -5,6 +5,58 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.1.0-ap-3] - 2026-12-15
+
+Upstream master `4fbc0c6` (eight commits after ap-2, with the Signal Analyzer), Hover Listen rebuilt on the Signal
+Analyzer, three fixes and two new settings.  Builds on 1.1.0-ap-2.  **Install on one machine first.**
+
+### New from upstream
+- **Signal Analyzer (#2991).**  Right-click a signal in the spectrum or waterfall and choose Analyze.  A panel shows
+  what the signal is and offers to play it or add it as a channel.  In the fork its CTCSS and DCS detection use the
+  fork's own detectors.
+- NXDN: better decoding of badly adjusted repeaters (#2972), call events (#2974), event tracking and the
+  encryption field (#2990).
+- MPT-1327: new decoder (#2980).  Message Recording Viewer opens .wav and .iq files and has an MPT-1327 tab (#2975).
+- Database: compacted after a restore; old pre-restore backups age off (#2969).  Web server fix (#2979).
+
+### Hover Listen uses the Signal Analyzer
+- Unchanged: rest the mouse on a signal to hear it.  It plays at once from the Radio Reference listing, nearest
+  first, or as narrowband FM when there is no listing.  The tone, DCS code, NAC, color code or RAN of the
+  transmission names the listing.
+- New: the Signal Analyzer runs behind it when the frequency has no listing, or when the listed decoder has not
+  decoded the transmission after 1.5 seconds.  When it identifies P25 Phase 1 (C4FM or LSM), DMR, NXDN, dPMR or YSF
+  and that is not what is playing, the channel changes to it.  The hover card shows a "Signal Analyzer:" line with
+  what it found.  A trunked control channel is named on the card but not played.
+- A result centered more than 6.25 kHz from the frequency is a neighbouring signal and is not used; the card says so.
+- Removed: the fork's own recognition of P25, DMR and NXDN, and its one-time change from C4FM to LSM.
+- Hover Listen and a right-click Analyze can each run an analysis at the same time.
+
+### Fixes
+- Baseband recorder: a sample above full scale is recorded at full scale.  It was wrapped to the opposite sign, so
+  a recording of a strong signal could not be decoded afterwards.
+- Streaming tab: the error in the log at start-up (ConcurrentModificationException, seen once at Monson).
+- Motorola Type II control channel: a log line every ten minutes, e.g.
+  `Motorola Type II [System/Site/Channel] reception: 25,708 of about 25,715 OSWs decoded in 10 minutes - 0.0% lost`.
+
+### New settings
+- **Settings > General > Start-up: "Start sdrtrunk when I sign in to Windows".**  Shown on an installed copy on
+  Windows.  It belongs to the version it is switched on in: switch it on again in a new version.
+- **Settings > Database > Backups: "Copy each backup to".**  Every automatic and Back Up Now backup is also copied
+  to the folder chosen (another disk, a network share, a Google Drive or OneDrive folder).  The same number of
+  backups is kept there.
+
+### Not in this build
+- Preferring the cleaner copy of a duplicate call.  The choice between copies is made as the second copy starts,
+  while the first is already playing and streaming, so it needs a rule from Armen first.
+- Sample packing (dropped).  Calls with Listen off are still deleted after 1 hour.
+
+### Measured in the workspace (ap-2 against this build, same recordings)
+- State Police Type II control, two Monson recordings: the same number of valid words (21,449 / 31,054).
+- P25 control, two Monson recordings: identical message counts by type.
+- 1,961 unit tests pass.  The application was started once on Linux: database created, window opened.
+- Not tested: Hover Listen with a live tuner, the start at sign-in switch (Windows only), the two settings rows on
+  screen.
+
 ## [1.1.0-ap-2] - 2026-12-12
 
 The fork on upstream master `23af7ae` (21 commits after release 1.1.0), with the Radio Reference agency list fix.

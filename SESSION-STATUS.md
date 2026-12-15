@@ -3,6 +3,31 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-15 09:45 - `1.1.0-ap-3` delivered as `logs\ap-1.1.0-ap-3.patch`: upstream to `4fbc0c6`, Hover Listen on the Signal Analyzer
+
+- On `44f02667` (1.1.0-ap-2).  Armen, 12-15: "you can delete sample packing. Listen off retention can remain at 1
+  hour. Let's build everything else".
+- Upstream `942706b1` (#2969) to `4fbc0c69` (#2991), cherry-picked with `-x`, original subjects.  Only #2991
+  conflicted: `TunerSpectralDisplay` carries both the Hover Listen and the Signal Analysis layers;
+  `module/analyze/CTCSSCandidate` and the DCS candidate in `CandidateFactory` use the fork's
+  `module.decode.nbfm.CTCSSDetector` and `module.decode.dcs` (the fork has no `module.decode.squelch`); upstream's
+  `DCSDecoderTest` and its `DCSDecoder` change are not taken.
+- Hover Listen: `HoverListenAnalysis` (reads an `AnalysisSnapshot`: identified at 0.8, playable protocols,
+  6.25 kHz offset limit, card line); `HoverListenLayer` starts `LiveSignalAnalysis` (20 s) once per hover - at once
+  when unlisted, after 1.5 s when the listed decoder has not confirmed - and replaces the channel through
+  `HoverListenPlan.forAnalyzed`.  Removed `SignalTypeDetector`, `SignalTypeProbe`, `P25ModulationProbe`.
+  `SignalIdentifierProbe` stays (it names the listing).
+- Fixes: `ConversionUtils.convertToSigned16BitSamples(ComplexSamples)` limits; `StreamingView.updateStreamChoices`
+  retries on a start-up `ConcurrentModificationException`; `MotorolaTypeIISymbolProcessor` reception line, enabled
+  by `DecoderFactory` for control channels only (the analyzer's decoder does not log).
+- New: `util.StartAtSignIn` (HKCU Run entry, value `SDRTrunk`, through `reg.exe`) with a switch on the General
+  settings page; `BackupManager.copyBackup` and `DatabaseSettings.getBackupCopyDirectory()` with a row on the
+  Database settings page.
+- Not built: cleaner copy of a duplicate call (needs a rule; `DuplicateCallDetector` flags the later copy within
+  25 ms of its start, live).
+- Workspace: fork branch `ap3-work`; ap-2 classes for comparison in `/home/claude/w/verify/build`.
+- Next: the same Hover Listen rework rebased onto upstream master as the new #2861.
+
 ## 2026-12-12 16:15 - `1.1.0-ap-2` delivered as `logs\ap-1.1.0-ap-2.patch`: the fork on upstream master `23af7ae`, database included
 
 - On `7ca7b6fa` (1.1.0-ap-1).  Armen, 12-12: "take the rest of the upstream. fix hover listen and the radio reference
