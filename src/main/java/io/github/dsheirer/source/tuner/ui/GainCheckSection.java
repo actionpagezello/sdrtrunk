@@ -54,6 +54,9 @@ public class GainCheckSection extends TunerSection
     private final Label mNoiseLabel = new Label("-");
     private final Label mSignalLabel = new Label("-");
     private final Button mGainCheckButton = new Button("Gain Check...");
+    //Gain comparison test (temporary)
+    private final Button mGainCompareButton = new Button("Compare (test)...");
+    private GainComparisonWindow mCompareWindow;
     private final Timeline mTimeline;
     private GainCheckWindow mWindow;
     private int mLastSetting = Integer.MIN_VALUE;
@@ -84,9 +87,12 @@ public class GainCheckSection extends TunerSection
         mSignalLabel.setTooltip(new Tooltip("How far the strongest signals in the tuner's bandwidth are above the " +
             "noise floor."));
         mGainCheckButton.setOnAction(e -> openGainCheck());
+        mGainCompareButton.setOnAction(e -> openGainComparison());
+        mGainCompareButton.setTooltip(new Tooltip("Test feature: one longer sweep that shows what Gain Check, the " +
+            "Optimize Gain rule and decoding would each pick"));
 
         addRow("Status", mStatusLabel, mGainCheckButton);
-        addRow("Peak", mPeakLabel);
+        addRow("Peak", mPeakLabel, mGainCompareButton);
         addRow("At Full Scale", mClippedLabel);
         addRow("Noise Floor", mNoiseLabel);
         addRow("Strongest Signals", mSignalLabel);
@@ -132,6 +138,7 @@ public class GainCheckSection extends TunerSection
         TunerController controller = getController();
         GainSteps steps = mGainSteps.get();
         mGainCheckButton.setDisable(controller == null || steps == null);
+        mGainCompareButton.setDisable(controller == null || steps == null);
         mGainCheckButton.setTooltip(new Tooltip(steps == null ? "Gain Check isn't available for this tuner" :
             "Step through the gain settings, measure each and recommend one (1-2 minutes; the tuner's channels hear " +
                 "the gain changes)"));
@@ -170,6 +177,7 @@ public class GainCheckSection extends TunerSection
             mGainCheckButton.setDisable(true);
             mGainCheckButton.setTooltip(new Tooltip("Gain Check needs the tuner to be receiving: start a channel on " +
                 "this tuner first"));
+            mGainCompareButton.setDisable(true);
         }
         else
         {
@@ -221,6 +229,30 @@ public class GainCheckSection extends TunerSection
     {
         mStatusLabel.setText(text);
         mStatusLabel.setStyle(style);
+    }
+
+    /**
+     * Gain comparison test (temporary)
+     */
+    private void openGainComparison()
+    {
+        Tuner tuner = mTuner.get();
+        GainSteps steps = mGainSteps.get();
+
+        if(tuner == null || tuner.getTunerController() == null || steps == null)
+        {
+            return;
+        }
+
+        if(mCompareWindow != null && mCompareWindow.isShowing())
+        {
+            mCompareWindow.toFront();
+            return;
+        }
+
+        mCompareWindow = new GainComparisonWindow(getScene() != null ? getScene().getWindow() : null,
+            tuner.getPreferredName(), steps, tuner, mChannels);
+        mCompareWindow.show();
     }
 
     private void openGainCheck()

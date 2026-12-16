@@ -944,6 +944,19 @@ public class ProcessingChain implements Listener<ChannelEvent>
     }
 
     /**
+     * AP-fork (gain comparison test, temporary): adds the listener to receive the messages of all modules.
+     */
+    public void addMessageListener(Listener<IMessage> listener)
+    {
+        mMessageBroadcaster.addListener(listener);
+    }
+
+    public void removeMessageListener(Listener<IMessage> listener)
+    {
+        mMessageBroadcaster.removeListener(listener);
+    }
+
+    /**
      * Adds the listener to receive decode events from all modules.
      */
     public void addDecodeEventListener(Listener<IDecodeEvent> listener)

@@ -176,7 +176,7 @@ public class GainSweep
      * the noise in every one of 4 measurements and steady to within 3 dB, the strongest if there are several.  A
      * conventional P25 or DMR channel, or a control channel too weak or fading, isn't picked.
      */
-    private GainCheckReference.Candidate chooseReference() throws InterruptedException
+    GainCheckReference.Candidate chooseReference() throws InterruptedException
     {
         if(mCandidates.isEmpty())
         {
