@@ -3,6 +3,41 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-16 12:20 - `1.1.0-ap-3-gaintest` delivered: Gain Check and Optimize Gain compared on one sweep (TEMPORARY)
+
+- **Temporary test build on its own branch `gaintest` (base `015fc6d0`), not part of `ap-1.0`.**  To be removed once
+  the data is in (Armen, 12-16).  It does not contain the ap-4 save prompt fix (`logs\ap-1.1.0-ap-4.patch`, still
+  unapplied, still on `015fc6d0`).  Patch: `logs\ap-1.1.0-ap-3-gaintest.patch`.
+- **Why:** control channel rows fade on several systems (Monson 12-13: P25 control channels sharing a clipped RTL
+  with the MSP carrier).  Neither gain tool measures decoding.  Armen wants to know which of the two is more accurate
+  and whether combining them is better.
+- **What:** tuner editor, Signal Level section, button "Compare (test)..." beside Peak.  One sweep of every gain
+  setting, 1.5 s settle + 8 s measured.  The first two noise floor estimates of each setting make the Gain Check's
+  `StepResult` and the optimizer's `StepMeasurement` as each makes them alone; the whole 8 s gives samples at full
+  scale, peak and valid messages a second for each standard channel on the tuner (sync loss, dropped sample, stuff
+  bit and empty timeslot messages not counted).  Channel rotation and the centre frequency are held, as Optimize
+  Gain does.
+- **Four picks, each scored (overload, decoding as a share of the channel's best rate, settings below the noise
+  floor setting):** Gain Check (`GainSweep.recommend`, unchanged); Optimizer rule (`GainOptimizer.choose` through
+  `gain.GainOptimizerRule`, his file untouched - it sees every setting and does not re-measure a noisy choice);
+  Decoding (highest setting without overload where every counted channel is at 97% or more of its best rate; a
+  channel is counted at 5 messages a second or more at its best setting); Combined (optimizer's choice, raised to
+  the noise floor setting, capped by overload, decoding and the 30-minute history; says "NO SETTING SATISFIES BOTH"
+  when the floor is above the cap).
+- **Nothing is applied by the sweep.**  "Apply Selected Setting" applies the selected row and logs who picked it.
+- **Log:** lines start `Gain comparison [<tuner>]:` - started, the table with one line a setting, the four picks
+  with scores, applied / put back.
+- **Files:** new `source/tuner/ui/GainComparison.java`, `GainComparisonWindow.java`,
+  `source/tuner/gain/GainOptimizerRule.java`, test `GainComparisonTest` (18); touched `GainCheckSection` (button),
+  `GainSweep.chooseReference` (package-private), `ProcessingChain.addMessageListener/removeMessageListener`.
+  To remove: delete the three new files and the test, revert the three touched files.
+- **Not tested:** on Windows, with a real tuner, or with real decoders.  Tested on a simulated tuner only.
+- **Scoring afterwards (point 3, weak channels):** from the log at the setting he ran - calls and signal on the weak
+  channels; the sweep cannot see them.
+- **Same day:** #2883 merged upstream (`b0caa32d`); #2884 rebased as `logs\pr-typeii-noise-reduction-v3.patch` (tree
+  `ac6c1dc8...`, adds `config.setNoiseReduction(...)` to `getTrafficDecodeConfiguration()`), not yet applied;
+  Dennis answered "Sounds good!" to the #2861 rework plan; upstream #2996 (web alias search) not taken yet.
+
 ## 2026-12-15 10:05 - `1.1.0-ap-3` applied, built and pushed (`6dbe6050`): upstream to `4fbc0c6`, Hover Listen on the Signal Analyzer
 
 - **State 12-15 10:01:** applied on the dev PC (tree `6f48df3a1db5d35da972196745d58ce9b3dfade0`), `gradlew test` passed,
