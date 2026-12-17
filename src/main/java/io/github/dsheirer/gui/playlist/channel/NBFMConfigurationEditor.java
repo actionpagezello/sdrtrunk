@@ -145,6 +145,8 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
     private Spinner<Integer> mMaxCallDurationSpinner;
 
     private boolean mLoadingConfiguration = false;
+    //AP-fork (1.1.0-ap-4): a number box is applied to its slider only when its text was changed
+    private final NumberBoxEdits mNumberBoxEdits = new NumberBoxEdits();
 
     private SourceConfigurationEditor mSourceConfigurationEditor;
     private AuxDecoderConfigurationEditor mAuxDecoderConfigurationEditor;
@@ -556,7 +558,11 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
 
         // Commit on focus loss
         field.focusedProperty().addListener((obs, wasFocused, isFocused) -> {
-            if(!isFocused)
+            if(isFocused)
+            {
+                mNumberBoxEdits.entered(field);
+            }
+            else
             {
                 commitTextFieldToSlider(field, slider, suffix, format);
             }
@@ -567,9 +573,17 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
 
     /**
      * Parses the numeric value from a text field and updates the associated slider.
+     *
+     * AP-fork (1.1.0-ap-4): only when the text was changed.  Leaving a box, or pressing Enter in it, without changing
+     * it used to mark the channel as modified and round the slider to the number displayed.
      */
     private void commitTextFieldToSlider(TextField field, Slider slider, String suffix, String format)
     {
+        if(!mNumberBoxEdits.isEdited(field))
+        {
+            return;
+        }
+
         try
         {
             String text = field.getText().trim();
@@ -595,6 +609,8 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
             // Revert to current slider value on parse failure
             field.setText(String.format(format, slider.getValue()) + suffix);
         }
+
+        mNumberBoxEdits.applied(field);
     }
 
     private VBox createInputGainSection()
@@ -651,17 +667,27 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
         mInputGainField.setMaxWidth(120);
         mInputGainField.setStyle("-fx-font-size: 11px;");
         mInputGainField.setOnAction(event -> {
-            commitTextFieldToSlider(mInputGainField, mInputGainSlider, "x", "%.1f");
-            // Re-format with dB display
-            double v = mInputGainSlider.getValue();
-            mInputGainField.setText(String.format("%.1fx (%.1f dB)", v, 20.0 * Math.log10(v)));
+            //AP-fork (1.1.0-ap-4): only when the text was changed - see commitTextFieldToSlider()
+            if(mNumberBoxEdits.isEdited(mInputGainField))
+            {
+                commitTextFieldToSlider(mInputGainField, mInputGainSlider, "x", "%.1f");
+                // Re-format with dB display
+                double v = mInputGainSlider.getValue();
+                mInputGainField.setText(String.format("%.1fx (%.1f dB)", v, 20.0 * Math.log10(v)));
+                mNumberBoxEdits.applied(mInputGainField);
+            }
         });
         mInputGainField.focusedProperty().addListener((obs2, wasFocused, isFocused) -> {
-            if(!isFocused)
+            if(isFocused)
+            {
+                mNumberBoxEdits.entered(mInputGainField);
+            }
+            else if(mNumberBoxEdits.isEdited(mInputGainField))
             {
                 commitTextFieldToSlider(mInputGainField, mInputGainSlider, "x", "%.1f");
                 double v = mInputGainSlider.getValue();
                 mInputGainField.setText(String.format("%.1fx (%.1f dB)", v, 20.0 * Math.log10(v)));
+                mNumberBoxEdits.applied(mInputGainField);
             }
         });
         GridPane.setConstraints(mInputGainField, 2, 0);
@@ -1314,6 +1340,8 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
             mMaxCallDurationSpinner.setDisable(false);
         }
 
+        //AP-fork (1.1.0-ap-4): the numbers just loaded are not edits, also in a box that has the cursor
+        mNumberBoxEdits.loaded();
         mLoadingConfiguration = false;
     }
 
