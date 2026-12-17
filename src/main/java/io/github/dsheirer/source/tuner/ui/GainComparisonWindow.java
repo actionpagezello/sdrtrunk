@@ -80,6 +80,8 @@ public class GainComparisonWindow extends Stage
     private GainComparison.Result mResult;
     private List<GainComparison.Step> mMeasured = new ArrayList<>();
     private TunerSignalMonitor.History mHistory;
+    private List<String> mControlNames = new ArrayList<>();
+    private Map<String,Long> mFrequencies = new java.util.HashMap<>();
     private int mOriginalIndex = -1;
     private int mPreviousIndex = -1;
 
@@ -133,7 +135,7 @@ public class GainComparisonWindow extends Stage
                 {
                     setStyle("");
                 }
-                else if(item.isOverloaded())
+                else if(mResult != null ? mResult.context().overloaded(item) : item.isOverloaded())
                 {
                     setStyle("-fx-background-color: #f5cdcd;");
                 }
@@ -253,7 +255,7 @@ public class GainComparisonWindow extends Stage
 
     private String messageRates(GainComparison.Step step)
     {
-        List<String> counted = GainComparison.countedChannels(mMeasured);
+        List<String> counted = mResult != null ? mResult.countedChannels() : List.of();
         StringBuilder sb = new StringBuilder();
 
         for(Map.Entry<String,Double> entry : step.messageRates().entrySet())
@@ -275,7 +277,7 @@ public class GainComparisonWindow extends Stage
             return "";
         }
 
-        double share = GainComparison.decodeShare(mResult.steps(), step);
+        double share = GainComparison.decodeShare(mResult.context(), step);
         return Double.isNaN(share) ? "-" : String.format("%.0f%%", 100.0 * share);
     }
 
@@ -321,12 +323,20 @@ public class GainComparisonWindow extends Stage
                 source.getNoiseFloorEstimator() == controller.getNoiseFloorEstimator())
             {
                 String name = channel.getName();
+                long frequency = source.getActiveTunerChannel() != null ?
+                    source.getActiveTunerChannel().getFrequency() : 0;
                 sources.add(new GainComparison.MessageSource()
                 {
                     @Override
                     public String name()
                     {
                         return name;
+                    }
+
+                    @Override
+                    public long frequency()
+                    {
+                        return frequency;
                     }
 
                     @Override
@@ -382,9 +392,27 @@ public class GainComparisonWindow extends Stage
         mProgressLabel.setText("Looking for a control channel...");
         List<GainComparison.MessageSource> sources = findSources(controller);
         GainLadder ladder = controller.getGainLadder();
+        List<GainCheckReference.Candidate> candidates = GainCheckReference.find(mChannels.get(),
+            controller.getNoiseFloorEstimator());
+        mControlNames = new ArrayList<>();
+
+        for(GainCheckReference.Candidate candidate : candidates)
+        {
+            mControlNames.add(candidate.name());
+        }
+
+        mFrequencies = new java.util.HashMap<>();
+
+        for(GainComparison.MessageSource source : sources)
+        {
+            if(source.frequency() > 0)
+            {
+                mFrequencies.put(source.name(), source.frequency());
+            }
+        }
+
         GainComparison comparison = new GainComparison(mSteps, controller.getNoiseFloorEstimator(),
-            controller.getSignalMonitor(), GainCheckReference.find(mChannels.get(),
-            controller.getNoiseFloorEstimator()), () -> mTuner.getChannelSourceManager().getTunerChannels(),
+            controller.getSignalMonitor(), candidates, () -> mTuner.getChannelSourceManager().getTunerChannels(),
             () -> ladder != null ? ladder.getOverloadCount() : 0, sources);
         mComparison = comparison;
         StringBuilder names = new StringBuilder();
@@ -469,7 +497,8 @@ public class GainComparisonWindow extends Stage
 
         String reference = comparison.getReference() != null ? comparison.getReference().name() : null;
         mMeasured = new ArrayList<>(steps);
-        mResult = GainComparison.compare(steps, mOriginalIndex, mHistory, reference, comparison.getSurvivors());
+        mResult = GainComparison.compare(steps, mOriginalIndex, mHistory, reference, comparison.getSurvivors(),
+            mControlNames, mFrequencies);
         mTable.refresh();
         updateApply();
         StringBuilder sb = new StringBuilder();
@@ -478,7 +507,7 @@ public class GainComparisonWindow extends Stage
         if(own != null)
         {
             sb.append("YOUR SETTING: ").append(own.label()).append(" - ")
-                .append(GainComparison.score(steps, own, mResult.floorIndex()).describe()).append("\n\n");
+                .append(GainComparison.score(mResult.context(), own, mResult.floorIndex()).describe()).append("\n\n");
         }
 
         for(GainComparison.Pick pick : mResult.picks())
@@ -499,7 +528,8 @@ public class GainComparisonWindow extends Stage
             .append(reference != null ? reference : "none").append(".");
         mText.setText(sb.toString());
         mText.positionCaret(0);
-        LOG.info("Gain comparison [" + mTunerName + "]: control channel for the Gain Check: " +
-            (reference != null ? reference : "none") + GainComparison.describe(mResult));
+        LOG.info("Gain comparison [" + mTunerName + "]: gaintest-2, control channel for the Gain Check: " +
+            (reference != null ? reference : "none") + ", control channels by decoder: " +
+            (mControlNames.isEmpty() ? "none" : String.join(", ", mControlNames)) + GainComparison.describe(mResult));
     }
 }

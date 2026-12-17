@@ -156,15 +156,43 @@ public class GainComparisonTest
         assertEquals(2, counter.count());
     }
 
+    private static final List<String> CONTROLS = List.of(NAME);
+
+    private static GainComparison.Context context(List<GainComparison.Step> steps)
+    {
+        return GainComparison.context(steps, CONTROLS);
+    }
+
     @Test
-    void aChannelIsCountedWhenItDecodesContinuouslyAtItsBestSetting()
+    void aControlChannelIsCountedWhenItDecodes()
     {
         List<GainComparison.Step> steps = strongCarrier();
-        assertEquals(List.of(NAME), GainComparison.countedChannels(steps));
-        assertEquals(1.0, GainComparison.decodeShare(steps, steps.get(4)), 1E-9);
-        assertEquals(33.0 / 40.0, GainComparison.decodeShare(steps, steps.get(7)), 1E-9);
-        assertTrue(GainComparison.decodesFully(steps, steps.get(6)));
-        assertFalse(GainComparison.decodesFully(steps, steps.get(7)));
+        GainComparison.Context context = context(steps);
+        assertEquals(List.of(NAME), context.counted());
+        assertEquals(1.0, GainComparison.decodeShare(context, steps.get(4)), 1E-9);
+        assertEquals(33.0 / 40.0, GainComparison.decodeShare(context, steps.get(7)), 1E-9);
+    }
+
+    /**
+     * gaintest-1 counted a conventional channel that had transmissions during the sweep, and then scored the
+     * settings where nobody spoke 0% for it (12-16: Somerville, Paxton, Monson).
+     */
+    @Test
+    void aBusyConventionalChannelIsNotCounted()
+    {
+        List<GainComparison.Step> steps = new ArrayList<>();
+
+        for(GainComparison.Step step : strongCarrier())
+        {
+            Map<String,Double> rates = new LinkedHashMap<>(step.messageRates());
+            //As Chelsea Police at Somerville on 12-16: decodes at most settings, at whatever rate the traffic gives
+            rates.put("Chelsea Police", new double[]{0, 6.2, 4.2, 7.2, 16.2, 28.7, 14.4, 19.6, 0, 36.2}[step.index()]);
+            steps.add(new GainComparison.Step(step.ours(), step.optimizer(), step.window(), rates, 8.0));
+        }
+
+        assertEquals(List.of(NAME), GainComparison.context(steps, CONTROLS).counted());
+        //A channel that decodes steadily is counted without being a control channel by its decoder
+        assertEquals(List.of(NAME), GainComparison.context(steps, List.of()).counted());
     }
 
     @Test
@@ -178,23 +206,27 @@ public class GainComparisonTest
                 8.0));
         }
 
-        assertTrue(GainComparison.countedChannels(steps).isEmpty());
-        assertTrue(Double.isNaN(GainComparison.decodeShare(steps, steps.get(3))));
-        assertEquals(-1, GainComparison.decodePick(steps).index());
-        //and decoding then stops nothing
-        assertTrue(GainComparison.decodesFully(steps, steps.get(7)));
+        GainComparison.Context context = context(steps);
+        assertTrue(context.counted().isEmpty());
+        assertTrue(Double.isNaN(GainComparison.decodeShare(context, steps.get(3))));
+        assertEquals(-1, GainComparison.decodePick(context).index());
     }
 
     @Test
-    void decodingPicksTheHighestSettingThatDecodesFullyWithoutOverload()
+    void decodingPicksTheNoiseFloorSettingWhenDecodingIsGoodThere()
     {
-        assertEquals(6, GainComparison.decodePick(strongCarrier()).index());
+        //Decoding is within 92% of the best from setting 2 to setting 6; the noise floor setting 4 is inside
+        GainComparison.Context context = context(strongCarrier());
+        int[] window = GainComparison.decodeWindow(context);
+        assertEquals(2, window[0]);
+        assertEquals(6, window[2]);
+        assertEquals(4, GainComparison.decodePick(context).index());
     }
 
     @Test
     void noiseFloorSettingIsWhereTheNoiseHasRisenThreeDecibels()
     {
-        assertEquals(4, GainComparison.noiseFloorIndex(strongCarrier()));
+        assertEquals(4, GainComparison.noiseFloorIndex(context(strongCarrier())));
     }
 
     @Test
@@ -242,40 +274,75 @@ public class GainComparisonTest
         assertTrue(choice.message().contains("continuous signal"), choice.message());
     }
 
+    /**
+     * The optimizer's rule is silent when an idle channel shares the tuner (22 of 30 tuners on 12-16).  On the
+     * control channels alone it chooses.
+     */
     @Test
-    void combinedRaisesTheOptimizerChoiceToTheNoiseFloorSetting()
+    void theOptimizerRuleOnTheControlChannelsAloneIsNotSilencedByAnIdleChannel()
+    {
+        TunerChannel idle = new TunerChannel(855_000_000L, 12_500);
+        List<GainComparison.Step> steps = new ArrayList<>();
+        List<GainOptimizer.StepMeasurement> all = new ArrayList<>();
+
+        for(GainComparison.Step step : strongCarrier())
+        {
+            Map<TunerChannel,Double> ratios = new java.util.HashMap<>(step.optimizer().ratios());
+            ratios.put(idle, 0.2);
+            GainOptimizer.StepMeasurement measurement = new GainOptimizer.StepMeasurement(step.index(), ratios,
+                step.optimizer().peak(), step.optimizer().overloaded(), step.optimizer().uncertainty());
+            all.add(measurement);
+            steps.add(new GainComparison.Step(step.ours(), measurement, step.window(), step.messageRates(), 8.0));
+        }
+
+        Set<TunerChannel> survivors = new LinkedHashSet<>(List.of(CONTROL, idle));
+        assertFalse(GainOptimizerRule.choose(all, survivors, String::valueOf).chose());
+        GainOptimizerRule.Choice control = GainComparison.controlChoice(context(steps), survivors,
+            List.of(CONTROL.getFrequency()));
+        assertEquals(3, control.step(), control.message());
+        //No control channel among the optimizer's channels: no choice to give
+        assertEquals(null, GainComparison.controlChoice(context(steps), survivors, List.of(1L)));
+    }
+
+    @Test
+    void combinedRaisesTheControlChannelChoiceToTheNoiseFloorSetting()
     {
         List<GainComparison.Step> steps = strongCarrier();
-        GainOptimizerRule.Choice optimizer = new GainOptimizerRule.Choice(3, 29.6, 30, 0.5, "");
-        GainComparison.Pick pick = GainComparison.combinedPick(steps, 5, history(0, -25, 20 * MINUTE), optimizer);
+        GainOptimizerRule.Choice control = new GainOptimizerRule.Choice(3, 29.6, 30, 0.5, "9.0 dB.");
+        GainComparison.Pick pick = GainComparison.combinedPick(context(steps), 5, history(0, -25, 20 * MINUTE),
+            control);
         assertEquals(4, pick.index(), pick.explanation());
+        assertTrue(pick.explanation().contains("Raised to the noise floor setting"), pick.explanation());
     }
 
     @Test
-    void combinedKeepsAnOptimizerChoiceBetweenFloorAndCeiling()
+    void combinedKeepsAControlChannelChoiceAboveTheNoiseFloorSetting()
     {
         List<GainComparison.Step> steps = strongCarrier();
-        GainOptimizerRule.Choice optimizer = new GainOptimizerRule.Choice(5, 30, 30, 0.5, "");
-        assertEquals(5, GainComparison.combinedPick(steps, 5, history(0, -25, 20 * MINUTE), optimizer).index());
+        GainOptimizerRule.Choice control = new GainOptimizerRule.Choice(6, 30, 30, 0.5, "18.0 dB.");
+        assertEquals(6, GainComparison.combinedPick(context(steps), 5, history(0, -12, 20 * MINUTE), control).index());
     }
 
     @Test
-    void combinedStopsBelowTheSettingsThatLoseDecoding()
+    void combinedNeverPicksAnOverloadedSetting()
     {
         List<GainComparison.Step> steps = strongCarrier();
-        //The optimizer's two-second view chose 7, where the peak was still under its limit
-        GainOptimizerRule.Choice optimizer = new GainOptimizerRule.Choice(7, 30, 30, 0.5, "");
-        GainComparison.Pick pick = GainComparison.combinedPick(steps, 5, history(0, -25, 20 * MINUTE), optimizer);
-        assertEquals(6, pick.index(), pick.explanation());
+        //Setting 8 clips
+        GainOptimizerRule.Choice control = new GainOptimizerRule.Choice(8, 30, 30, 0.5, "24.0 dB.");
+        GainComparison.Pick pick = GainComparison.combinedPick(context(steps), 5, history(0, -12, 20 * MINUTE),
+            control);
+        assertEquals(7, pick.index(), pick.explanation());
+        assertTrue(pick.explanation().contains("Limited to"), pick.explanation());
     }
 
     @Test
     void combinedFollowsTheHistory()
     {
         List<GainComparison.Step> steps = strongCarrier();
-        GainOptimizerRule.Choice optimizer = new GainOptimizerRule.Choice(6, 30, 30, 0.5, "");
+        GainOptimizerRule.Choice control = new GainOptimizerRule.Choice(6, 30, 30, 0.5, "18.0 dB.");
         //The tuner overloaded at its own setting 5 over the last 20 minutes: nothing above 4
-        GainComparison.Pick pick = GainComparison.combinedPick(steps, 5, history(1.5, -0.1, 20 * MINUTE), optimizer);
+        GainComparison.Pick pick = GainComparison.combinedPick(context(steps), 5, history(1.5, -0.1, 20 * MINUTE),
+            control);
         assertEquals(4, pick.index(), pick.explanation());
     }
 
@@ -284,34 +351,134 @@ public class GainComparisonTest
     {
         List<GainComparison.Step> steps = strongCarrier();
         //Overloaded in the history at setting 3: only 0 to 2 are allowed, below the noise floor setting 4
-        GainComparison.Pick pick = GainComparison.combinedPick(steps, 3, history(1.5, -0.1, 20 * MINUTE), null);
+        GainComparison.Pick pick = GainComparison.combinedPick(context(steps), 3, history(1.5, -0.1, 20 * MINUTE),
+            null);
         assertEquals(2, pick.index(), pick.explanation());
         assertTrue(pick.explanation().contains("NO SETTING SATISFIES BOTH"), pick.explanation());
     }
 
     @Test
-    void combinedStartsFromTheNoiseFloorSettingWithoutAnOptimizerChoice()
+    void combinedIsTheNoiseFloorSettingWithoutAControlChannelChoice()
     {
         List<GainComparison.Step> steps = strongCarrier();
-        GainOptimizerRule.Choice failed = new GainOptimizerRule.Choice(-1, Double.NaN, 3, 0.5, "");
-        assertEquals(4, GainComparison.combinedPick(steps, 5, history(0, -25, 20 * MINUTE), failed).index());
+        GainOptimizerRule.Choice failed = new GainOptimizerRule.Choice(-1, Double.NaN, 3, 0.5, "too weak");
+        assertEquals(4, GainComparison.combinedPick(context(steps), 5, history(0, -25, 20 * MINUTE), failed).index());
+        assertEquals(4, GainComparison.combinedPick(context(steps), 5, history(0, -25, 20 * MINUTE), null).index());
+    }
+
+    /**
+     * gaintest-1's combination fell to the lowest gain whenever no setting passed every test, decoding included, and
+     * picked settings that decoded nothing (12-16: Summit 800 setting 1, Paxton RSP1B LNA 9).  Now only overload at
+     * every allowed setting sends it there.
+     */
+    @Test
+    void combinedIsTheLowestGainOnlyWhenEverySettingOverloads()
+    {
+        List<GainComparison.Step> steps = new ArrayList<>();
+
+        for(int x = 0; x < 6; x++)
+        {
+            //As Monson 23140980 on 12-16: samples at full scale at every setting
+            steps.add(step(x, -50 + x, 20, 0.0, 47.0 + 10 * x, x == 0 ? 34 : 2));
+        }
+
+        GainComparison.Pick pick = GainComparison.combinedPick(context(steps), 0, history(20.8, 0, 30 * MINUTE), null);
+        assertEquals(0, pick.index(), pick.explanation());
+        assertTrue(pick.explanation().contains("attenuator"), pick.explanation());
     }
 
     @Test
     void scoreSaysOverloadDecodingLossAndHowFarBelowTheNoiseFloorSetting()
     {
         List<GainComparison.Step> steps = strongCarrier();
-        GainComparison.Score low = GainComparison.score(steps, steps.get(2), 4);
+        GainComparison.Context context = context(steps);
+        GainComparison.Score low = GainComparison.score(context, steps.get(2), 4);
         assertFalse(low.overloaded());
         assertEquals(2, low.stepsBelowFloor());
         assertTrue(low.decodesFully());
-        GainComparison.Score lossy = GainComparison.score(steps, steps.get(7), 4);
+        GainComparison.Score lossy = GainComparison.score(context, steps.get(7), 4);
         assertFalse(lossy.overloaded());
         assertFalse(lossy.decodesFully());
         assertTrue(lossy.describe().contains("LOSS"), lossy.describe());
-        GainComparison.Score clipped = GainComparison.score(steps, steps.get(8), 4);
+        GainComparison.Score clipped = GainComparison.score(context, steps.get(8), 4);
         assertTrue(clipped.overloaded());
         assertTrue(clipped.describe().startsWith("OVERLOAD"), clipped.describe());
+        //An 8 second count within a few percent of the best is not a loss (gaintest-1 said LOSS at 96%)
+        assertTrue(new GainComparison.Score(false, false, 0.94, 0).decodesFully());
+    }
+
+    /**
+     * The Paxton RSP1B sweep of 12-16 (LNA 9 down to LNA 0), as logged.  The noise floor leaps 12.9 dB from LNA 5 to
+     * LNA 4 while the signals rise 6.5 dB and no sample is at full scale; decoding is whole only at LNA 5.
+     */
+    private static List<GainComparison.Step> paxtonRsp1b()
+    {
+        double[] noise = {-84.5, -75.8, -74.8, -72.7, -69.6, -56.7, -50.8, -45.4, -46.6, -45.9};
+        double[] signal = {5.1, 22.3, 27.3, 32.1, 34.6, 28.2, 24.1, 19.3, 19.8, 19.8};
+        double[] peak = {-38.9, -30.5, -25.0, -19.3, -13.2, -7.9, -2.8, -0.0, -0.0, -0.0};
+        int[] events = {0, 0, 0, 0, 0, 0, 58, 227, 298, 231};
+        String[] names = {"MSP Troop C Analog", "MSP Analog Athol", "Worcester Simulcast", "Cambridge Simulcast",
+            "Boston City Simulcast", "RISCON East Simulcast"};
+        double[][] rates = {
+            {30.1, 31.2, 31.0, 31.0, 31.5, 31.6, 32.0, 31.9, 32.1, 31.6},
+            {0.0, 14.2, 30.9, 31.6, 30.5, 30.5, 21.8, 2.7, 4.9, 3.7},
+            {36.0, 39.4, 39.2, 39.8, 39.2, 39.1, 39.4, 39.7, 39.7, 39.1},
+            {0.0, 7.5, 18.8, 15.5, 18.3, 12.4, 10.0, 4.9, 5.8, 4.6},
+            {0.0, 37.9, 40.2, 40.2, 39.9, 39.4, 37.1, 31.4, 30.6, 35.3},
+            {0.0, 0.1, 24.4, 37.3, 39.7, 19.3, 1.4, 0.1, 0.0, 0.1}};
+        List<GainComparison.Step> steps = new ArrayList<>();
+
+        for(int x = 0; x < noise.length; x++)
+        {
+            Map<String,Double> each = new LinkedHashMap<>();
+
+            for(int n = 0; n < names.length; n++)
+            {
+                each.put(names[n], rates[n][x]);
+            }
+
+            steps.add(new GainComparison.Step(new GainSweep.StepResult(x, "LNA " + (9 - x), noise[x], signal[x],
+                peak[x], 0.0, events[x], 0.5, Double.NaN), null,
+                new TunerSignalMonitor.Reading(1_000_000, 0.0, peak[x], events[x]), each, 8.0));
+        }
+
+        return steps;
+    }
+
+    @Test
+    void aNoiseFloorJumpIsAFrontEndOverload()
+    {
+        List<GainComparison.Step> steps = paxtonRsp1b();
+        //LNA 9 to LNA 8 is +8.7 dB of noise, but the signals rise 25.9 dB: that is gain, not overload
+        assertEquals(5, GainComparison.frontEndOverloadIndex(steps));
+        GainComparison.Context context = GainComparison.context(steps, List.of());
+        assertFalse(steps.get(5).isOverloaded(), "no sample at full scale and no tuner report at LNA 4");
+        assertTrue(context.overloaded(steps.get(5)));
+        assertFalse(context.overloaded(steps.get(4)));
+        assertEquals(-1, GainComparison.frontEndOverloadIndex(strongCarrier()));
+    }
+
+    @Test
+    void paxtonSweepPicksTheOneSettingThatDecodesEveryControlChannel()
+    {
+        List<GainComparison.Step> steps = paxtonRsp1b();
+        GainComparison.Context context = GainComparison.context(steps, List.of("MSP Troop C Analog",
+            "MSP Analog Athol"));
+        assertEquals(6, context.counted().size(), context.counted().toString());
+        //Noise floor setting LNA 6; decoding is whole only at LNA 5
+        assertEquals(3, GainComparison.noiseFloorIndex(context));
+        int[] window = GainComparison.decodeWindow(context);
+        assertEquals(4, window[0]);
+        assertEquals(4, window[2]);
+        GainComparison.Pick pick = GainComparison.decodePick(context);
+        assertEquals(4, pick.index(), pick.explanation());
+        //His setting that day, LNA 4: a loss and a front end overload
+        GainComparison.Score score = GainComparison.score(context, steps.get(5), 3);
+        assertFalse(score.decodesFully());
+        assertTrue(score.describe().startsWith("OVERLOAD (noise floor jump)"), score.describe());
+        //The combination never goes above the jump, and no longer falls to LNA 9
+        GainComparison.Pick combined = GainComparison.combinedPick(context, 5, history(0, -8, 30 * MINUTE), null);
+        assertEquals(3, combined.index(), combined.explanation());
     }
 
     @Test
@@ -319,7 +486,7 @@ public class GainComparisonTest
     {
         List<GainComparison.Step> steps = strongCarrier();
         GainComparison.Result result = GainComparison.compare(steps, 5, history(0, -25, 20 * MINUTE), NAME,
-            new LinkedHashSet<>(List.of(CONTROL)));
+            new LinkedHashSet<>(List.of(CONTROL)), CONTROLS, Map.of(NAME, CONTROL.getFrequency()));
         assertEquals(4, result.picks().size());
         assertEquals("Gain Check", result.picks().get(0).name());
         //The Gain Check's own recommendation, from the same results
@@ -333,13 +500,18 @@ public class GainComparisonTest
         assertEquals(GainSweep.recommend(ours, 5, history(0, -25, 20 * MINUTE), NAME).index(),
             result.picks().get(0).index());
         assertEquals(3, result.picks().get(1).index());
-        assertEquals(6, result.picks().get(2).index());
-        assertEquals(4, result.picks().get(3).index());
+        assertEquals(4, result.picks().get(2).index());
+        //The optimizer's rule on the control channel chose 3; raised to the noise floor setting 4
+        assertEquals(4, result.picks().get(3).index(), result.picks().get(3).explanation());
         assertEquals(4, result.floorIndex());
+        assertEquals(-1, result.jumpIndex());
         String text = GainComparison.describe(result);
         assertTrue(text.contains("Optimizer rule: 9.0 dB"), text);
-        assertTrue(text.contains("Decoding: 18.0 dB"), text);
+        assertTrue(text.contains("Decoding: 12.0 dB"), text);
+        assertTrue(text.contains("MSP Control (854.9375 MHz)"), text);
         assertTrue(text.contains("MSP Control 33.0 msg/s"), text);
+        //Every channel's ratio at every setting, the control channels starred
+        assertTrue(text.contains("ratios [854.9375*=30.0]"), text);
         assertTrue(text.contains("24.0 dB:") && text.contains("OVERLOAD"), text);
     }
 
@@ -440,6 +612,7 @@ public class GainComparisonTest
         GainComparison.MessageSource source = new GainComparison.MessageSource()
         {
             public String name() { return "Simulated control"; }
+            public long frequency() { return 100_360_000L; }
             public void addListener(Listener<IMessage> listener) { listeners.add(listener); }
             public void removeListener(Listener<IMessage> listener) { listeners.remove(listener); }
         };
@@ -485,11 +658,13 @@ public class GainComparisonTest
             assertTrue(measured.get(3).messageRates().get("Simulated control") < 16, measured.toString());
 
             GainComparison.Result result = GainComparison.compare(measured, 1, history(0, -31, 30 * MINUTE),
-                "Simulated control", comparison.getSurvivors());
+                "Simulated control", comparison.getSurvivors(), List.of("Simulated control"),
+                Map.of("Simulated control", 100_360_000L));
             String text = GainComparison.describe(result);
             assertEquals(List.of("Simulated control"), result.countedChannels(), text);
-            //Decoding: the highest setting that decodes fully without overload
-            assertEquals(2, result.picks().get(2).index(), text);
+            //Decoding: full at the two middle settings only
+            assertTrue(result.picks().get(2).index() == 1 || result.picks().get(2).index() == 2, text);
+            assertTrue(text.contains("100.3600*="), text);
             //No pick is the clipped setting
             for(GainComparison.Pick pick : result.picks())
             {
