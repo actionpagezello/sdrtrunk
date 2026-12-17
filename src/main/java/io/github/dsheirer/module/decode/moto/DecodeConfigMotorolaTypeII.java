@@ -251,7 +251,8 @@ public class DecodeConfigMotorolaTypeII extends TrunkedVoiceDecodeConfiguration
     {
         if(mDigitalVoice)
         {
-            //Same as a P25 Phase 1 channel
+            //Same rates as a P25 Phase 1 channel.  No channel filter is offered here either, so the P25 decoder
+            //applies its own baseband filter.
             return new ChannelSpecification(24000.0, 12500, 5750.0, 6500.0);
         }
 

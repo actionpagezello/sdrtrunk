@@ -343,6 +343,7 @@ class MotorolaTypeIITrafficChannelManagerTest
         assertEquals(parent.getBandplanType(), config.getBandplanType());
         assertEquals(parent.getAnalogDeemphasis(), config.getAnalogDeemphasis());
         assertEquals(parent.getTrafficChannelPoolSize(), config.getTrafficChannelPoolSize());
+        assertEquals(parent.getSite(), config.getSite());
     }
 
     private static DecodeConfigMotorolaTypeII decodeConfiguration(Channel trafficChannel)
@@ -615,6 +616,7 @@ class MotorolaTypeIITrafficChannelManagerTest
     {
         DecodeConfigMotorolaTypeII config = new DecodeConfigMotorolaTypeII();
         config.setNoiseReduction(NoiseReduction.GENTLE);
+        config.setSite(3);
         config.setMaximumCallSeconds(75);
         config.setGraphicEQEnabled(true);
         double[] gains = new double[20];
@@ -627,6 +629,7 @@ class MotorolaTypeIITrafficChannelManagerTest
         DecodeConfigMotorolaTypeII traffic =
             (DecodeConfigMotorolaTypeII)harness.mStartedChannels.get(0).getDecodeConfiguration();
         assertEquals(NoiseReduction.GENTLE, traffic.getNoiseReduction());
+        assertEquals(3, traffic.getSite());
         assertEquals(75, traffic.getMaximumCallSeconds());
         assertTrue(traffic.isGraphicEQEnabled());
         assertEquals(4.0, traffic.getGraphicEQBandGains()[3]);
