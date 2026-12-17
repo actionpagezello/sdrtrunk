@@ -3,6 +3,44 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-16 23:55 - `1.1.0-ap-3-gaintest-2` delivered: per-channel ratios logged, three faults of gaintest-1 fixed (TEMPORARY)
+
+- **Patch:** `logs\ap-1.1.0-ap-3-gaintest-2.patch`, 2 commits on the `gaintest` branch (`6c3f3da`).  Still temporary.
+- **gaintest-1 results, 12-16, 30 sweeps on Summit 800, Cambridge, Paxton, Monson, Somerville** (logs in the chat,
+  re-scored from the raw tables):
+  - 12 tuners carry steady control channels.  On 8 decoding is flat over a wide range of settings.  The four where
+    the setting matters: **Paxton RSP1B** at LNA 4 decoded 49% (RISCON East 19 of 40 msg/s, Cambridge Simulcast 12 of
+    19), whole only at LNA 5; **Summit 800 Airspy** good only from 7 to 10 (best 8, his 10 = 94%, collapse at 11);
+    **Monson `16531039`** at 0.0 dB 87%, full from 0.9 dB; **Monson `23140980`** 47% of samples at full scale at 0.0 dB
+    and up to 100% above, P25 controls decode only at 0.0 dB - no gain setting fixes it (attenuator or filter).
+  - **Optimizer rule: no pick on 22 of 30** (16 conventional-only tuners, 6 with control channels: an idle or weak
+    channel is its worst channel).  Where it picked it was never wrong by decoding, and at Paxton it alone was right
+    (LNA 5; Gain Check LNA 6 = 82%).  **Gain Check always picked**, fine on the 8 easy tuners.
+  - **Front end overload without clipping:** Summit 10 to 11 noise +18.1 dB with signals +2.3 dB, Paxton RSP1B LNA 5 to
+    LNA 4 +12.9 dB with +6.5 dB; decoding collapses there with 0% of samples at full scale.  Neither tool tests it.
+  - Our rule 4 is the optimizer's method on one channel: on the logged control channel column it gives LNA 6 at
+    Paxton and 9 at Summit, the Gain Check's picks.  His accuracy comes from following the worst of all channels.
+- **Faults of gaintest-1:** Combined fell to the lowest gain when no setting passed every test (Summit: 1, 0%);
+  the 97% decoding bar failed good settings (8 second counts vary a few percent); conventional channels with
+  traffic during the sweep were counted and scored 0%.
+- **gaintest-2:**
+  - Each setting's log line has every channel's (S+N)/N: `ratios [853.4500*=12.3 ...]`, `*` = counted control
+    channel.  Purpose: replay the optimizer's rule on a filtered channel list offline.
+  - Counted channels: control channels by decoder (`GainCheckReference.find`) plus channels whose median message
+    rate over the settings without overload is 5 a second or more and 60% or more of their best.
+  - `frontEndOverloadIndex`: noise floor up 7 dB or more in one setting and 5 dB or more beyond the rise of the
+    strongest signals; that setting and all above count as overload (`OVERLOAD (noise floor jump)`).
+  - Decoding pick: the window around the best-decoding setting within 92% of it; the noise floor setting when it is
+    inside, else the nearer edge.  LOSS below 90% of best.
+  - Combined: the optimizer's rule on the counted control channels only (`controlChoice`), raised to the noise
+    floor setting; the noise floor setting when there is no control channel or no choice; never at an overloaded
+    setting, never above the history's ceiling; lowest gain only when every allowed setting overloads.  Decoding
+    plays no part in it, so decoding scores it.
+  - Replayed the 30 logged sweeps through the new rules (without control names or per-channel ratios, which
+    gaintest-1 did not log): Paxton RSP1B jump at LNA 4, decoding pick LNA 5; Summit jump at 11, decoding pick 7.
+- **Open:** whether Combined's control-channel rule beats both tools - needs gaintest-2 sweeps.  Suggested first
+  check: Paxton RSP1B LNA 4 to LNA 5 and watch RISCON East / Cambridge Simulcast.
+
 ## 2026-12-16 12:20 - `1.1.0-ap-3-gaintest` delivered: Gain Check and Optimize Gain compared on one sweep (TEMPORARY)
 
 - **Temporary test build on its own branch `gaintest` (base `015fc6d0`), not part of `ap-1.0`.**  To be removed once
