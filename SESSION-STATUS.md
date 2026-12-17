@@ -3,6 +3,26 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-17 18:00 - `1.1.0-ap-4` extended again: upstream to `0fa951b` and the NBFM number boxes; `logs\ap-1.1.0-ap-4-v3.patch`, not applied
+
+- **State:** `logs\ap-1.1.0-ap-4-v3.patch` (8 commits on `015fc6d0`) replaces `-v2` and the first ap-4 patch: the
+  same three commits plus the five below.  Armen asked for these to be added (12-17 17:17); still not to be built
+  until he says.  `ap-1.0` is still `015fc6d0`.
+- **Upstream, now content of master `0fa951b`:** `060fd54` (#2996 web alias search) and `0fa951b` (#3015 analyzer
+  power lines) cherry-picked, no conflicts.  `b0caa32` (#2883, the fork's own digital voice PR as merged) was compared
+  file by file with the fork's copy: the only differences that are not fork additions are
+  `config.setSite(mDecodeConfig.getSite())` in `MotorolaTypeIITrafficChannelManager.getTrafficDecodeConfiguration()`,
+  its test line and one comment.  Those are taken in a fork commit.  The traffic channel's site number is read by
+  nothing (only the control channel's decoder state uses it), so this changes no behaviour.
+- **#3015 and the fork:** it changes only private methods of `SignalHeuristics` and adds `PowerLineDetector`.  Hover
+  Listen reads the best protocol and the FINGERPRINT and VOICE results; its PLAYABLE protocols get no new PSK score
+  (the pi/4 pair that LSM makes is deliberately not scored, C4FM makes it too).  Gain Check uses none of it.
+- **NBFM number boxes (`NumberBoxEdits`, new):** `commitTextFieldToSlider` ran on every focus loss and Enter, set the
+  slider to the parsed (rounded) text and marked the channel modified.  A box is now applied only when its text
+  differs from what it showed when the cursor entered it, or since it was last applied or loaded.  The gain box has
+  its own two listeners and gets the same check.  `NumberBoxEditsTest` (5) tests the rule; the editor itself is not
+  built in a test (it needs a PlaylistManager and TunerManager), so **not seen on screen**.
+
 ## 2026-12-17 17:30 - `1.1.0-ap-4` extended with three Zello changes; delivered as `logs\ap-1.1.0-ap-4-v2.patch`, not applied
 
 - **State:** `logs\ap-1.1.0-ap-4-v2.patch` (3 commits on `015fc6d0`) replaces `logs\ap-1.1.0-ap-4.patch`: the same

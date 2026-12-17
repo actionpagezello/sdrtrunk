@@ -7,8 +7,16 @@ counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is
 
 ## [1.1.0-ap-4] - 2026-12-17
 
-The Channels page save prompt, and three Zello changes from Zello support's answers of 2026-12-17.  Builds on
-1.1.0-ap-3.
+The Channels page save prompt, three Zello changes from Zello support's answers of 2026-12-17, and upstream master
+`0fa951b` (three commits after ap-3).  Builds on 1.1.0-ap-3.
+
+### New from upstream
+- Web interface: the To and From search boxes on the Calls and Events pages also match alias names, and Calls has a
+  Talker alias box (#2996).
+- Signal Analyzer: tells BPSK, QPSK, 8PSK, pi/4 QPSK and MSK apart and measures the carrier frequency of a PSK signal
+  to a fraction of a Hertz (#3015).  Hover Listen plays the same things as before.
+- Motorola Type II digital voice: upstream merged the fork's own feature (#2883).  The one difference is taken: a
+  traffic channel now carries the site number of its control channel.
 
 ### Zello
 - A command could be lost without a trace.  Java's WebSocket refuses a send that begins while the previous one is
@@ -33,6 +41,9 @@ The Channels page save prompt, and three Zello changes from Zello support's answ
   after an alias list was added while a channel with an alias list was open, for example by creating channels on the
   Radio Reference page and then selecting a channel.  Answering Yes or No changed nothing.  The Alias List box now
   counts as edited only when a different alias list is chosen.
+- NBFM channel editor: clicking into a number box beside an audio slider (gain, cutoff, squelch and the others) and
+  then clicking away asked to save as well, and moved the slider to the rounded number shown in the box.  A number
+  box is now applied only when its text was changed.
 
 ## [1.1.0-ap-3] - 2026-12-15
 
