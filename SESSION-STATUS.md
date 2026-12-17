@@ -3,6 +3,48 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-17 17:30 - `1.1.0-ap-4` extended with three Zello changes; delivered as `logs\ap-1.1.0-ap-4-v2.patch`, not applied
+
+- **State:** `logs\ap-1.1.0-ap-4-v2.patch` (3 commits on `015fc6d0`) replaces `logs\ap-1.1.0-ap-4.patch`: the same
+  two commits plus one Zello commit.  Armen asked for the changes to be made but not built yet.  `ap-1.0` is still
+  `015fc6d0`.
+- **Source:** Zello support (Antwan) answered the Nov 5 email on 12-17.  A, B, C: drops on Zello's side (other
+  customers' connections dropped at the same moments, probably their load balancer); reconnect sooner, 1 to 3 s for a
+  single dropped channel, keep the 9 per minute cap and the longer backoff.  D: network drop at the machine, 18
+  channels, all reconnected.  E "channel busy": the client logged stop_stream seq 1550 and Zello never received it;
+  make each send complete before the next and log send failures.  F "bad mid": corrects their 10-03 answer - on a
+  start_stream it means the stream did not start (probably a stream id conflict on their side), retry once after a
+  short delay; on a stop_stream still "already closed".  G "failed to stop stream": the reply to stop seq 3292, sent
+  without a seq; that connection stalled about 18 s; treat as closed (the fork already does).
+- **1. Sends one at a time (`ZelloSendQueue`, new).**  The fork called `sendText`/`sendBinary` and ignored the
+  returned future.  JDK `WebSocketImpl` fails a text or binary send with `IllegalStateException("Send pending")` when
+  the previous one has not completed (read in the JDK 27 source).  Measured with a real `java.net.http.WebSocket`
+  against a local server (`/home/claude/h/zello/live`, not in the repo): server stalled 3 s, 400 large packets then a
+  stop_stream - sent directly, 314 packets and the stop_stream were refused and the server never got the stop;
+  through the queue, 0 refused, the stop arrived, 314 stale packets discarded.  On a healthy connection, two threads
+  sending 20,000 messages each as fast as they could: 3,066 audio and 3,243 commands refused.  **Not proven** that
+  this is what lost seq 1550: real audio packets are about 100 bytes, so a stall has to last tens of seconds before a
+  send stays pending, and the two-thread case is a narrow window at real rates.  The new `send_failed` log line is
+  what will show whether sends fail in the field.
+- **2. Reconnect (`ZelloProtocolUtil.isQuickReconnect`, `getReconnectBaseMs`).**  First attempt 1 to 3 s, then 15, 30,
+  60, 120 s.  One quick attempt per channel per minute.  Measured on the 12-16 logs of Somerville, Paxton, Monson and
+  Cambridge: 68 of 88 drop events were one channel, 17 were 2 to 4 channels, three were network drops of 7, 17 and 30
+  channels spread over 19 to 26 s.  So a quick attempt gives way to the usual wait when more than 3 channels dropped
+  in 30 s (`ZelloConnectRateLimiter.noteDisconnect`), or quick attempts against a dead network would spend the 9 per
+  minute budget.  Same logs: a second `reconnect_scheduled` within 1 s of the first on 20 disconnects (Monson 14 of
+  19) - the second call replaced the first with the next backoff.  A reconnect that is already waiting is now left
+  alone.
+- **3. "bad mid" on start (`handleStartStreamFailure`).**  One retry after `BAD_MID_START_RETRY_MS` (500 ms, my choice
+  of "short delay"; Zello gave no figure).  The stream stays active meanwhile so audio is held (up to 30 frames).  A
+  segment that ends before the retry cancels it and is not counted as a ghost stream.
+- **Tests:** `ZelloSendQueueTest` (9), `ZelloStartRetryTest` (5), additions to `ZelloProtocolUtilTest` and
+  `ZelloConnectRateLimiterTest`.  `ZelloBroadcasterTimingTest` now sets `glass.platform=Headless` like the other
+  JavaFX tests (it failed when run without a display).
+- **Not tested:** against Zello's servers, or in the running app.
+- **Also 12-17:** comment posted on upstream #2948 (Gain Check vs gain optimizer data, offer to merge); #2861 and
+  #2884 rebased, 5 of 5 checks passed, waiting on Dennis; upstream `0fa951b` (#3015 analyzer power lines) changes
+  nothing the fork's Hover Listen or Gain Check call.  The `gaintest` branch is still temporary.
+
 ## 2026-12-15 12:30 - `1.1.0-ap-4` delivered: the Channels page no longer asks to save an unchanged channel
 
 - **State:** delivered as `logs\ap-1.1.0-ap-4.patch` (2 commits on `015fc6d0`), not yet applied.  ap-3 runs on

@@ -43,6 +43,9 @@ public class ZelloBroadcasterTimingTest
     @BeforeAll
     public static void initJavaFx()
     {
+        //Same toolkit as the other JavaFX tests, so this class also runs on a machine without a display
+        System.setProperty("glass.platform", "Headless");
+
         try
         {
             Platform.startup(() -> {});

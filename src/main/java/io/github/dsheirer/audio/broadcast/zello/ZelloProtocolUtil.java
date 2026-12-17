@@ -63,7 +63,8 @@ public final class ZelloProtocolUtil
      * this does not do; matching the string is what {@link #isTransientStreamError(String)} already does.
      *
      * <p>Note that "bad mid" can ALSO answer a start_stream, where it is a genuine start failure. The
-     * origin-command check for start_stream therefore runs before this one.
+     * origin-command check for start_stream therefore runs before this one.  Zello Support corrected the
+     * 2026-10-03 answer for that case on 2026-12-17 - see {@link #BAD_MID_START_RETRY_MS}.
      */
     private static final Set<String> ALREADY_CLOSED_STREAM_ERRORS = Set.of(
         "bad mid",
@@ -86,6 +87,42 @@ public final class ZelloProtocolUtil
     private static final Set<String> SESSION_ERRORS = Set.of(
         "unable to decrypt"
     );
+
+    /**
+     * AP-fork (1.1.0-ap-4): reconnect timing.
+     *
+     * Zello support (2026-12-17), on connections their own side dropped (WebSocket close 1006, other clients dropped
+     * at the same moment): reconnecting automatically is right, and the first reconnect of a dropped channel can be
+     * tried after 1 to 3 seconds in place of 15 to 20, keeping the longer backoff for repeat failures and the machine's
+     * limit of 9 new connections a minute (ZelloConnectRateLimiter, which every connection attempt passes through).
+     *
+     * So the first attempt after a working session is quick, and the attempts after it wait 15 s, 30 s, 60 s and then
+     * 120 s as before.  A channel gets one quick attempt in any QUICK_RECONNECT_REARM_MS: a channel that connects and
+     * drops again at once would otherwise reconnect every 1 to 3 seconds and use the whole machine's budget.
+     *
+     * The quick attempt is for a single dropped channel.  When more than QUICK_RECONNECT_MAX_DROPS channels of this
+     * machine dropped within QUICK_RECONNECT_DROP_WINDOW_MS it is the machine's own network, and quick attempts
+     * against a network that is still down would only spend the connection budget the channels need once it returns,
+     * so those channels wait the 15 to 20 seconds they always did.  Measured on the 2026-12-16 logs of Somerville,
+     * Paxton, Monson and Cambridge: 68 of 88 drop events were one channel, 17 were 2 to 4 channels, and the three
+     * network drops were 7, 17 and 30 channels, each spread over 19 to 26 seconds.
+     */
+    public static final long QUICK_RECONNECT_MIN_MS = 1000;
+    public static final long QUICK_RECONNECT_SPREAD_MS = 2000;
+    public static final long QUICK_RECONNECT_REARM_MS = 60000;
+    public static final int QUICK_RECONNECT_MAX_DROPS = 3;
+    public static final long QUICK_RECONNECT_DROP_WINDOW_MS = 30000;
+    public static final long RECONNECT_INTERVAL_MS = 15000;
+    public static final long MAX_RECONNECT_INTERVAL_MS = 120000;
+
+    /**
+     * AP-fork (1.1.0-ap-4): how long to wait before resending a start_stream that the server answered with "bad mid".
+     *
+     * Zello support corrected their 2026-10-03 answer on 2026-12-17: on a start_stream, "bad mid" means the stream did
+     * not start, most likely because of a stream id conflict on their side, and the client should retry once after a
+     * short delay.  On a stop_stream it still means the stream was already closed.
+     */
+    public static final long BAD_MID_START_RETRY_MS = 500;
 
     /** Minimum backoff when the server rejects start_stream with channel busy. */
     private static final int CHANNEL_BUSY_BACKOFF_MS = 750;
@@ -131,6 +168,41 @@ public final class ZelloProtocolUtil
     public static boolean isTransientStreamError(String errorMsg)
     {
         return errorMsg != null && TRANSIENT_STREAM_ERRORS.contains(errorMsg);
+    }
+
+    /**
+     * AP-fork (1.1.0-ap-4): true when a reconnect is the quick one: the first attempt since the session last worked,
+     * and no quick attempt in the last QUICK_RECONNECT_REARM_MS.
+     *
+     * @param attempt number of reconnects already scheduled since the session last worked: 0 for the first
+     * @param nowMs current time
+     * @param lastQuickMs time of this channel's last quick reconnect, or 0 for none
+     */
+    public static boolean isQuickReconnect(int attempt, long nowMs, long lastQuickMs)
+    {
+        return attempt <= 0 && (lastQuickMs <= 0 || nowMs - lastQuickMs >= QUICK_RECONNECT_REARM_MS);
+    }
+
+    /**
+     * AP-fork (1.1.0-ap-4): wait before a reconnect that is not the quick one, without jitter: 15 s for the first two
+     * attempts (the first only when it could not be quick), then 30 s, 60 s and 120 s.
+     *
+     * @param attempt number of reconnects already scheduled since the session last worked: 0 for the first
+     */
+    public static long getReconnectBaseMs(int attempt)
+    {
+        int doublings = Math.min(Math.max(attempt - 1, 0), 3);
+        return Math.min(RECONNECT_INTERVAL_MS * (1L << doublings), MAX_RECONNECT_INTERVAL_MS);
+    }
+
+    /**
+     * AP-fork (1.1.0-ap-4): true when a failed start_stream is worth one more try - see BAD_MID_START_RETRY_MS.
+     *
+     * @param errorMsg error string from the server, or null
+     */
+    public static boolean isRetryableStartError(String errorMsg)
+    {
+        return "bad mid".equals(errorMsg);
     }
 
     /**

@@ -46,9 +46,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class ZelloSharedConnection
 {
     private static final Logger mLog = LoggerFactory.getLogger(ZelloSharedConnection.class);
-    private static final long RECONNECT_INTERVAL_MS = 15000;
     private static final long RECONNECT_JITTER_MS = 5000;
-    private static final long MAX_RECONNECT_INTERVAL_MS = 120000; // 2-minute cap
     private static final long KEEPALIVE_INTERVAL_MS = 30000;
     private static final int KEEPALIVE_MISSED_ACK_THRESHOLD = 3;
     private static final long CONNECTION_TIMEOUT_MS = 45000;
@@ -67,6 +65,8 @@ public class ZelloSharedConnection
     private final AtomicInteger mSequence = new AtomicInteger(1);
     private final AtomicInteger mSessionEpoch = new AtomicInteger(0);
     private final AtomicInteger mReconnectAttempts = new AtomicInteger(0);
+    //AP-fork (1.1.0-ap-4): time of the last quick reconnect - see ZelloProtocolUtil.isQuickReconnect()
+    private volatile long mLastQuickReconnectMs = 0;
 
     private ScheduledFuture<?> mReconnectFuture;
     private ScheduledFuture<?> mKeepaliveFuture;
@@ -82,6 +82,45 @@ public class ZelloSharedConnection
 
     // Maps stream_id to channel name for routing stream events
     private final ConcurrentHashMap<Long, String> mStreamIdToChannel = new ConcurrentHashMap<>();
+
+    //AP-fork (1.1.0-ap-4): every send goes through the queue of the current WebSocket - see ZelloSendQueue.
+    private static final long AUDIO_SEND_FAILURE_LOG_MS = 5000;
+    private final Object mSendQueueLock = new Object();
+    private ZelloSendQueue mSendQueue;
+    private final AtomicInteger mAudioSendFailures = new AtomicInteger(0);
+    private volatile long mAudioSendFailureLoggedMs = 0;
+    private final ZelloSendQueue.Listener mSendListener = new ZelloSendQueue.Listener()
+    {
+        @Override
+        public void sendFailed(String description, boolean audio, Throwable error)
+        {
+            String reason = error.getClass().getSimpleName() + (error.getMessage() != null ? ": " + error.getMessage() : "");
+
+            if(!audio)
+            {
+                mLog.warn("[Pool] Zello send failed - {} was not sent: {}", description, reason);
+                return;
+            }
+
+            int failures = mAudioSendFailures.incrementAndGet();
+            long now = System.currentTimeMillis();
+
+            if(now - mAudioSendFailureLoggedMs >= AUDIO_SEND_FAILURE_LOG_MS)
+            {
+                mAudioSendFailureLoggedMs = now;
+                mAudioSendFailures.addAndGet(-failures);
+                mLog.warn("[Pool] Zello send failed - {} audio packets were not sent (last: {}): {}", failures,
+                    description, reason);
+            }
+        }
+
+        @Override
+        public void audioDiscarded(int count)
+        {
+            mLog.warn("[Pool] Zello connection was slow to send - {} audio packets waited more than {} ms and were " +
+                "not sent", count, ZelloSendQueue.MAX_AUDIO_AGE_MS);
+        }
+    };
 
     public ZelloSharedConnection(String wsUrl, String networkName, String username, String password)
     {
@@ -209,26 +248,56 @@ public class ZelloSharedConnection
     }
 
     /**
-     * Sends a text message through the shared WebSocket.
+     * AP-fork (1.1.0-ap-4): the send queue of a WebSocket.  A new connection gets a new queue, and whatever was still
+     * waiting for the old connection is discarded.
      */
-    public void sendText(String text)
+    private ZelloSendQueue sendQueue(WebSocket webSocket)
     {
-        WebSocket ws = mWebSocket;
-        if(ws != null)
+        synchronized(mSendQueueLock)
         {
-            ws.sendText(text, true);
+            ZelloSendQueue queue = mSendQueue;
+
+            if(queue == null || queue.getWebSocket() != webSocket)
+            {
+                if(queue != null)
+                {
+                    queue.close();
+                }
+
+                queue = new ZelloSendQueue(webSocket, mSendListener);
+                mSendQueue = queue;
+            }
+
+            return queue;
         }
     }
 
     /**
-     * Sends a binary message through the shared WebSocket.
+     * Sends a text message through the shared WebSocket, after any send that is still going out.
+     * @param text JSON of the command
+     * @param description for the log, e.g. "stop_stream seq=1550 channel=x".  Never the command text: a logon carries
+     * the password.
      */
-    public void sendBinary(ByteBuffer data)
+    public void sendText(String text, String description)
     {
         WebSocket ws = mWebSocket;
         if(ws != null)
         {
-            ws.sendBinary(data, true);
+            sendQueue(ws).sendText(text, description);
+        }
+    }
+
+    /**
+     * Sends a binary message through the shared WebSocket, after any send that is still going out.
+     * @param data audio packet
+     * @param description for the log, e.g. "audio stream_id=12345"
+     */
+    public void sendBinary(ByteBuffer data, String description)
+    {
+        WebSocket ws = mWebSocket;
+        if(ws != null)
+        {
+            sendQueue(ws).sendBinary(data, description);
         }
     }
 
@@ -333,7 +402,7 @@ public class ZelloSharedConnection
         logon.addProperty("password", mPassword);
         logon.addProperty("platform_name", "Gateway");
 
-        mWebSocket.sendText(mGson.toJson(logon), true);
+        sendText(mGson.toJson(logon), "logon seq=" + seq);
         mLog.debug("[Pool] Logon sent with {} channels: {}", channels.size(), channels);
     }
 
@@ -365,9 +434,23 @@ public class ZelloSharedConnection
     {
         if(mStopped.get()) return;
         int attempt = mReconnectAttempts.getAndIncrement();
-        long base = Math.min(RECONNECT_INTERVAL_MS * (1L << Math.min(attempt, 3)),
-            MAX_RECONNECT_INTERVAL_MS);
-        long jitter = ThreadLocalRandom.current().nextLong(RECONNECT_JITTER_MS);
+        long now = System.currentTimeMillis();
+        long base;
+        long jitter;
+
+        //AP-fork (1.1.0-ap-4): the first reconnect after a working session is tried after 1 to 3 seconds
+        if(ZelloProtocolUtil.isQuickReconnect(attempt, now, mLastQuickReconnectMs))
+        {
+            mLastQuickReconnectMs = now;
+            base = ZelloProtocolUtil.QUICK_RECONNECT_MIN_MS;
+            jitter = ThreadLocalRandom.current().nextLong(ZelloProtocolUtil.QUICK_RECONNECT_SPREAD_MS);
+        }
+        else
+        {
+            base = ZelloProtocolUtil.getReconnectBaseMs(attempt);
+            jitter = ThreadLocalRandom.current().nextLong(RECONNECT_JITTER_MS);
+        }
+
         long delay = base + jitter;
         mLog.warn("[Pool] Scheduling reconnect in {}ms (attempt {})", delay, attempt + 1);
 
@@ -432,7 +515,7 @@ public class ZelloSharedConnection
             ka.addProperty("command", "keepalive");
             int seq = mSequence.getAndIncrement();
             ka.addProperty("seq", seq);
-            mWebSocket.sendText(mGson.toJson(ka), true);
+            sendText(mGson.toJson(ka), "keepalive seq=" + seq);
         }
         catch(Exception e)
         {

@@ -93,6 +93,36 @@ public class ZelloConnectRateLimiterTest
         assertMaxPerWindow(slots, 9, 60_000);
     }
 
+    /**
+     * AP-fork (1.1.0-ap-4): channels that dropped are counted over a period, so one dropped channel can be told from
+     * the machine's network going down.
+     */
+    @Test
+    void testRecentDisconnectsAreCounted()
+    {
+        AtomicLong clock = new AtomicLong(1_000_000);
+        ZelloConnectRateLimiter limiter = new ZelloConnectRateLimiter(clock::get, 9, 60_000);
+        assertEquals(0, limiter.getRecentDisconnects(30_000));
+
+        limiter.noteDisconnect();
+        assertEquals(1, limiter.getRecentDisconnects(30_000), "One dropped channel");
+
+        //Somerville 2026-12-16: 30 channels dropped over 26 seconds
+        for(int x = 0; x < 29; x++)
+        {
+            clock.addAndGet(900);
+            limiter.noteDisconnect();
+        }
+
+        assertEquals(30, limiter.getRecentDisconnects(30_000));
+
+        clock.addAndGet(29_500);
+        assertEquals(1, limiter.getRecentDisconnects(30_000), "Only the last is still within 30 seconds");
+
+        clock.addAndGet(1_000);
+        assertEquals(0, limiter.getRecentDisconnects(30_000));
+    }
+
     private static void assertMaxPerWindow(List<Long> slots, int max, long window)
     {
         List<Long> sorted = new ArrayList<>(slots);

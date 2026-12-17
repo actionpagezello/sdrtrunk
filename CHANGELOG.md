@@ -5,9 +5,28 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
-## [1.1.0-ap-4] - 2026-12-15
+## [1.1.0-ap-4] - 2026-12-17
 
-One fix.  Builds on 1.1.0-ap-3.
+The Channels page save prompt, and three Zello changes from Zello support's answers of 2026-12-17.  Builds on
+1.1.0-ap-3.
+
+### Zello
+- A command could be lost without a trace.  Java's WebSocket refuses a send that begins while the previous one is
+  still going out, and the fork did not check.  A stop_stream lost this way leaves the stream open, and the next
+  transmission on the channel is refused with "channel busy".  Every command and audio packet now waits for the send
+  before it, on both Zello Work and Friends & Family, and with the shared WebSocket pool.
+- A send that fails is logged: `Zello send failed - stop_stream seq=1550 stream_id=... was not sent: <reason>`, with a
+  `ZELLO INCIDENT ... event=send_failed` line.  Failed audio packets are counted and logged at most every 5 seconds.
+- When a connection stalls, audio that waited more than half a second is dropped, not sent in a burst when the
+  connection recovers (`event=audio_discarded`).  Commands are never dropped.
+- The first reconnect of a dropped channel is tried after 1 to 3 seconds (was 15 to 20).  Later attempts wait 15, 30,
+  60 and 120 seconds as before, and the machine's limit of 9 new connections a minute still applies.  A channel gets
+  one quick reconnect a minute.  When more than 3 channels of the machine dropped within 30 seconds it is the
+  machine's network, and those channels wait the 15 to 20 seconds they always did.
+- One disconnect no longer counts as two reconnect attempts.  The close and the error of the same socket each asked
+  for a reconnect, and the second replaced the first with the next, longer wait.
+- A start_stream answered with "bad mid" is sent once more after half a second.  Before, the rest of that
+  transmission was not streamed.  A second "bad mid" gives up as before.
 
 ### Fixes
 - Channels page: the editor asked "Do you want to save these changes?" for a channel nobody had changed.  It happened

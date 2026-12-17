@@ -68,7 +68,7 @@ public class ZelloBroadcaster extends AbstractZelloBroadcaster<ZelloConfiguratio
         int seq = nextSequence();
         cmd.addProperty("seq", seq);
         trackPendingCommand(seq, "keepalive");
-        getWebSocket().sendText(getGson().toJson(cmd), true);
+        sendCommandText(getGson().toJson(cmd), "keepalive seq=" + seq);
     }
 
     @Override

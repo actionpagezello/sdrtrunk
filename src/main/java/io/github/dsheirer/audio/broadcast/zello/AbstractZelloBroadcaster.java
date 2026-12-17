@@ -60,9 +60,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration> extends AbstractAudioBroadcaster<T>
     implements IRealTimeAudioBroadcaster
 {
-    private static final long RECONNECT_INTERVAL_MS = 15000;
     private static final long RECONNECT_JITTER_MS = 5000;
-    private static final long MAX_RECONNECT_INTERVAL_MS = 120000; // 2-minute cap
     private static final long KICKED_BACKOFF_MS = 60000;
     private static final int MAX_KICKED_RETRIES = 5;
     private static final long WATCHDOG_INTERVAL_MS = 60000; // 1-minute watchdog check
@@ -140,12 +138,40 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
      */
     private static final long FLUSH_FRAME_INTERVAL_MS = 55;
 
+    /**
+     * AP-fork (1.1.0-ap-4): least time between log lines for audio packets that failed to send
+     */
+    private static final long AUDIO_SEND_FAILURE_LOG_MS = 5000;
+
     protected final Logger mLog = LoggerFactory.getLogger(getClass());
 
     private final HttpClient mHttpClient;
     private final Gson mGson = new Gson();
 
     private WebSocket mWebSocket;
+
+    //AP-fork (1.1.0-ap-4): every send goes through the queue of the current WebSocket - see ZelloSendQueue.
+    private final Object mSendQueueLock = new Object();
+    private ZelloSendQueue mSendQueue;
+    private final AtomicInteger mAudioSendFailures = new AtomicInteger(0);
+    private volatile long mAudioSendFailureLoggedMs = 0;
+    private final ZelloSendQueue.Listener mSendListener = new ZelloSendQueue.Listener()
+    {
+        @Override
+        public void sendFailed(String description, boolean audio, Throwable error)
+        {
+            handleSendFailure(description, audio, error);
+        }
+
+        @Override
+        public void audioDiscarded(int count)
+        {
+            mLog.warn("{}Zello connection was slow to send - {} audio packets waited more than {} ms and were " +
+                "not sent", ch(), count, ZelloSendQueue.MAX_AUDIO_AGE_MS);
+            incident("audio_discarded", "packets=" + count + " max_wait_ms=" + ZelloSendQueue.MAX_AUDIO_AGE_MS + " " +
+                connectionContext());
+        }
+    };
     private final AtomicBoolean mConnected = new AtomicBoolean(false);
     private final AtomicBoolean mChannelOnline = new AtomicBoolean(false);
     private final AtomicBoolean mKicked = new AtomicBoolean(false);
@@ -170,6 +196,10 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
     private final AtomicInteger mSequence = new AtomicInteger(1);
     private final AtomicInteger mKickedCount = new AtomicInteger(0);
     private final AtomicInteger mReconnectAttempts = new AtomicInteger(0);
+    //AP-fork (1.1.0-ap-4): time of this channel's last quick reconnect - see ZelloProtocolUtil.isQuickReconnect()
+    private volatile long mLastQuickReconnectMs = 0;
+    //AP-fork (1.1.0-ap-4): when the pending reconnect is due - see scheduleReconnect()
+    private volatile long mReconnectDueMs = 0;
     private ScheduledFuture<?> mReconnectFuture;
     private ScheduledFuture<?> mKeepaliveFuture;
     private ScheduledFuture<?> mConnectionTimeoutFuture;
@@ -203,6 +233,9 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
     //AP-fork: one-shot retry of an unanswered start_stream - see scheduleStartStreamRetry()
     private ScheduledFuture<?> mStartStreamRetryFuture;
     private volatile boolean mStartStreamRetried = false;
+    //AP-fork (1.1.0-ap-4): one-shot retry of a start_stream answered with "bad mid" - see handleStartStreamFailure()
+    private volatile boolean mStartFailureRetried = false;
+    private volatile boolean mStartFailureRetryPending = false;
     private volatile long mLastKnownStreamId = -1;
     private volatile int mConsecutive3008Errors = 0;
     private ScheduledFuture<?> mPendingStopTimeoutFuture;
@@ -334,6 +367,8 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
         if(mDisconnectedAtMs <= 0)
         {
             mDisconnectedAtMs = System.currentTimeMillis();
+            //AP-fork (1.1.0-ap-4): counted machine-wide, to tell one dropped channel from a network drop
+            ZelloConnectRateLimiter.getInstance().noteDisconnect();
         }
 
         mConnectedSinceMs = -1;
@@ -399,6 +434,78 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
     protected void trackPendingCommand(int seq, String command)
     {
         mPendingCommands.put(seq, command);
+    }
+
+    /**
+     * AP-fork (1.1.0-ap-4): the send queue of a WebSocket.  A new connection gets a new queue, and whatever was still
+     * waiting for the old connection is discarded.
+     */
+    private ZelloSendQueue sendQueue(WebSocket webSocket)
+    {
+        synchronized(mSendQueueLock)
+        {
+            ZelloSendQueue queue = mSendQueue;
+
+            if(queue == null || queue.getWebSocket() != webSocket)
+            {
+                if(queue != null)
+                {
+                    queue.close();
+                }
+
+                queue = new ZelloSendQueue(webSocket, mSendListener);
+                mSendQueue = queue;
+            }
+
+            return queue;
+        }
+    }
+
+    /**
+     * AP-fork (1.1.0-ap-4): sends a command on this broadcaster's own connection, after any send that is still going
+     * out, and logs it when it fails.
+     * @param text JSON of the command
+     * @param description for the log, e.g. "stop_stream seq=1550".  Never the command text: a logon carries the
+     * password.
+     */
+    protected void sendCommandText(String text, String description)
+    {
+        WebSocket webSocket = mWebSocket;
+
+        if(webSocket != null)
+        {
+            sendQueue(webSocket).sendText(text, description);
+        }
+    }
+
+    /**
+     * AP-fork (1.1.0-ap-4): a message was not sent.  A command is logged every time.  Audio packets fail in runs when
+     * a connection dies, so they are counted and logged at most every AUDIO_SEND_FAILURE_LOG_MS.
+     */
+    private void handleSendFailure(String description, boolean audio, Throwable error)
+    {
+        String reason = error.getClass().getSimpleName() + (error.getMessage() != null ? ": " + error.getMessage() : "");
+
+        if(!audio)
+        {
+            mLog.warn("{}Zello send failed - {} was not sent: {}", ch(), description, reason);
+            incident("send_failed", "what=" + ZelloIncidentLog.q(description) + " error=" + ZelloIncidentLog.q(reason) +
+                " " + connectionContext());
+            return;
+        }
+
+        int failures = mAudioSendFailures.incrementAndGet();
+        long now = System.currentTimeMillis();
+
+        if(now - mAudioSendFailureLoggedMs >= AUDIO_SEND_FAILURE_LOG_MS)
+        {
+            mAudioSendFailureLoggedMs = now;
+            mAudioSendFailures.addAndGet(-failures);
+            mLog.warn("{}Zello send failed - {} audio packets were not sent (last: {}): {}", ch(), failures,
+                description, reason);
+            incident("send_failed", "what=audio packets=" + failures + " last=" + ZelloIncidentLog.q(description) +
+                " error=" + ZelloIncidentLog.q(reason) + " " + connectionContext());
+        }
     }
 
     @Override
@@ -699,6 +806,8 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
         mPendingOpusFrames.clear();
 
         mStartStreamRetried = false;
+        mStartFailureRetried = false;
+        mStartFailureRetryPending = false;
         sendStartStream();
         scheduleStartStreamRetry();
 
@@ -787,6 +896,14 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
 
         mStreamActive.set(false);
         cancelStartStreamRetry();
+
+        //AP-fork (1.1.0-ap-4): the segment ended while a "bad mid" retry was waiting to be sent.  The server did
+        //answer the start - with an error - so this is a failed start like any other and not a ghost stream.
+        if(mStartFailureRetryPending)
+        {
+            mStartFailureRetryPending = false;
+            mCurrentStreamId.compareAndSet(-1, -2);
+        }
 
         //AP-fork: mark the stop as pending HERE, at stop-begin, not in finishStopRealTimeStream after the
         //encoder drain. Between mStreamActive going false and the old marking point there was a window of
@@ -1081,6 +1198,39 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
     {
         //AP-fork: the server answered, so the one-shot start_stream retry is no longer wanted.
         cancelStartStreamRetry();
+
+        //AP-fork (1.1.0-ap-4): "bad mid" answering a start_stream means the stream did not start, most likely a
+        //stream id conflict on Zello's side, and is worth one retry after a short delay (Zello support,
+        //2026-12-17).  Before this the rest of the transmission was lost: the segment asks for its stream once.
+        //
+        //The stream is left active while the retry waits, so the audio that arrives meanwhile is encoded and held
+        //(up to MAX_PENDING_OPUS_FRAMES) and goes out when the retry's stream_id arrives, as on any start.  The
+        //retry is sent only while the segment is still live and unanswered; a second failure takes the path below.
+        if(ZelloProtocolUtil.isRetryableStartError(error) && !mStartFailureRetried && mStreamActive.get() &&
+            mCurrentStreamId.get() == -1)
+        {
+            mStartFailureRetried = true;
+            mStartFailureRetryPending = true;
+            mLog.warn("{}Zello start_stream failed: error=\"{}\" seq={} - retrying once in {} ms", ch(), error, seq,
+                ZelloProtocolUtil.BAD_MID_START_RETRY_MS);
+
+            mStartStreamRetryFuture = ThreadPool.SCHEDULED.schedule(() ->
+            {
+                synchronized(this)
+                {
+                    if(mStartFailureRetryPending)
+                    {
+                        mStartFailureRetryPending = false;
+
+                        if(mStreamActive.get() && mCurrentStreamId.get() == -1)
+                        {
+                            sendStartStream();
+                        }
+                    }
+                }
+            }, ZelloProtocolUtil.BAD_MID_START_RETRY_MS, TimeUnit.MILLISECONDS);
+            return;
+        }
 
         if(mEncoderFuture != null)
         {
@@ -1484,6 +1634,7 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
                 mReconnectFuture.cancel(false);
             }
 
+            mReconnectDueMs = System.currentTimeMillis() + waitMs;
             mReconnectFuture = ThreadPool.SCHEDULED.schedule(() ->
             {
                 if(!mConnected.get() && !mStopped.get() && !mDisposed.get())
@@ -1658,20 +1809,49 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
                 ch(), backoff / 1000, kickCount + 1, MAX_KICKED_RETRIES);
             incident("reconnect_scheduled", "reason=kicked kick_count=" + (kickCount + 1) + " delay_ms=" + backoff +
                     " since_disconnect=" + sinceDisconnect());
-            scheduleReconnectWithDelay(backoff);
+            scheduleReconnectWithDelay(backoff, false);
         }
         else
         {
+            long now = System.currentTimeMillis();
+
+            //AP-fork (1.1.0-ap-4): one disconnect often reaches here twice within a second - the close and the error
+            //of the same socket, or our own disconnect and the close that answers it (Monson 2026-12-16: 14 of 19
+            //disconnects).  The second call used to replace the pending reconnect with the next, longer backoff.  A
+            //reconnect that is already waiting is now left alone.  One that is due - its task is running - is not
+            //counted as waiting, so a failure inside the connect attempt still schedules the next try.
+            if(mReconnectFuture != null && !mReconnectFuture.isDone() && mReconnectDueMs > now)
+            {
+                mLog.debug("{}Reconnect already scheduled in {}ms - not rescheduling", ch(), mReconnectDueMs - now);
+                return;
+            }
+
             int attempt = mReconnectAttempts.getAndIncrement();
-            long base = Math.min(RECONNECT_INTERVAL_MS * (1L << Math.min(attempt, 3)),
-                MAX_RECONNECT_INTERVAL_MS);
-            long jitter = ThreadLocalRandom.current().nextLong(RECONNECT_JITTER_MS);
+            long base;
+            long jitter;
+            boolean quick = false;
+
+            //AP-fork (1.1.0-ap-4): the first reconnect after a working session is tried after 1 to 3 seconds - see
+            //ZelloProtocolUtil.QUICK_RECONNECT_MIN_MS.  connectWebSocket() still applies the machine-wide limit.
+            if(ZelloProtocolUtil.isQuickReconnect(attempt, now, mLastQuickReconnectMs))
+            {
+                mLastQuickReconnectMs = now;
+                quick = true;
+                base = ZelloProtocolUtil.QUICK_RECONNECT_MIN_MS;
+                jitter = ThreadLocalRandom.current().nextLong(ZelloProtocolUtil.QUICK_RECONNECT_SPREAD_MS);
+            }
+            else
+            {
+                base = ZelloProtocolUtil.getReconnectBaseMs(attempt);
+                jitter = ThreadLocalRandom.current().nextLong(RECONNECT_JITTER_MS);
+            }
+
             long delay = base + jitter;
             mLog.warn("{}Scheduling reconnect in {}ms (base {}ms + jitter {}ms, attempt {})",
                 ch(), delay, base, jitter, attempt + 1);
             incident("reconnect_scheduled", "attempt=" + (attempt + 1) + " delay_ms=" + delay + " since_disconnect=" +
                     sinceDisconnect());
-            scheduleReconnectWithDelay(delay);
+            scheduleReconnectWithDelay(delay, quick);
         }
     }
 
@@ -1680,7 +1860,12 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
         return ZelloIncidentLog.duration(mDisconnectedAtMs > 0 ? System.currentTimeMillis() - mDisconnectedAtMs : -1);
     }
 
-    private void scheduleReconnectWithDelay(long delayMs)
+    /**
+     * @param delayMs to wait
+     * @param quick true for the 1 to 3 second reconnect of a single dropped channel, which gives way to the usual
+     * wait when it turns out that several channels of this machine dropped together
+     */
+    private void scheduleReconnectWithDelay(long delayMs, boolean quick)
     {
         if(mReconnectFuture != null && !mReconnectFuture.isDone())
         {
@@ -1688,10 +1873,30 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
             mReconnectFuture.cancel(false);
         }
 
+        mReconnectDueMs = System.currentTimeMillis() + delayMs;
         mReconnectFuture = ThreadPool.SCHEDULED.schedule(() ->
         {
             if(!mConnected.get() && !mStopped.get())
             {
+                if(quick)
+                {
+                    int dropped = ZelloConnectRateLimiter.getInstance().getRecentDisconnects(
+                        ZelloProtocolUtil.QUICK_RECONNECT_DROP_WINDOW_MS);
+
+                    if(dropped > ZelloProtocolUtil.QUICK_RECONNECT_MAX_DROPS)
+                    {
+                        long wait = Math.max(0, ZelloProtocolUtil.getReconnectBaseMs(0) - delayMs) +
+                            ThreadLocalRandom.current().nextLong(RECONNECT_JITTER_MS);
+                        mLog.warn("{}{} Zello channels on this machine dropped in the last {}s - waiting {}ms more " +
+                            "before reconnecting", ch(), dropped,
+                            ZelloProtocolUtil.QUICK_RECONNECT_DROP_WINDOW_MS / 1000, wait);
+                        incident("reconnect_scheduled", "reason=several_channels_dropped channels_dropped=" + dropped +
+                            " delay_ms=" + wait + " since_disconnect=" + sinceDisconnect());
+                        scheduleReconnectWithDelay(wait, false);
+                        return;
+                    }
+                }
+
                 mLog.debug("{}Zello reconnecting...", ch());
                 connectWebSocket();
             }
@@ -1916,7 +2121,7 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
         channels.add(zelloConfig().getChannel());
         logon.add("channels", channels);
         populateLogon(logon);
-        mWebSocket.sendText(mGson.toJson(logon), true);
+        sendCommandText(mGson.toJson(logon), "logon seq=" + seq);
     }
 
     protected void sendStartStream()
@@ -1966,11 +2171,11 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
         String text = mGson.toJson(cmd);
         if(mPooledMode)
         {
-            mPooledConnection.sendText(text);
+            mPooledConnection.sendText(text, "start_stream seq=" + seq + " channel=" + channelName);
         }
         else
         {
-            mWebSocket.sendText(text, true);
+            sendCommandText(text, "start_stream seq=" + seq);
         }
     }
 
@@ -2012,11 +2217,12 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
         String text = mGson.toJson(cmd);
         if(mPooledMode)
         {
-            mPooledConnection.sendText(text);
+            mPooledConnection.sendText(text, "stop_stream seq=" + seq + " stream_id=" + streamId + " channel=" +
+                channelName);
         }
         else
         {
-            mWebSocket.sendText(text, true);
+            sendCommandText(text, "stop_stream seq=" + seq + " stream_id=" + streamId);
         }
     }
 
@@ -2044,11 +2250,16 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
 
         if(mPooledMode)
         {
-            mPooledConnection.sendBinary(packet);
+            mPooledConnection.sendBinary(packet, "audio stream_id=" + streamId);
         }
         else
         {
-            mWebSocket.sendBinary(packet, true);
+            WebSocket webSocket = mWebSocket;
+
+            if(webSocket != null)
+            {
+                sendQueue(webSocket).sendBinary(packet, "audio stream_id=" + streamId);
+            }
         }
     }
 
@@ -2064,6 +2275,30 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
     {
         mConnected.set(connected);
         mChannelOnline.set(channelOnline);
+    }
+
+    /**
+     * Test support — sets the WebSocket that commands and audio are sent on.
+     */
+    protected void setWebSocketForTesting(WebSocket webSocket)
+    {
+        mWebSocket = webSocket;
+    }
+
+    /**
+     * Test support — the server's error answer to a start_stream.
+     */
+    protected void handleStartStreamFailureForTesting(String error, int seq)
+    {
+        handleStartStreamFailure(error, seq, "start_stream");
+    }
+
+    /**
+     * Test support — reads the stream-active flag.
+     */
+    protected boolean isStreamActiveForTesting()
+    {
+        return mStreamActive.get();
     }
 
     /**

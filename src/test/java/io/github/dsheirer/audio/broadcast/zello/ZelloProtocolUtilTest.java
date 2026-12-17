@@ -64,4 +64,44 @@ public class ZelloProtocolUtilTest
         assertEquals(0, ZelloProtocolUtil.getStreamRetryBackoffMs("failed to start stream"));
         assertEquals(0, ZelloProtocolUtil.getStreamRetryBackoffMs(null));
     }
+
+    /**
+     * AP-fork (1.1.0-ap-4): only the first reconnect after a working session is the quick one, and a channel gets one
+     * in any minute.
+     */
+    @Test
+    public void quickReconnectIsTheFirstAttemptOnceAMinute()
+    {
+        long now = 10_000_000;
+        assertTrue(ZelloProtocolUtil.isQuickReconnect(0, now, 0), "First attempt, never used");
+        assertFalse(ZelloProtocolUtil.isQuickReconnect(1, now, 0), "Second attempt");
+        assertFalse(ZelloProtocolUtil.isQuickReconnect(0, now, now - 59_999), "Used less than a minute ago");
+        assertTrue(ZelloProtocolUtil.isQuickReconnect(0, now, now - 60_000), "Used a minute ago");
+    }
+
+    /**
+     * AP-fork (1.1.0-ap-4): the waits after the quick attempt are the ones the fork always used: 15, 30, 60, 120 s.
+     */
+    @Test
+    public void reconnectBackoffAfterTheQuickAttempt()
+    {
+        assertEquals(15_000, ZelloProtocolUtil.getReconnectBaseMs(0), "First attempt when it can't be quick");
+        assertEquals(15_000, ZelloProtocolUtil.getReconnectBaseMs(1));
+        assertEquals(30_000, ZelloProtocolUtil.getReconnectBaseMs(2));
+        assertEquals(60_000, ZelloProtocolUtil.getReconnectBaseMs(3));
+        assertEquals(120_000, ZelloProtocolUtil.getReconnectBaseMs(4));
+        assertEquals(120_000, ZelloProtocolUtil.getReconnectBaseMs(50));
+    }
+
+    /**
+     * AP-fork (1.1.0-ap-4): "bad mid" is the only start_stream error that is retried.
+     */
+    @Test
+    public void onlyBadMidIsARetryableStartError()
+    {
+        assertTrue(ZelloProtocolUtil.isRetryableStartError("bad mid"));
+        assertFalse(ZelloProtocolUtil.isRetryableStartError("channel busy"));
+        assertFalse(ZelloProtocolUtil.isRetryableStartError("failed to start stream"));
+        assertFalse(ZelloProtocolUtil.isRetryableStartError(null));
+    }
 }
