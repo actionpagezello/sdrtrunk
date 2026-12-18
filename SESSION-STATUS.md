@@ -3,7 +3,71 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
-## 2026-12-17 18:00 - `1.1.0-ap-4` extended again: upstream to `0fa951b` and the NBFM number boxes; `logs\ap-1.1.0-ap-4-v3.patch`, not applied
+## 2026-12-18 09:05 - `1.1.0-ap-4` applied, built and pushed (`2f38425f`); running on Somerville and Cambridge; first night read
+
+- **State:** `ap-1.0` = `2f38425f` on GitHub, version `1.1.0-ap-4`, tree `b9b5af314d65a25bf9e1e00abd8da38b2b4fc0be`.
+  Armen applied `logs\ap-1.1.0-ap-4-v3.patch` (8 commits on `015fc6d0`) on 12-17 18:25: tree matched,
+  `.\gradlew test` BUILD SUCCESSFUL, zip
+  `C:\Users\Admin\projects\sdrtrunk-ap-versions\v1.1.0-ap-4\sdr-trunk-windows-x86_64-v1.1.0-ap-4.zip`, pushed
+  `015fc6d0..2f38425f`.  `logs\ap-1.1.0-ap-4.patch` and `-v2.patch` are superseded; do not apply them.
+- **Running ap-4:** Somerville since 12-17 18:44:57 and Cambridge since 18:47:13, both with the Zello Diagnostics
+  box ticked at 18:47 (that is what makes streams countable in the log).  Georgetown is on ap-3.  The rest of the
+  fleet has not been moved.
+- **ap-4 contains:** the Channels page save-prompt fix (alias list); the NBFM number-box fix; Zello sends one at a
+  time with failed sends logged, first reconnect after 1 to 3 s, one disconnect no longer two reconnect attempts,
+  one retry of a start answered "bad mid"; upstream master `0fa951b` (#2996, #3015, and #2883 as merged).  Details
+  in the three 12-15 and 12-17 entries below.
+- **First night on ap-4 (12-17 18:45 to 12-18 08:05, 13.3 h each; logs read 12-18):**
+  - Reconnect, time offline per drop: Somerville 15.4-20.3 s on ap-3 (45 drops, 12-17 daytime) against 1.2-3.1 s on
+    ap-4 (17 drops); Cambridge 15.5-20.0 s (24) against 2.3-2.9 s (2).  All 19 quick reconnects succeeded on the
+    first try.  No drop of more than 3 channels, so the several-channels rule was not exercised.
+  - Lost commands on ap-3, measured: Somerville 12-17 had 11 `start_stream unanswered after 3000 ms - retrying
+    once` (10 on Boston MA EMS, 1 on Chelsea MA Police), and every one was sent at that connection's keepalive tick
+    (connect time plus a multiple of 30 s; the offset drifts about 12.5 ms an hour against the wall clock and all
+    points lie on that line).  Streams are started by `AudioStreamingManager`'s 250 ms timer and the keepalive by
+    its own 30 s timer, both on `ThreadPool.SCHEDULED`; when a connection's keepalive lands on the 250 ms beat the
+    two sends leave at the same instant and Java refuses one ("Send pending").  A lost start costs about 3 s of
+    delay and the first second or so of the call.  The unanswered starts in the 12-16 logs (Somerville 17:06 to
+    18:17, Paxton, Monson C-PTL-1) are at random offsets: those belong to the 12-16 network trouble and the kicked
+    account, not to this fault.
+  - ap-4: 9,198 streams on Somerville and 3,076 on Cambridge with no unanswered start, no `stop_ack_timeout`, no
+    `send_failed`, no `audio_discarded`; every stop was acknowledged.  15 starts fell within 30 ms of a keepalive
+    tick and all were answered in 40 to 48 ms.  The log cannot show whether any were at the exact same instant, so
+    **one night is not proof**: wait for a few days with no "unanswered" warning.
+  - Not exercised: Zello sent no "bad mid" and no "channel busy" in either period.  ap-3 had 9 `stop_ack_timeout` on
+    12-17, 6 of them between 16:58 and 17:16 on three channels (looks like one network or Zello event), so their
+    absence overnight is not credited to ap-4; the daytime log is the fair comparison.
+  - No exceptions and no new errors on either machine.
+- **Zello support:** Antwan's answers of 12-17 are in the 12-17 17:30 entry.  Armen replied 12-18 08:35 with the
+  results above and one question: how long the "bad mid" retry delay should be (the fork uses 500 ms,
+  `ZelloProtocolUtil.BAD_MID_START_RETRY_MS`).  Waiting for the answer.  The January 31, 2027 sign-in change is
+  settled: Armen says it has been answered and streaming from sdrtrunk is not affected.
+- **Upstream (checked 12-18 08:40):** master is still `0fa951b`, and the fork is level with it.  Open and waiting on
+  Dennis: #2884 Type II noise reduction (rebased 12-17, `d9e30141`, 5 of 5 checks), #2861 Hover Listen (reworked
+  onto the Signal Analyzer 12-17, `835aa95c`, 5 of 5 checks), #2771 Mute/Unmute (Armen offered "Listen On" /
+  "Listen Off" wording and asked which way to go on the playback manager change, about two weeks ago), and issue
+  #2948 (data comment posted 12-17 12:05: Gain Check and the gain optimizer on one sweep, offer to merge).
+- **Gain Check, decided 12-17:** present Gain Check to Dennis with the test data and offer to merge it into his
+  optimizer; do not plan the fork's decode-based Gain Check until he answers.  If #2948 has no reply by Monday
+  12-21, build decode counting and the noise-floor-jump overload test into the fork's Gain Check as separate pieces
+  that could move into his optimizer later.  Armen does not want days of testing for the conventional-only tuners;
+  that idea stays untested in the comment.
+- **Gain comparison test (temporary):** branch `gaintest` on GitHub (`53455cb4`, builds `1.1.0-ap-3-gaintest` and
+  `-gaintest-2`), not part of `ap-1.0`; to be removed once the data is in.  Results from 30 sweeps on 5 machines:
+  the optimizer's rule gave no result on 22 of 30 tuners (16 conventional-only, 6 with control channels whose
+  measured (S+N)/N stayed under 6 dB while decoding fully); on 7 control-channel tuners Gain Check was right on 6,
+  the optimizer's rule on 4, counting decoded messages on all 7; on an Airspy and an RSP1B decoding collapsed where
+  the noise floor jumped 13 to 18 dB in one step with no clipping.  Settings suggested to Armen and not confirmed
+  as changed: Paxton RSP1B LNA 4 to LNA 5, Paxton RTL `13332334` 0.0 to 1.4 dB, Summit 800 Airspy 10 to 9, Monson
+  RTL `16531039` 0.0 to 0.9 dB or higher; Monson RTL `23140980` needs an attenuator or filter.
+- **Open, in order:** (1) daytime ap-4 logs from Somerville or Cambridge for the lost-command comparison in busy
+  hours; (2) on-screen check of the two save-prompt fixes: NBFM channel, click into the gain box, click another
+  channel; and create channels on the Radio Reference page, then select one - neither should ask to save; (3)
+  Antwan's answer on the delay; (4) Dennis on #2948, #2884, #2861, #2771; (5) decode-based Gain Check per the 12-21
+  rule; (6) remove the `gaintest` branch's test feature when done; (7) moving the rest of the fleet to ap-4 is
+  Armen's call.  Carried over from 12-15 and still unanswered: which rule for the cleaner copy of a duplicate call.
+
+## 2026-12-17 18:00 - `1.1.0-ap-4` extended again: upstream to `0fa951b` and the NBFM number boxes; `logs\ap-1.1.0-ap-4-v3.patch` (applied 12-17 18:25, see 12-18)
 
 - **State:** `logs\ap-1.1.0-ap-4-v3.patch` (8 commits on `015fc6d0`) replaces `-v2` and the first ap-4 patch: the
   same three commits plus the five below.  Armen asked for these to be added (12-17 17:17); still not to be built
@@ -23,7 +87,7 @@
   its own two listeners and gets the same check.  `NumberBoxEditsTest` (5) tests the rule; the editor itself is not
   built in a test (it needs a PlaylistManager and TunerManager), so **not seen on screen**.
 
-## 2026-12-17 17:30 - `1.1.0-ap-4` extended with three Zello changes; delivered as `logs\ap-1.1.0-ap-4-v2.patch`, not applied
+## 2026-12-17 17:30 - `1.1.0-ap-4` extended with three Zello changes; delivered as `logs\ap-1.1.0-ap-4-v2.patch` (superseded by `-v3`, see 12-18)
 
 - **State:** `logs\ap-1.1.0-ap-4-v2.patch` (3 commits on `015fc6d0`) replaces `logs\ap-1.1.0-ap-4.patch`: the same
   two commits plus one Zello commit.  Armen asked for the changes to be made but not built yet.  `ap-1.0` is still
