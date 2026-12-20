@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -94,33 +95,83 @@ public class ZelloConnectRateLimiterTest
     }
 
     /**
-     * AP-fork (1.1.0-ap-4): channels that dropped are counted over a period, so one dropped channel can be told from
-     * the machine's network going down.
+     * AP-fork (1.1.0-ap-5): drops alone never hold a quick reconnect back.  2026-12-19 08:11: Zello dropped a channel
+     * a second on two machines and each reconnect was answered in about a third of a second.
      */
     @Test
-    void testRecentDisconnectsAreCounted()
+    void testAnsweredConnectsDoNotHoldQuickReconnects()
     {
         AtomicLong clock = new AtomicLong(1_000_000);
         ZelloConnectRateLimiter limiter = new ZelloConnectRateLimiter(clock::get, 9, 60_000);
-        assertEquals(0, limiter.getRecentDisconnects(30_000));
+        assertNull(limiter.getQuickReconnectHold(30_000, 3));
 
-        limiter.noteDisconnect();
-        assertEquals(1, limiter.getRecentDisconnects(30_000), "One dropped channel");
-
-        //Somerville 2026-12-16: 30 channels dropped over 26 seconds
-        for(int x = 0; x < 29; x++)
+        for(int x = 0; x < 12; x++)
         {
-            clock.addAndGet(900);
-            limiter.noteDisconnect();
+            long attempt = limiter.connectStarted();
+            assertNull(limiter.getQuickReconnectHold(30_000, 3), "One attempt in progress");
+            clock.addAndGet(350);
+            limiter.connectFinished(attempt, true);
+            clock.addAndGet(650);
+            assertNull(limiter.getQuickReconnectHold(30_000, 3));
         }
+    }
 
-        assertEquals(30, limiter.getRecentDisconnects(30_000));
+    /**
+     * AP-fork (1.1.0-ap-5): a failed connection attempt holds quick reconnects back for 30 seconds.
+     */
+    @Test
+    void testFailedConnectHoldsQuickReconnects()
+    {
+        AtomicLong clock = new AtomicLong(1_000_000);
+        ZelloConnectRateLimiter limiter = new ZelloConnectRateLimiter(clock::get, 9, 60_000);
+        long attempt = limiter.connectStarted();
+        clock.addAndGet(2_000);
+        limiter.connectFinished(attempt, false);
 
-        clock.addAndGet(29_500);
-        assertEquals(1, limiter.getRecentDisconnects(30_000), "Only the last is still within 30 seconds");
+        assertEquals("connect_failed_0s_ago", limiter.getQuickReconnectHold(30_000, 3));
+        clock.addAndGet(29_999);
+        assertEquals("connect_failed_29s_ago", limiter.getQuickReconnectHold(30_000, 3));
+        clock.addAndGet(1);
+        assertNull(limiter.getQuickReconnectHold(30_000, 3), "30 seconds later");
+    }
 
-        clock.addAndGet(1_000);
-        assertEquals(0, limiter.getRecentDisconnects(30_000));
+    /**
+     * AP-fork (1.1.0-ap-5): a dead network leaves connection attempts hanging.  Three unanswered attempts hold the
+     * rest back, and answered ones release them.
+     */
+    @Test
+    void testUnansweredConnectsHoldQuickReconnects()
+    {
+        AtomicLong clock = new AtomicLong(1_000_000);
+        ZelloConnectRateLimiter limiter = new ZelloConnectRateLimiter(clock::get, 9, 60_000);
+        long first = limiter.connectStarted();
+        long second = limiter.connectStarted();
+        assertNull(limiter.getQuickReconnectHold(30_000, 3), "Two unanswered");
+        long third = limiter.connectStarted();
+        assertEquals("3_connects_unanswered", limiter.getQuickReconnectHold(30_000, 3));
+
+        limiter.connectFinished(first, true);
+        assertNull(limiter.getQuickReconnectHold(30_000, 3));
+        limiter.connectFinished(first, true);
+        limiter.connectFinished(second, true);
+        limiter.connectFinished(third, true);
+        assertNull(limiter.getQuickReconnectHold(30_000, 3));
+    }
+
+    /**
+     * AP-fork (1.1.0-ap-5): an attempt that is never reported as finished stops counting after a minute.
+     */
+    @Test
+    void testAbandonedConnectsStopCounting()
+    {
+        AtomicLong clock = new AtomicLong(1_000_000);
+        ZelloConnectRateLimiter limiter = new ZelloConnectRateLimiter(clock::get, 9, 60_000);
+        limiter.connectStarted();
+        limiter.connectStarted();
+        limiter.connectStarted();
+        assertEquals("3_connects_unanswered", limiter.getQuickReconnectHold(30_000, 3));
+        clock.addAndGet(60_000);
+        assertNull(limiter.getQuickReconnectHold(30_000, 3));
     }
 
     private static void assertMaxPerWindow(List<Long> slots, int max, long window)

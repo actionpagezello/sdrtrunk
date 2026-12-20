@@ -21,6 +21,8 @@ package io.github.dsheirer.audio.broadcast.zello;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.LongSupplier;
 
 /**
@@ -51,8 +53,11 @@ public class ZelloConnectRateLimiter
     private final int mMaxPerWindow;
     private final long mWindowMs;
     private final Deque<Long> mReservations = new ArrayDeque<>();
-    //AP-fork (1.1.0-ap-4): when channels of this machine lost their connection - see noteDisconnect()
-    private final Deque<Long> mDisconnects = new ArrayDeque<>();
+    //AP-fork (1.1.0-ap-5): connection attempts that have not been answered yet, by their token, with their start
+    //time, and the time of the last attempt that failed - see getQuickReconnectHold()
+    private final Map<Long,Long> mPendingConnects = new HashMap<>();
+    private long mNextConnectToken;
+    private long mLastConnectFailureMs = Long.MIN_VALUE;
 
     ZelloConnectRateLimiter(LongSupplier clock, int maxPerWindow, long windowMs)
     {
@@ -94,39 +99,57 @@ public class ZelloConnectRateLimiter
     }
 
     /**
-     * AP-fork (1.1.0-ap-4): records that a channel of this machine lost its connection.  A count of these tells one
-     * dropped channel, which may reconnect at once, from the machine's network going down - see
-     * ZelloProtocolUtil.QUICK_RECONNECT_MAX_DROPS.
+     * AP-fork (1.1.0-ap-5): records that a connection attempt from this machine has begun.
+     * @return token to give to connectFinished()
      */
-    public synchronized void noteDisconnect()
+    public synchronized long connectStarted()
     {
-        long now = mClock.getAsLong();
-        mDisconnects.addLast(now);
+        long token = mNextConnectToken++;
+        mPendingConnects.put(token, mClock.getAsLong());
+        return token;
+    }
 
-        while(!mDisconnects.isEmpty() && mDisconnects.peekFirst() <= now - mWindowMs)
+    /**
+     * AP-fork (1.1.0-ap-5): records how a connection attempt ended.  Safe to call more than once for an attempt.
+     * @param token from connectStarted()
+     * @param succeeded true when the WebSocket opened
+     */
+    public synchronized void connectFinished(long token, boolean succeeded)
+    {
+        mPendingConnects.remove(token);
+
+        if(!succeeded)
         {
-            mDisconnects.pollFirst();
+            mLastConnectFailureMs = mClock.getAsLong();
         }
     }
 
     /**
-     * AP-fork (1.1.0-ap-4): number of channels of this machine that lost their connection in the last periodMs.
-     * @param periodMs to look back, up to the limiter's window
+     * AP-fork (1.1.0-ap-5): says why a quick reconnect should wait, or null when nothing suggests that this machine
+     * can't reach Zello - see ZelloProtocolUtil.QUICK_RECONNECT_FAILURE_WINDOW_MS.
+     *
+     * @param failureWindowMs how recent a failed connection attempt counts
+     * @param maxPending number of unanswered connection attempts that counts
+     * @return reason for the log, or null
      */
-    public synchronized int getRecentDisconnects(long periodMs)
+    public synchronized String getQuickReconnectHold(long failureWindowMs, int maxPending)
     {
         long now = mClock.getAsLong();
-        int count = 0;
 
-        for(long time: mDisconnects)
+        //An attempt that was never reported as finished stops counting after the limiter's window
+        mPendingConnects.values().removeIf(started -> started <= now - mWindowMs);
+
+        if(mLastConnectFailureMs != Long.MIN_VALUE && now - mLastConnectFailureMs < failureWindowMs)
         {
-            if(time > now - periodMs)
-            {
-                count++;
-            }
+            return "connect_failed_" + ((now - mLastConnectFailureMs) / 1000) + "s_ago";
         }
 
-        return count;
+        if(mPendingConnects.size() >= maxPending)
+        {
+            return mPendingConnects.size() + "_connects_unanswered";
+        }
+
+        return null;
     }
 
     /**

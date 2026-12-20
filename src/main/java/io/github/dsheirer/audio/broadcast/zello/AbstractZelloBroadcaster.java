@@ -367,8 +367,6 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
         if(mDisconnectedAtMs <= 0)
         {
             mDisconnectedAtMs = System.currentTimeMillis();
-            //AP-fork (1.1.0-ap-4): counted machine-wide, to tell one dropped channel from a network drop
-            ZelloConnectRateLimiter.getInstance().noteDisconnect();
         }
 
         mConnectedSinceMs = -1;
@@ -1701,12 +1699,17 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
 
         mLog.debug("{}Connecting to {}: {}", ch(), connectTargetLabel(), wsUrl);
 
+        //AP-fork (1.1.0-ap-5): how connection attempts end tells whether this machine can reach Zello
+        final ZelloConnectRateLimiter limiter = ZelloConnectRateLimiter.getInstance();
+        final long attempt = limiter.connectStarted();
+
         try
         {
             mHttpClient.newWebSocketBuilder()
                 .buildAsync(URI.create(wsUrl), new ZelloWebSocketListener())
                 .thenAccept(ws ->
                 {
+                    limiter.connectFinished(attempt, true);
                     mWebSocket = ws;
                     mSessionEpoch.incrementAndGet();
                     mReconnecting.set(false);
@@ -1716,6 +1719,7 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
                 })
                 .exceptionally(ex ->
                 {
+                    limiter.connectFinished(attempt, false);
                     mLog.error("{}WebSocket connection failed: {}", ch(), ex.getMessage());
                     markDisconnected();
                     incident("connect_failed", "error=" + ZelloIncidentLog.q(ex.getMessage()) + " attempt=" +
@@ -1729,6 +1733,7 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
         }
         catch(Exception e)
         {
+            limiter.connectFinished(attempt, false);
             mLog.error("{}Error creating WebSocket connection", ch(), e);
             setBroadcastState(BroadcastState.TEMPORARY_BROADCAST_ERROR);
             mReconnecting.set(false);
@@ -1880,18 +1885,20 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
             {
                 if(quick)
                 {
-                    int dropped = ZelloConnectRateLimiter.getInstance().getRecentDisconnects(
-                        ZelloProtocolUtil.QUICK_RECONNECT_DROP_WINDOW_MS);
+                    //AP-fork (1.1.0-ap-5): only evidence that this machine can't reach Zello holds a quick
+                    //reconnect back - see ZelloProtocolUtil.QUICK_RECONNECT_FAILURE_WINDOW_MS
+                    String hold = ZelloConnectRateLimiter.getInstance().getQuickReconnectHold(
+                        ZelloProtocolUtil.QUICK_RECONNECT_FAILURE_WINDOW_MS,
+                        ZelloProtocolUtil.QUICK_RECONNECT_MAX_PENDING);
 
-                    if(dropped > ZelloProtocolUtil.QUICK_RECONNECT_MAX_DROPS)
+                    if(hold != null)
                     {
                         long wait = Math.max(0, ZelloProtocolUtil.getReconnectBaseMs(0) - delayMs) +
                             ThreadLocalRandom.current().nextLong(RECONNECT_JITTER_MS);
-                        mLog.warn("{}{} Zello channels on this machine dropped in the last {}s - waiting {}ms more " +
-                            "before reconnecting", ch(), dropped,
-                            ZelloProtocolUtil.QUICK_RECONNECT_DROP_WINDOW_MS / 1000, wait);
-                        incident("reconnect_scheduled", "reason=several_channels_dropped channels_dropped=" + dropped +
-                            " delay_ms=" + wait + " since_disconnect=" + sinceDisconnect());
+                        mLog.warn("{}This machine may not be reaching Zello ({}) - waiting {}ms more before " +
+                            "reconnecting", ch(), hold, wait);
+                        incident("reconnect_scheduled", "reason=network_suspect detail=" + hold + " delay_ms=" + wait +
+                            " since_disconnect=" + sinceDisconnect());
                         scheduleReconnectWithDelay(wait, false);
                         return;
                     }

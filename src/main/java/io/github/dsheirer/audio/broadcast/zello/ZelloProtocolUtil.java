@@ -100,18 +100,25 @@ public final class ZelloProtocolUtil
      * 120 s as before.  A channel gets one quick attempt in any QUICK_RECONNECT_REARM_MS: a channel that connects and
      * drops again at once would otherwise reconnect every 1 to 3 seconds and use the whole machine's budget.
      *
-     * The quick attempt is for a single dropped channel.  When more than QUICK_RECONNECT_MAX_DROPS channels of this
-     * machine dropped within QUICK_RECONNECT_DROP_WINDOW_MS it is the machine's own network, and quick attempts
-     * against a network that is still down would only spend the connection budget the channels need once it returns,
-     * so those channels wait the 15 to 20 seconds they always did.  Measured on the 2026-12-16 logs of Somerville,
-     * Paxton, Monson and Cambridge: 68 of 88 drop events were one channel, 17 were 2 to 4 channels, and the three
-     * network drops were 7, 17 and 30 channels, each spread over 19 to 26 seconds.
+     * Quick attempts against a network that is down would only spend the connection budget the channels need once it
+     * returns.  So a quick attempt gives way to the 15 to 20 seconds the fork always waited when there is evidence
+     * that this machine can't reach Zello: a connection attempt from this machine failed within
+     * QUICK_RECONNECT_FAILURE_WINDOW_MS, or QUICK_RECONNECT_MAX_PENDING attempts are still unanswered (a dead network
+     * often doesn't refuse a connection, it leaves it hanging).  Finding that out costs at most
+     * QUICK_RECONNECT_MAX_PENDING of the 9 connections a minute.
+     *
+     * AP-fork (1.1.0-ap-5): 1.1.0-ap-4 judged this by counting drops - more than 3 channels dropped within 30 seconds
+     * meant the machine's network.  A drop doesn't say whose fault it was.  On 2026-12-19 at 08:11 Zello dropped
+     * channels on Somerville and Cambridge in the same minute, about one a second; the first reconnected in 3 seconds,
+     * and the count then held 10 channels back for 16 to 20 seconds with nothing wrong on either machine.  For
+     * reference, on the 2026-12-16 logs of Somerville, Paxton, Monson and Cambridge, 68 of 88 drop events were one
+     * channel, 17 were 2 to 4 channels, and the three network drops were 7, 17 and 30 channels spread over 19 to 26 s.
      */
     public static final long QUICK_RECONNECT_MIN_MS = 1000;
     public static final long QUICK_RECONNECT_SPREAD_MS = 2000;
     public static final long QUICK_RECONNECT_REARM_MS = 60000;
-    public static final int QUICK_RECONNECT_MAX_DROPS = 3;
-    public static final long QUICK_RECONNECT_DROP_WINDOW_MS = 30000;
+    public static final long QUICK_RECONNECT_FAILURE_WINDOW_MS = 30000;
+    public static final int QUICK_RECONNECT_MAX_PENDING = 3;
     public static final long RECONNECT_INTERVAL_MS = 15000;
     public static final long MAX_RECONNECT_INTERVAL_MS = 120000;
 
