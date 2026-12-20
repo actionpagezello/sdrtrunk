@@ -74,6 +74,7 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
     private Consumer<Tuner> mTunerSelectionHandler;
     private Tuner mTuner;
     private boolean mProcessing;
+    private boolean mPaused;
 
     /**
      * Constructs an instance.
@@ -325,11 +326,26 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
     }
 
     /**
+     * Pauses or resumes processing the tuner's sample stream, e.g. while another display is shown in this one's
+     * place.  A paused display keeps its tuner, zoom and settings, and its spectrum and waterfall start again from
+     * empty when it resumes.  Can block while the tuner stops or starts its sample stream: not on the JavaFX
+     * application thread.
+     */
+    public void setPaused(boolean paused)
+    {
+        synchronized(mTunerLock)
+        {
+            mPaused = paused;
+            updateProcessing();
+        }
+    }
+
+    /**
      * Starts or stops processing the tuner sample stream.  Hold the tuner lock when calling.
      */
     private void updateProcessing()
     {
-        if(mTuner != null && isProcessingEnabled())
+        if(mTuner != null && isProcessingEnabled() && !mPaused)
         {
             startProcessing();
         }
