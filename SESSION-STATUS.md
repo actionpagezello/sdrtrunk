@@ -3,10 +3,15 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
-## 2026-12-20 15:45 - `1.1.0-ap-5` delivered as `logs\ap-1.1.0-ap-5.patch`: Gain Check by decoding, upstream `d7fb611`, reconnect rule
+## 2026-12-20 17:10 - `1.1.0-ap-5` applied, built and pushed (`8ee6c6f4`); not installed on a machine yet
 
-- **State:** `ap-1.0` = `38449c6e` on GitHub (1.1.0-ap-4 and its docs).  ap-5 is a patch of 8 commits on that,
-  delivered and not yet applied, built or run anywhere.  Somerville and Cambridge run ap-4, Georgetown ap-3.
+- **State:** `ap-1.0` = `8ee6c6f4` on GitHub, version `1.1.0-ap-5`, tree `2ff8e9123b3d69a465074f63210b1d036d526aac`.
+  Armen applied `logs\ap-1.1.0-ap-5.patch` (8 commits on `38449c6e`) on 12-20 16:36: tree matched, `.\gradlew test`
+  BUILD SUCCESSFUL (5m 3s), `.\gradlew runtimeZipWindows` archived
+  `C:\Users\Admin\projects\sdrtrunk-ap-versions\v1.1.0-ap-5\sdr-trunk-windows-x86_64-v1.1.0-ap-5.zip`, pushed
+  `38449c6e..8ee6c6f4`.
+- **Running:** nothing runs ap-5 yet.  Somerville and Cambridge run ap-4, Georgetown ap-3.  Install on Somerville
+  and Cambridge first.
 - **ap-4 in the field, 12-17 18:45 to 12-19 12:50 (Somerville and Cambridge):** about 53,000 streams, no unanswered
   start, no ghost stream, no `send_failed`, no `audio_discarded`; 25 starts within 12 ms of a keepalive were all
   answered within 48 ms.  Three `stop_ack_timeout` (Somerville MA Police 12-18 13:47:53; MIT Police 10:22:31 and
