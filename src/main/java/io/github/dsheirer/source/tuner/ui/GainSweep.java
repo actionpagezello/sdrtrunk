@@ -18,12 +18,21 @@
  */
 package io.github.dsheirer.source.tuner.ui;
 
+import io.github.dsheirer.message.DroppedSamplesMessage;
+import io.github.dsheirer.message.EmptyTimeslotPlaceholderMessage;
+import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.message.StuffBitsMessage;
+import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.source.tuner.TunerNoiseFloorEstimator;
 import io.github.dsheirer.source.tuner.TunerSignalMonitor;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,6 +50,15 @@ import org.slf4j.LoggerFactory;
  * 1 dB of the best (ap-13), and without one the setting where the noise floor has risen 3 dB above the tuner's own
  * noise.  ap-16: the control channel rule never goes below the noise floor setting, so the weaker channels on the
  * tuner keep their gain, and overload reported only by the tuner lowers the gain by two settings at most.
+ *
+ * 1.1.0-ap-5: decoding decides where it can be measured.  The check counts the valid messages that the tuner's
+ * channels decode at each setting, and when a channel decodes continuously (a control channel) the recommendation
+ * stays where every such channel decodes fully.  A sudden rise of the noise floor from one setting to the next is
+ * taken as overload even when no sample reaches full scale.  Both came out of the gain comparison test of
+ * 2026-12-16/17 (30 sweeps on Summit 800, Cambridge, Paxton, Monson and Somerville): the signal-to-noise ratio of a
+ * control channel read near 0 dB on channels that decoded perfectly, three tuners sat at settings that lost control
+ * channel messages, and on three tuners decoding collapsed at a noise floor jump with nothing at full scale.  Tuners
+ * with no channel that decodes continuously - conventional channels only - follow the rules above as before.
  */
 public class GainSweep
 {
@@ -58,6 +76,35 @@ public class GainSweep
      * reports, and every weak channel on it went silent.
      */
     static final int EVENTS_ONLY_MAX_STEPS_DOWN = 2;
+
+    //1.1.0-ap-5 decoding
+    /**
+     * How long a setting is measured when decoding is counted.  The two noise floor estimates take about two seconds;
+     * a message count needs longer to be steady (a control channel sends 25 to 40 messages a second).
+     */
+    static final long DECODE_MEASURE_MS = 8000;
+    /**
+     * How long the tuner's channels are counted at its own setting before the check, to find the ones that decode
+     * continuously
+     */
+    static final long DECODE_PRECOUNT_MS = 4000;
+    //A channel that decodes at least this many messages a second at its best setting is on the air continuously
+    static final double MINIMUM_MESSAGE_RATE = 5.0;
+    //The decoding window: settings where every counted channel decodes at least this share of the best setting's.
+    //An 8 second count of a channel that decodes steadily varies by a few percent.
+    static final double DECODE_WINDOW_SHARE = 0.92;
+    //A channel that is not a control channel by its decoder is counted when its median message rate over the
+    //settings without overload is at least this share of its best rate (see countedChannels)
+    static final double STEADY_SHARE = 0.6;
+    //Decoding this much better above the highest setting allowed is worth telling the user
+    static final double DECODE_BETTER_SHARE = 0.08;
+    //Front end overload: the noise floor rises this much in one setting ...
+    static final double NOISE_JUMP_DB = 7.0;
+    //... and this much more than the gain did (or than the signals did, for settings without dB values) ...
+    static final double NOISE_JUMP_EXCESS_DB = 5.0;
+    //... and stays within this of the new level at the settings measured next
+    static final double NOISE_JUMP_FALLBACK_DB = 3.0;
+    static final int NOISE_JUMP_CONFIRM_STEPS = 2;
 
     private final GainSteps mSteps;
     private final TunerNoiseFloorEstimator mEstimator;
@@ -78,10 +125,23 @@ public class GainSweep
      * and go
      * @param referenceSnrDb ap-13: signal-to-noise ratio of the tuner's control channel at this setting, dB, or NaN
      * when the tuner has no control channel on the air continuously
+     * @param messageRates 1.1.0-ap-5: valid messages a second that each counted channel decoded at this setting, by
+     * channel name; empty when decoding wasn't counted
      */
     public record StepResult(int index, String label, double noiseFloorDb, double signalDb, double peakDbfs,
-                             double clippedPercent, int overloadEvents, double signalSpreadDb, double referenceSnrDb)
+                             double clippedPercent, int overloadEvents, double signalSpreadDb, double referenceSnrDb,
+                             Map<String,Double> messageRates)
     {
+        /**
+         * Constructs a result without message counts
+         */
+        public StepResult(int index, String label, double noiseFloorDb, double signalDb, double peakDbfs,
+                          double clippedPercent, int overloadEvents, double signalSpreadDb, double referenceSnrDb)
+        {
+            this(index, label, noiseFloorDb, signalDb, peakDbfs, clippedPercent, overloadEvents, signalSpreadDb,
+                referenceSnrDb, Map.of());
+        }
+
         /**
          * Constructs a result without a control channel measurement
          */
@@ -145,6 +205,54 @@ public class GainSweep
     private final List<GainCheckReference.Candidate> mCandidates;
     private GainCheckReference.Candidate mReference;
 
+    /**
+     * 1.1.0-ap-5: a channel on the tuner whose decoded messages are counted
+     */
+    public interface MessageSource
+    {
+        String name();
+
+        void addListener(io.github.dsheirer.sample.Listener<IMessage> listener);
+
+        void removeListener(io.github.dsheirer.sample.Listener<IMessage> listener);
+    }
+
+    /**
+     * 1.1.0-ap-5: counts the valid messages of a channel.  Sync loss, dropped sample, stuff bit and empty timeslot
+     * messages are the decoder's own bookkeeping (they report valid) and are not counted.
+     */
+    static class MessageCounter implements io.github.dsheirer.sample.Listener<IMessage>
+    {
+        private final AtomicLong mCount = new AtomicLong();
+
+        @Override
+        public void receive(IMessage message)
+        {
+            if(isDecoded(message))
+            {
+                mCount.incrementAndGet();
+            }
+        }
+
+        long count()
+        {
+            return mCount.get();
+        }
+    }
+
+    static boolean isDecoded(IMessage message)
+    {
+        return message != null && message.isValid() && !(message instanceof SyncLossMessage) &&
+            !(message instanceof DroppedSamplesMessage) && !(message instanceof StuffBitsMessage) &&
+            !(message instanceof EmptyTimeslotPlaceholderMessage);
+    }
+
+    private final List<MessageSource> mSources;
+    //Counters of the channels that are counted during the check; empty when decoding isn't counted
+    private final Map<String,MessageCounter> mCounters = new LinkedHashMap<>();
+    private long mMeasureMs = DECODE_MEASURE_MS;
+    private long mPrecountMs = DECODE_PRECOUNT_MS;
+
     public GainSweep(GainSteps steps, TunerNoiseFloorEstimator estimator, TunerSignalMonitor monitor)
     {
         this(steps, estimator, monitor, List.of());
@@ -157,10 +265,95 @@ public class GainSweep
     public GainSweep(GainSteps steps, TunerNoiseFloorEstimator estimator, TunerSignalMonitor monitor,
                      List<GainCheckReference.Candidate> candidates)
     {
+        this(steps, estimator, monitor, candidates, List.of());
+    }
+
+    /**
+     * Constructs an instance
+     * @param candidates ap-13: possible control channels on the tuner (GainCheckReference.find())
+     * @param sources 1.1.0-ap-5: the standard channels on the tuner, for counting what they decode
+     */
+    public GainSweep(GainSteps steps, TunerNoiseFloorEstimator estimator, TunerSignalMonitor monitor,
+                     List<GainCheckReference.Candidate> candidates, List<MessageSource> sources)
+    {
         mSteps = steps;
         mEstimator = estimator;
         mMonitor = monitor;
         mCandidates = candidates;
+        mSources = sources;
+    }
+
+    /**
+     * 1.1.0-ap-5: sets how long the channels are counted before the check and at each setting, for tests
+     */
+    void setDecodeTimes(long precountMs, long measureMs)
+    {
+        mPrecountMs = precountMs;
+        mMeasureMs = measureMs;
+    }
+
+    /**
+     * 1.1.0-ap-5: indicates if the check counts decoded messages, which makes each setting take longer.  Known once
+     * the check has looked for the control channel (Listener.referenceChosen).
+     */
+    public boolean isCountingMessages()
+    {
+        return !mCounters.isEmpty();
+    }
+
+    /**
+     * 1.1.0-ap-5: names of the channels whose messages are counted
+     */
+    public List<String> getCountedNames()
+    {
+        return new ArrayList<>(mCounters.keySet());
+    }
+
+    /**
+     * 1.1.0-ap-5: seconds that one setting takes
+     */
+    public double getSecondsPerStep()
+    {
+        return (SETTLE_MS + (isCountingMessages() ? mMeasureMs : 2000)) / 1000.0;
+    }
+
+    /**
+     * 1.1.0-ap-5: counts every channel for a few seconds at the tuner's own setting and keeps the ones worth counting
+     * during the check: the control channels by their decoder, and any channel that decodes MINIMUM_MESSAGE_RATE
+     * messages a second (a P25 Phase 2, DMR or NXDN control channel, which the decoder type can't tell from a
+     * conventional channel).  With none, nothing is counted and each setting takes as long as it always did.
+     * @param started time the counters were attached
+     */
+    private void chooseCounted(Map<MessageSource,MessageCounter> counters, long started) throws InterruptedException
+    {
+        if(counters.isEmpty())
+        {
+            return;
+        }
+
+        while(System.currentTimeMillis() - started < mPrecountMs && !mCancelled.get())
+        {
+            mEstimator.getBandPowers();
+            Thread.sleep(100);
+        }
+
+        double seconds = Math.max(0.001, (System.currentTimeMillis() - started) / 1000.0);
+
+        for(Map.Entry<MessageSource,MessageCounter> entry : counters.entrySet())
+        {
+            String name = entry.getKey().name();
+            boolean control = false;
+
+            for(GainCheckReference.Candidate candidate : mCandidates)
+            {
+                control |= candidate.name().equals(name);
+            }
+
+            if((control || entry.getValue().count() / seconds >= MINIMUM_MESSAGE_RATE) && !mCounters.containsKey(name))
+            {
+                mCounters.put(name, entry.getValue());
+            }
+        }
     }
 
     /**
@@ -270,8 +463,35 @@ public class GainSweep
         int original = onUi(mSteps::current);
         int count = onUi(mSteps::count);
         List<StepResult> results = new ArrayList<>();
-        //ap-13: the control channel, measured at the tuner's own setting before anything changes
-        mReference = chooseReference();
+        //1.1.0-ap-5: every channel is counted while the control channel is looked for
+        Map<MessageSource,MessageCounter> counters = new LinkedHashMap<>();
+        long countingStarted = System.currentTimeMillis();
+
+        for(MessageSource source : mSources)
+        {
+            MessageCounter counter = new MessageCounter();
+            counters.put(source, counter);
+            source.addListener(counter);
+        }
+
+        mCounters.clear();
+
+        try
+        {
+            //ap-13: the control channel, measured at the tuner's own setting before anything changes
+            mReference = chooseReference();
+            chooseCounted(counters, countingStarted);
+        }
+        catch(InterruptedException | RuntimeException e)
+        {
+            for(Map.Entry<MessageSource,MessageCounter> entry : counters.entrySet())
+            {
+                entry.getKey().removeListener(entry.getValue());
+            }
+
+            throw e;
+        }
+
         listener.referenceChosen(mReference);
         mMonitor.setIntensive(true);
 
@@ -295,6 +515,12 @@ public class GainSweep
         finally
         {
             mMonitor.setIntensive(false);
+
+            for(Map.Entry<MessageSource,MessageCounter> entry : counters.entrySet())
+            {
+                entry.getKey().removeListener(entry.getValue());
+            }
+
             runOnUi(() -> mSteps.apply(original));
         }
 
@@ -322,13 +548,23 @@ public class GainSweep
         List<double[]> estimates = new ArrayList<>();
         List<Double> referenceSnr = new ArrayList<>();
         long lastTimestamp = measureStart;
+        //1.1.0-ap-5: when decoding is counted the setting is held for the whole counting time.  The noise floor and
+        //signal measurements are still the first two estimates, so the other rules get what they always got;
+        //samples at full scale, the peak and the tuner's overload reports cover the whole time.
+        boolean counting = !mCounters.isEmpty();
+        Map<String,Long> countsAtStart = new LinkedHashMap<>();
 
-        while(estimates.size() < ESTIMATES_PER_STEP && System.currentTimeMillis() - measureStart < STEP_TIMEOUT_MS &&
-            !mCancelled.get())
+        for(Map.Entry<String,MessageCounter> entry : mCounters.entrySet())
+        {
+            countsAtStart.put(entry.getKey(), entry.getValue().count());
+        }
+
+        while(!mCancelled.get() && (counting ? System.currentTimeMillis() - measureStart < mMeasureMs :
+            estimates.size() < ESTIMATES_PER_STEP && System.currentTimeMillis() - measureStart < STEP_TIMEOUT_MS))
         {
             TunerNoiseFloorEstimator.BandPowers powers = mEstimator.getBandPowers();
 
-            if(powers != null && powers.timestamp() > lastTimestamp)
+            if(powers != null && powers.timestamp() > lastTimestamp && estimates.size() < ESTIMATES_PER_STEP)
             {
                 estimates.add(powers.binPowersDb());
                 lastTimestamp = powers.timestamp();
@@ -383,8 +619,16 @@ public class GainSweep
             reference = 10.0 * Math.log10(sum / referenceSnr.size());
         }
 
+        Map<String,Double> rates = new LinkedHashMap<>();
+        double seconds = Math.max(0.001, (System.currentTimeMillis() - measureStart) / 1000.0);
+
+        for(Map.Entry<String,MessageCounter> entry : mCounters.entrySet())
+        {
+            rates.put(entry.getKey(), (entry.getValue().count() - countsAtStart.get(entry.getKey())) / seconds);
+        }
+
         return new StepResult(index, label, noise, signal, reading.peakDbfs(), reading.clippedPercent(),
-            reading.overloadEvents(), spread, reference);
+            reading.overloadEvents(), spread, reference, rates);
     }
 
     /**
@@ -707,6 +951,323 @@ public class GainSweep
     }
 
     /**
+     * 1.1.0-ap-5: index of the first setting where the tuner's front end overloads without the converter clipping, or
+     * -1.  From one measured setting to the next the noise floor rises NOISE_JUMP_DB or more, and at least
+     * NOISE_JUMP_EXCESS_DB more than the gain did (settings with dB values) or than the strongest signals did
+     * (settings without), and it stays up: the settings measured next (up to NOISE_JUMP_CONFIRM_STEPS, at least one)
+     * are not more than NOISE_JUMP_FALLBACK_DB below it.  More gain raises noise and signals alike; a noise floor that
+     * leaps while the gain barely moved is intermodulation filling the band.
+     *
+     * Gain comparison test, 2026-12-16, each with no sample at full scale and decoding collapsing at the jump: Summit
+     * 800 Airspy 10 to 11, noise +18.1 dB and signals +2.3 dB; Paxton RSP1B LNA 5 to LNA 4, +12.9 dB and +6.5 dB;
+     * Monson RTL 16531039 16.6 to 19.7 dB, +12.2 dB for 3.1 dB of gain (West Hartford Simulcast from 82% to 24%).
+     * The noise floor must stay up because on a tuner with strong conventional transmitters it also swings with who
+     * is transmitting: Somerville RTL 05781888 read +9.2 dB at one setting and -8.5 dB at the next.
+     */
+    static int frontEndOverloadIndex(List<StepResult> results)
+    {
+        List<StepResult> measured = new ArrayList<>();
+
+        for(StepResult result : results)
+        {
+            if(isMeasured(result))
+            {
+                measured.add(result);
+            }
+        }
+
+        for(int x = 1; x < measured.size(); x++)
+        {
+            StepResult previous = measured.get(x - 1);
+            StepResult step = measured.get(x);
+            double noiseRise = step.noiseFloorDb() - previous.noiseFloorDb();
+
+            if(noiseRise < NOISE_JUMP_DB)
+            {
+                continue;
+            }
+
+            double gainRise = gainDb(step.label()) - gainDb(previous.label());
+
+            if(Double.isNaN(gainRise))
+            {
+                //No dB values: how much the strongest signals themselves rose stands in for the gain
+                gainRise = signalLevel(step) - signalLevel(previous);
+            }
+
+            if(Double.isNaN(gainRise) || noiseRise - gainRise < NOISE_JUMP_EXCESS_DB)
+            {
+                continue;
+            }
+
+            int confirmed = 0;
+            boolean fellBack = false;
+
+            for(int y = x + 1; y < measured.size() && confirmed < NOISE_JUMP_CONFIRM_STEPS; y++)
+            {
+                confirmed++;
+                fellBack |= measured.get(y).noiseFloorDb() < step.noiseFloorDb() - NOISE_JUMP_FALLBACK_DB;
+            }
+
+            if(confirmed > 0 && !fellBack)
+            {
+                return step.index();
+            }
+        }
+
+        return -1;
+    }
+
+    /**
+     * 1.1.0-ap-5: true when the setting is at or above a front end overload (see frontEndOverloadIndex)
+     */
+    public static boolean isFrontEndOverload(List<StepResult> results, StepResult result)
+    {
+        int jump = frontEndOverloadIndex(results);
+        return jump >= 0 && result.index() >= jump;
+    }
+
+    /**
+     * 1.1.0-ap-5: highest message rate of each channel over the settings
+     */
+    static Map<String,Double> bestRates(List<StepResult> results)
+    {
+        Map<String,Double> best = new LinkedHashMap<>();
+
+        for(StepResult result : results)
+        {
+            for(Map.Entry<String,Double> entry : result.messageRates().entrySet())
+            {
+                best.merge(entry.getKey(), entry.getValue(), Math::max);
+            }
+        }
+
+        return best;
+    }
+
+    /**
+     * 1.1.0-ap-5: names of the channels whose decoding is judged: those that decoded at least MINIMUM_MESSAGE_RATE
+     * messages a second at their best setting and are either a control channel by their decoder, or decode steadily -
+     * their median rate over the settings without overload is at least that and at least STEADY_SHARE of their best
+     * (a P25 Phase 2, DMR or NXDN control channel, which the decoder type can't tell from a conventional channel).
+     * A conventional channel that had a transmission during a setting or two is not judged: the first test build
+     * judged those and scored good settings 0% (2026-12-16 Somerville: Chelsea Police median 6 a second, best 36).
+     *
+     * @param controlNames names of the channels that are control channels by their decoder (GainCheckReference)
+     */
+    public static List<String> countedChannels(List<StepResult> results, Collection<String> controlNames)
+    {
+        int jump = frontEndOverloadIndex(results);
+        List<StepResult> clean = new ArrayList<>();
+
+        for(StepResult result : results)
+        {
+            if(!result.isOverloaded() && (jump < 0 || result.index() < jump))
+            {
+                clean.add(result);
+            }
+        }
+
+        if(clean.size() < 2)
+        {
+            clean = results;
+        }
+
+        List<String> counted = new ArrayList<>();
+
+        for(Map.Entry<String,Double> entry : bestRates(results).entrySet())
+        {
+            if(entry.getValue() < MINIMUM_MESSAGE_RATE)
+            {
+                continue;
+            }
+
+            double[] rates = new double[clean.size()];
+
+            for(int x = 0; x < rates.length; x++)
+            {
+                Double rate = clean.get(x).messageRates().get(entry.getKey());
+                rates[x] = rate != null ? rate : 0.0;
+            }
+
+            Arrays.sort(rates);
+            double median = rates.length > 0 ? rates[rates.length / 2] : 0.0;
+
+            if((controlNames != null && controlNames.contains(entry.getKey())) ||
+                (median >= MINIMUM_MESSAGE_RATE && median >= STEADY_SHARE * entry.getValue()))
+            {
+                counted.add(entry.getKey());
+            }
+        }
+
+        return counted;
+    }
+
+    /**
+     * 1.1.0-ap-5: lowest share, over the counted channels, of the channel's best message rate at this setting.
+     * @return share from 0 to 1, or NaN when no channel is counted
+     */
+    public static double decodeShare(List<StepResult> results, List<String> counted, StepResult step)
+    {
+        Map<String,Double> best = bestRates(results);
+        double share = Double.NaN;
+
+        for(String name : counted)
+        {
+            Double rate = step.messageRates().get(name);
+            Double top = best.get(name);
+            double each = rate != null && top != null && top > 0 ? rate / top : 0.0;
+            share = Double.isNaN(share) ? each : Math.min(share, each);
+        }
+
+        return share;
+    }
+
+    private static String percent(double share)
+    {
+        return String.format("%.0f%%", 100.0 * share);
+    }
+
+    /**
+     * 1.1.0-ap-5: the decoding rule.  Among the allowed settings, the decoding window is the run of settings around
+     * the best-decoding one where every counted channel decodes at least DECODE_WINDOW_SHARE of that.  The
+     * recommendation is the noise floor setting when it is inside the window, and otherwise the nearest setting of
+     * the window - one setting in from an edge where decoding falls off, when the window has three settings or more,
+     * because where decoding falls off moves a little from one check to the next (Summit 800, 2026-12-16 and 12-17:
+     * Boston Control beside a control channel 50 dB stronger decoded 95% at 7 in one check and 36% in the next).
+     *
+     * @return recommendation, or null when no counted channel decoded at an allowed setting
+     */
+    private static Recommendation recommendByDecoding(List<StepResult> results, List<StepResult> clean,
+        List<StepResult> allowed, List<String> counted, StepResult noiseChoice, String noiseReason, StepResult own,
+        boolean limited, String note)
+    {
+        StepResult best = null;
+        double bestShare = 0.0;
+
+        for(StepResult result : allowed)
+        {
+            double share = decodeShare(results, counted, result);
+
+            if(share > bestShare)
+            {
+                best = result;
+                bestShare = share;
+            }
+        }
+
+        if(best == null)
+        {
+            return null;
+        }
+
+        double bar = DECODE_WINDOW_SHARE * bestShare;
+        int low = allowed.indexOf(best);
+        int high = low;
+
+        while(low > 0 && decodeShare(results, counted, allowed.get(low - 1)) >= bar)
+        {
+            low--;
+        }
+
+        while(high < allowed.size() - 1 && decodeShare(results, counted, allowed.get(high + 1)) >= bar)
+        {
+            high++;
+        }
+
+        //An edge where decoding falls off: there is an allowed setting beyond it, and it decodes less
+        boolean fallsOffBelow = low > 0;
+        boolean fallsOffAbove = high < allowed.size() - 1;
+        int innerLow = low;
+        int innerHigh = high;
+
+        if(high - low >= 2)
+        {
+            innerLow = fallsOffBelow ? low + 1 : low;
+            innerHigh = fallsOffAbove ? high - 1 : high;
+        }
+
+        StepResult choice = noiseChoice;
+        String how;
+
+        if(noiseChoice.index() < allowed.get(innerLow).index())
+        {
+            choice = allowed.get(innerLow);
+            how = "The noise floor alone would put the gain at " + noiseChoice.label() + ", where they decode " +
+                percent(decodeShare(results, counted, noiseChoice)) + (innerLow > low ? "; this is one setting " +
+                "inside the range, since where decoding falls off moves a little between checks" :
+                "; this is the lowest setting of the range");
+        }
+        else if(noiseChoice.index() > allowed.get(innerHigh).index())
+        {
+            choice = allowed.get(innerHigh);
+            how = "The noise floor alone would put the gain at " + noiseChoice.label() + ", where they decode " +
+                percent(decodeShare(results, counted, noiseChoice)) + (innerHigh < high ? "; this is one setting " +
+                "inside the range, since where decoding falls off moves a little between checks" :
+                "; this is the highest setting of the range");
+        }
+        else
+        {
+            how = "Within that range this is the noise floor setting: " + noiseReason;
+        }
+
+        StringBuilder sb = new StringBuilder(note);
+        sb.append("Recommended: ").append(choice.label()).append(".  Measured by decoding: ")
+            .append(String.join(", ", counted)).append(counted.size() == 1 ? " decodes" : " decode")
+            .append(" fully (within ").append(Math.round(100 * (1.0 - DECODE_WINDOW_SHARE))).append("% of the best) ");
+
+        if(low == high)
+        {
+            sb.append("only at ").append(allowed.get(low).label());
+        }
+        else
+        {
+            sb.append("from ").append(allowed.get(low).label()).append(" to ").append(allowed.get(high).label());
+        }
+
+        sb.append(".  ").append(how).append(".");
+
+        if(own != null && own.index() != choice.index())
+        {
+            double ownShare = decodeShare(results, counted, own);
+
+            if(ownShare < bar)
+            {
+                sb.append("  At your setting (").append(own.label()).append(") ")
+                    .append(counted.size() == 1 ? "it decodes " : "the weakest of them decodes ")
+                    .append(percent(ownShare)).append(" of its best.");
+            }
+        }
+
+        //Decoding is better above what overload or the history allows
+        if(limited && choice.index() == allowed.get(allowed.size() - 1).index())
+        {
+            for(StepResult result : clean)
+            {
+                double share = decodeShare(results, counted, result);
+
+                if(result.index() > choice.index() && share >= bestShare + DECODE_BETTER_SHARE)
+                {
+                    sb.append("  They decode better at ").append(result.label()).append(" (").append(percent(share))
+                        .append(" against ").append(percent(decodeShare(results, counted, choice)))
+                        .append(" here), but no setting above ").append(choice.label())
+                        .append(" is considered (see the limit above).");
+                    break;
+                }
+            }
+        }
+
+        StepResult highestClean = clean.get(clean.size() - 1);
+
+        if(highestClean.index() < results.get(results.size() - 1).index())
+        {
+            sb.append("  Overload starts above ").append(highestClean.label()).append(".");
+        }
+
+        return new Recommendation(choice.index(), sb.toString());
+    }
+
+    /**
      * Recommends a setting from the results alone, without the tuner's history (for tests)
      */
     public static Recommendation recommend(List<StepResult> results)
@@ -747,17 +1308,34 @@ public class GainSweep
     public static Recommendation recommend(List<StepResult> results, int current, TunerSignalMonitor.History history,
                                            String referenceName)
     {
+        return recommend(results, current, history, referenceName, List.of());
+    }
+
+    /**
+     * Recommends a setting.  As above, and (1.1.0-ap-5):
+     *
+     * 1b. Settings at and above a noise floor jump are out as well (frontEndOverloadIndex).
+     * 5.  When the check counted decoded messages and a channel on the tuner decodes continuously, decoding decides
+     *     among the allowed settings (recommendByDecoding), ahead of rule 4 and the steady signal rule.
+     *
+     * @param controlNames names of the channels that are control channels by their decoder (GainCheckReference)
+     */
+    public static Recommendation recommend(List<StepResult> results, int current, TunerSignalMonitor.History history,
+                                           String referenceName, Collection<String> controlNames)
+    {
         if(results.isEmpty())
         {
             return new Recommendation(-1, "No settings were measured.");
         }
 
         List<StepResult> clean = new ArrayList<>();
+        //1.1.0-ap-5
+        int jump = frontEndOverloadIndex(results);
 
         for(StepResult result : results)
         {
             //ap-18: a setting with no noise floor measurement can't be judged, so it isn't recommended
-            if(!result.isOverloaded() && isMeasured(result))
+            if(!result.isOverloaded() && isMeasured(result) && (jump < 0 || result.index() < jump))
             {
                 clean.add(result);
             }
@@ -777,6 +1355,37 @@ public class GainSweep
         int minIndex = Integer.MIN_VALUE;
         StringBuilder note = new StringBuilder();
         StepResult own = null;
+
+        //1.1.0-ap-5
+        if(jump >= 0)
+        {
+            StepResult jumped = null;
+            StepResult before = null;
+
+            for(StepResult result : results)
+            {
+                if(isMeasured(result))
+                {
+                    if(result.index() == jump)
+                    {
+                        jumped = result;
+                        break;
+                    }
+
+                    before = result;
+                }
+            }
+
+            if(jumped != null && before != null && !jumped.isOverloaded())
+            {
+                note.append("From ").append(before.label()).append(" to ").append(jumped.label())
+                    .append(" the noise floor jumped ")
+                    .append(String.format("%.1f", jumped.noiseFloorDb() - before.noiseFloorDb()))
+                    .append(" dB in one setting and stayed up: the tuner's front end overloads from ")
+                    .append(jumped.label()).append(" up, though no sample reached full scale, so those settings " +
+                        "are out.  ");
+            }
+        }
 
         for(StepResult result : results)
         {
@@ -1063,6 +1672,20 @@ public class GainSweep
                 noiseChoice = allowed.get(allowed.size() - 1);
                 noiseReason = "the highest setting allowed: the noise floor didn't rise by " + NOISE_RISE_DB +
                     " dB at any allowed setting, so the tuner's own noise still dominates there";
+            }
+        }
+
+        //1.1.0-ap-5: decoding decides where it was measured
+        List<String> counted = countedChannels(results, controlNames);
+
+        if(!counted.isEmpty())
+        {
+            Recommendation byDecoding = recommendByDecoding(results, clean, allowed, counted, noiseChoice,
+                noiseReason, own, maxIndex != Integer.MAX_VALUE, note.toString());
+
+            if(byDecoding != null)
+            {
+                return byDecoding;
             }
         }
 

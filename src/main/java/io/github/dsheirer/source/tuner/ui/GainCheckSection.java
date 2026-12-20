@@ -131,10 +131,15 @@ public class GainCheckSection extends TunerSection
 
         TunerController controller = getController();
         GainSteps steps = mGainSteps.get();
-        mGainCheckButton.setDisable(controller == null || steps == null);
+        //1.1.0-ap-5: a tuner that a survey has reserved is the survey's to control (upstream #3038)
+        Tuner reservedTuner = mTuner.get();
+        boolean reserved = reservedTuner != null && reservedTuner.isReserved();
+        mGainCheckButton.setDisable(controller == null || steps == null || reserved);
         mGainCheckButton.setTooltip(new Tooltip(steps == null ? "Gain Check isn't available for this tuner" :
-            "Step through the gain settings, measure each and recommend one (1-2 minutes; the tuner's channels hear " +
-                "the gain changes)"));
+            reserved ? "This tuner is reserved by " + reservedTuner.getReservation() + " - Gain Check would change " +
+                "its gain while that runs" :
+            "Step through the gain settings, measure each and recommend one (1-2 minutes, or up to 5 when the " +
+                "tuner has a control channel to count; the tuner's channels hear the gain changes)"));
 
         if(controller == null)
         {
@@ -240,9 +245,16 @@ public class GainCheckSection extends TunerSection
         }
 
         Tuner tuner = mTuner.get();
+
+        if(tuner != null && tuner.isReserved())
+        {
+            return;
+        }
+
         mWindow = new GainCheckWindow(getScene() != null ? getScene().getWindow() : null,
             tuner != null ? tuner.getPreferredName() : "Tuner", steps, controller,
-            () -> GainCheckReference.find(mChannels.get(), controller.getNoiseFloorEstimator()));
+            () -> GainCheckReference.find(mChannels.get(), controller.getNoiseFloorEstimator()),
+            () -> GainCheckReference.findMessageSources(mChannels.get(), controller.getNoiseFloorEstimator()));
         mWindow.show();
     }
 }

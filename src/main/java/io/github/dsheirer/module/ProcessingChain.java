@@ -938,6 +938,23 @@ public class ProcessingChain implements Listener<ChannelEvent>
         mAudioSegmentBroadcaster.addListener(listener);
     }
 
+    /**
+     * AP-fork (1.1.0-ap-5): adds a listener for the messages of all of the chain's modules.  The Gain Check counts
+     * what a channel decodes at each gain setting with it.
+     */
+    public void addMessageListener(Listener<IMessage> listener)
+    {
+        mMessageBroadcaster.addListener(listener);
+    }
+
+    /**
+     * AP-fork (1.1.0-ap-5): removes a listener added with addMessageListener()
+     */
+    public void removeMessageListener(Listener<IMessage> listener)
+    {
+        mMessageBroadcaster.removeListener(listener);
+    }
+
     public void removeAudioSegmentListener(Listener<AudioSegment> listener)
     {
         mAudioSegmentBroadcaster.removeListener(listener);

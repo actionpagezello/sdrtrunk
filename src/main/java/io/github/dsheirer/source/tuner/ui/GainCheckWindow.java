@@ -59,6 +59,9 @@ public class GainCheckWindow extends Stage
     private final TunerController mController;
     private final String mTunerName;
     private final Supplier<List<GainCheckReference.Candidate>> mCandidates;
+    //1.1.0-ap-5: the tuner's channels, for counting what they decode, and the names of its control channels
+    private final Supplier<List<GainSweep.MessageSource>> mSources;
+    private List<String> mControlNames = List.of();
     private final ObservableList<GainSweep.StepResult> mResults = FXCollections.observableArrayList();
     private final Label mProgressLabel = new Label(" ");
     private final TextArea mRecommendationText = new TextArea();
@@ -78,10 +81,22 @@ public class GainCheckWindow extends Stage
     public GainCheckWindow(Window owner, String tunerName, GainSteps steps, TunerController controller,
                            Supplier<List<GainCheckReference.Candidate>> candidates)
     {
+        this(owner, tunerName, steps, controller, candidates, List::of);
+    }
+
+    /**
+     * Constructs an instance
+     * @param sources 1.1.0-ap-5: supplies the tuner's standard channels, for counting what they decode
+     */
+    public GainCheckWindow(Window owner, String tunerName, GainSteps steps, TunerController controller,
+                           Supplier<List<GainCheckReference.Candidate>> candidates,
+                           Supplier<List<GainSweep.MessageSource>> sources)
+    {
         mSteps = steps;
         mController = controller;
         mTunerName = tunerName;
         mCandidates = candidates;
+        mSources = sources;
 
         if(owner != null)
         {
@@ -91,13 +106,13 @@ public class GainCheckWindow extends Stage
         setTitle("Gain Check - " + tunerName);
 
         Label intro = new Label("Steps " + steps.getControlName().toLowerCase() + " through all " + steps.count() +
-            " settings, about 3 seconds each, and measures the noise floor, overload and - when this tuner carries a " +
-            "control channel that is on the air - the control channel's signal-to-noise ratio at each.  With a " +
-            "control channel the recommendation follows it; without one, the noise floor.  It also uses how the " +
-            "tuner did at its own setting over the last 30 minutes, so run it after the tuner has been at one " +
-            "setting for at least 5 minutes.  The tuner's channels hear the gain changes while it runs.  Your " +
-            "setting (" + steps.label(steps.current()) + ") is put back at the end unless you apply the " +
-            "recommendation.");
+            " settings and measures the noise floor and overload at each.  When this tuner carries a control " +
+            "channel, or any channel that decodes continuously, it also counts the messages decoded at each " +
+            "setting (about 10 seconds a setting) and recommends a setting where they all decode fully.  Without " +
+            "one it takes about 3 seconds a setting and follows the noise floor.  It also uses how the tuner did " +
+            "at its own setting over the last 30 minutes, so run it after the tuner has been at one setting for at " +
+            "least 5 minutes.  The tuner's channels hear the gain changes while it runs.  Your setting (" +
+            steps.label(steps.current()) + ") is put back at the end unless you apply the recommendation.");
         intro.setWrapText(true);
 
         HBox buttons = new HBox(8, mStartButton, mStopButton, mProgressLabel);
@@ -107,10 +122,16 @@ public class GainCheckWindow extends Stage
         addColumn("Noise Floor", r -> GainSweep.isMeasured(r) ? format(r.noiseFloorDb(), "%.1f dBFS") :
             "not measured");
         addColumn("Control Channel", r -> format(r.referenceSnrDb(), "%.1f dB SNR"));
+        //1.1.0-ap-5: the lowest share, over the channels that decode continuously, of each one's best message rate
+        addColumn("Decoding", r -> {
+            List<String> counted = GainSweep.countedChannels(mResults, mControlNames);
+            return counted.isEmpty() ? "-" : String.format("%.0f%%", 100.0 * GainSweep.decodeShare(mResults, counted, r));
+        });
         addColumn("Strongest Signals", r -> format(r.signalDb(), "+%.1f dB"));
         addColumn("Peak", r -> format(r.peakDbfs(), "%.1f dBFS"));
         addColumn("At Full Scale", r -> String.format("%.3f%%", r.clippedPercent()));
-        addColumn("Result", r -> r.isOverloaded() ? "Overload" : (r.index() == mRecommendedIndex ? "Recommended" : ""));
+        addColumn("Result", r -> r.isOverloaded() ? "Overload" : GainSweep.isFrontEndOverload(mResults, r) ?
+            "Overload (noise jump)" : (r.index() == mRecommendedIndex ? "Recommended" : ""));
         mTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         mTable.setPrefHeight(320);
         mTable.setRowFactory(table -> new TableRow<>()
@@ -128,7 +149,7 @@ public class GainCheckWindow extends Stage
                 {
                     setStyle("-fx-background-color: #c8ebc8;");
                 }
-                else if(item.isOverloaded())
+                else if(item.isOverloaded() || GainSweep.isFrontEndOverload(mResults, item))
                 {
                     setStyle("-fx-background-color: #f5cdcd;");
                 }
@@ -239,8 +260,17 @@ public class GainCheckWindow extends Stage
         mStopButton.setDisable(false);
         mApplyButton.setDisable(true);
         mProgressLabel.setText("Looking for a control channel...");
+        List<GainCheckReference.Candidate> candidates = mCandidates.get();
+        List<String> controlNames = new ArrayList<>();
+
+        for(GainCheckReference.Candidate candidate : candidates)
+        {
+            controlNames.add(candidate.name());
+        }
+
+        mControlNames = controlNames;
         mSweep = new GainSweep(mSteps, mController.getNoiseFloorEstimator(), mController.getSignalMonitor(),
-            mCandidates.get());
+            candidates, mSources.get());
         GainSweep sweep = mSweep;
         LOG.info("Gain check [" + mTunerName + "]: started, " + mSteps.getControlName() + " " +
             mSteps.label(mSteps.current()));
@@ -273,6 +303,11 @@ public class GainCheckWindow extends Stage
                         LOG.info("Gain check [" + mTunerName + "]: " + (reference != null ? "measuring on control " +
                             "channel " + reference.name() + " (" + reference.frequency() + " Hz)" :
                             "no control channel on the air on this tuner - using the noise floor"));
+                        //1.1.0-ap-5
+                        LOG.info("Gain check [" + mTunerName + "]: " + (sweep.isCountingMessages() ?
+                            "counting decoded messages of " + String.join(", ", sweep.getCountedNames()) + ", " +
+                                String.format("%.1f", sweep.getSecondsPerStep()) + " seconds a setting" :
+                            "no channel on this tuner decodes continuously - decoding is not counted"));
                     }
                 });
             }
@@ -311,7 +346,7 @@ public class GainCheckWindow extends Stage
         }
 
         GainSweep.Recommendation recommendation = GainSweep.recommend(results, mOriginalIndex, mHistory,
-            mReferenceName);
+            mReferenceName, mControlNames);
         mRecommendedIndex = recommendation.index();
         mTable.refresh();
         String explanation = recommendation.explanation() + ownChannelNote();
@@ -379,6 +414,27 @@ public class GainCheckWindow extends Stage
             if(result.overloadEvents() > 0)
             {
                 sb.append(", ").append(result.overloadEvents()).append(" tuner overload events");
+            }
+
+            //1.1.0-ap-5
+            if(GainSweep.isFrontEndOverload(results, result) && !result.isOverloaded())
+            {
+                sb.append(", noise floor jump");
+            }
+
+            if(!result.messageRates().isEmpty())
+            {
+                sb.append(", messages a second [");
+                boolean first = true;
+
+                for(java.util.Map.Entry<String,Double> rate : result.messageRates().entrySet())
+                {
+                    sb.append(first ? "" : "; ").append(rate.getKey()).append('=')
+                        .append(String.format("%.1f", rate.getValue()));
+                    first = false;
+                }
+
+                sb.append(']');
             }
         }
 

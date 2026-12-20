@@ -114,6 +114,59 @@ public class GainCheckReference
     }
 
     /**
+     * 1.1.0-ap-5: the standard channels running on the tuner with the estimator, for counting the messages that each
+     * decodes at every gain setting.  The Gain Check keeps the ones that decode continuously.
+     *
+     * @param manager for the running channels, or null
+     * @param estimator of the tuner
+     * @return sources, possibly empty
+     */
+    public static List<GainSweep.MessageSource> findMessageSources(ChannelProcessingManager manager,
+                                                                   TunerNoiseFloorEstimator estimator)
+    {
+        List<GainSweep.MessageSource> sources = new ArrayList<>();
+
+        if(manager == null || estimator == null)
+        {
+            return sources;
+        }
+
+        for(Map.Entry<Channel,ProcessingChain> entry : manager.getProcessingChains().entrySet())
+        {
+            Channel channel = entry.getKey();
+            ProcessingChain chain = entry.getValue();
+
+            if(channel.isStandardChannel() && chain.getSource() instanceof TunerChannelSource source &&
+                source.getNoiseFloorEstimator() == estimator)
+            {
+                String name = channel.getName();
+                sources.add(new GainSweep.MessageSource()
+                {
+                    @Override
+                    public String name()
+                    {
+                        return name;
+                    }
+
+                    @Override
+                    public void addListener(io.github.dsheirer.sample.Listener<io.github.dsheirer.message.IMessage> listener)
+                    {
+                        chain.addMessageListener(listener);
+                    }
+
+                    @Override
+                    public void removeListener(io.github.dsheirer.sample.Listener<io.github.dsheirer.message.IMessage> listener)
+                    {
+                        chain.removeMessageListener(listener);
+                    }
+                });
+            }
+        }
+
+        return sources;
+    }
+
+    /**
      * Indicates if a standard channel with the decoder is a trunking control channel.
      */
     static boolean isControlChannel(DecoderType decoderType, ProcessingChain chain)

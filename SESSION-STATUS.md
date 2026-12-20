@@ -3,6 +3,39 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-20 15:45 - `1.1.0-ap-5` delivered as `logs\ap-1.1.0-ap-5.patch`: Gain Check by decoding, upstream `d7fb611`, reconnect rule
+
+- **State:** `ap-1.0` = `38449c6e` on GitHub (1.1.0-ap-4 and its docs).  ap-5 is a patch of 8 commits on that,
+  delivered and not yet applied, built or run anywhere.  Somerville and Cambridge run ap-4, Georgetown ap-3.
+- **ap-4 in the field, 12-17 18:45 to 12-19 12:50 (Somerville and Cambridge):** about 53,000 streams, no unanswered
+  start, no ghost stream, no `send_failed`, no `audio_discarded`; 25 starts within 12 ms of a keepalive were all
+  answered within 48 ms.  Three `stop_ack_timeout` (Somerville MA Police 12-18 13:47:53; MIT Police 10:22:31 and
+  14:06:52), none near a keepalive, the next starts fine.  Reconnects 1.3 to 3.3 s, except ten channels held 16 to
+  20 s by the several-channels rule during a Zello-side drop on both machines 12-19 08:11 to 08:13.  No "bad mid".
+- **ap-5 contains:**
+  - Upstream master `d7fb611`: #3030, #3035, #3037, #3038 (Survey), #3040, #3042, cherry-picked in order.  One
+    conflict, `util/Dispatcher.java` and its test: the fork's bounded queue is kept and upstream's lossless path
+    (thread-local flag, `queueLossless`, `enqueueLossless`) added beside it.
+  - Zello: `ZelloConnectRateLimiter.connectStarted/connectFinished/getQuickReconnectHold` replace the drop count.
+    A quick reconnect is held only after a failed connect in the last 30 s or with 3 connects unanswered
+    (incident `reason=network_suspect detail=connect_failed_<n>s_ago` or `<n>_connects_unanswered`).
+  - Gain Check by decoding (`source/tuner/ui/GainSweep.java`): `MessageSource`, `MessageCounter`,
+    `StepResult.messageRates`, a 4 s count of every standard channel on the tuner before the sweep
+    (`chooseCounted`), 8 s per setting when a channel is a control channel by its decoder or decodes 5 messages a
+    second; `frontEndOverloadIndex`, `countedChannels`, `decodeShare`, `recommendByDecoding`; a five-argument
+    `recommend` with the control channel names.  `ProcessingChain.addMessageListener/removeMessageListener` and
+    `GainCheckReference.findMessageSources` feed it.  Window: Decoding column, "Overload (noise jump)".
+- **Checked in the workspace:** the 30 sweeps logged by the comparison build replayed through ap-4's and ap-5's
+  rules with a 30 minute history.  26 picks are the same, among them all 19 tuners with nothing to count.
+  Changed: Summit 800 Airspy 9 to 8, Cambridge RTL 20260002 36.4 to 28.0 dB, Cambridge RTL 20260004 32.8 to
+  28.0 dB, Paxton RSP1B LNA 6 to LNA 5.  The Gain Check window itself was not opened: no display here.
+- **To check on a machine:** a Gain Check on a trunked tuner (Decoding column filled, about 10 s a setting, the
+  setting put back, channels decode again afterwards) and on a conventional tuner (as before); the Survey tab; a
+  Zello drop of several channels at once reconnecting in 1 to 3 s.
+- **Waiting on:** Zello support (delay for the "bad mid" retry, asked 12-18); Dennis on #2948, #2884, #2861 and
+  #2771 (#2771 conflicts with master and is not to be rebased until he answers).  `gaintest` is still on GitHub and
+  can be deleted once ap-5's Gain Check is confirmed.
+
 ## 2026-12-18 09:05 - `1.1.0-ap-4` applied, built and pushed (`2f38425f`); running on Somerville and Cambridge; first night read
 
 - **State:** `ap-1.0` = `2f38425f` on GitHub, version `1.1.0-ap-4`, tree `b9b5af314d65a25bf9e1e00abd8da38b2b4fc0be`.

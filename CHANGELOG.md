@@ -5,6 +5,44 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.1.0-ap-5] - 2026-12-20
+
+Gain Check measures decoding, upstream master `d7fb611` (six commits after ap-4, with the new Survey tab), and a
+narrower rule for when a Zello reconnect waits.  Builds on 1.1.0-ap-4.
+
+### New from upstream
+- Survey tab: sweeps a frequency range on a tuner and lists the signals it finds, with what each one is.  A tuner
+  that a survey is using is reserved: channels are not started on it until the survey releases it.  Right-click a
+  signal to listen (FM only) (#3038, #3040).
+- Baseband recordings can be written and read in more file formats (#3030).
+- Signal Analyzer: recognises more protocols, Bell 202 and V.34 modem signals, and TETRAPOL (#3035, #3037, #3042).
+- `Dispatcher`: upstream's lossless mode (the Survey uses it) is added beside the fork's bounded queue.  The fork's
+  queue limits are unchanged.
+
+### Gain Check
+- Decoding is measured.  When a tuner carries a control channel - or any channel that decodes continuously - the
+  check counts the valid messages each such channel decodes at every setting and recommends a setting where all of
+  them decode fully (within 8% of the best).  Inside that range it takes the noise floor setting; outside it, the
+  nearest setting of the range, one setting in from where decoding falls off.  This replaces the control channel
+  signal-to-noise rule on those tuners: the comparison test of 12-16/17 showed that reading near 0 dB on channels
+  that decoded perfectly.
+- The table has a **Decoding** column: the weakest counted channel's share of its own best message rate.
+- A sudden rise of the noise floor is overload.  When the noise floor rises 7 dB or more in one setting, 5 dB more
+  than the gain did, and stays up, that setting and everything above it is out, shown as **Overload (noise jump)**.
+  Three tuners in the test lost decoding at such a jump with no sample at full scale (Summit 800 Airspy 10 to 11,
+  Paxton RSP1B LNA 5 to LNA 4, Monson RTL 16531039 16.6 to 19.7 dB).
+- A check that counts decoding takes about 10 seconds a setting (5 minutes on an RTL with 29 settings), against
+  3.5 seconds before.  Tuners with conventional channels only are not counted, take as long as before and get the
+  same recommendation as in ap-4.
+- Gain Check is not offered on a tuner that a survey has reserved.
+- The log line of a check lists the message rates per setting.
+
+### Zello
+- The quick reconnect (1 to 3 seconds) is held back only when this machine may not be reaching Zello: a connection
+  attempt failed in the last 30 seconds, or 3 attempts are still waiting for an answer.  ap-4 held it back when
+  more than 3 channels had dropped within 30 seconds, which also caught drops on Zello's side: on 12-19 08:11 ten
+  channels waited 16 to 20 seconds while the machines' networks were fine.
+
 ## [1.1.0-ap-4] - 2026-12-17
 
 The Channels page save prompt, three Zello changes from Zello support's answers of 2026-12-17, and upstream master

@@ -1,0 +1,642 @@
+/*
+ * *****************************************************************************
+ * Copyright (C) 2014-2026 Dennis Sheirer
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>
+ * ****************************************************************************
+ */
+package io.github.dsheirer.source.tuner.ui;
+
+import io.github.dsheirer.buffer.FloatNativeBuffer;
+import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.message.SyncLossMessage;
+import io.github.dsheirer.protocol.Protocol;
+import io.github.dsheirer.sample.Listener;
+import io.github.dsheirer.source.tuner.TunerNoiseFloorEstimator;
+import io.github.dsheirer.source.tuner.TunerSignalMonitor;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * AP-fork (1.1.0-ap-5): the Gain Check's decoding rule and noise floor jump, on sweeps logged by the gain comparison
+ * test build on 2026-12-16.
+ */
+public class GainSweepDecodeTest
+{
+    /**
+     * Summit 800 2026-12-16, Airspy 637862DC-2F2031D7 at 10 (Metro Boston Control).  Rows: label, noise floor, signals above noise, peak, percent at full scale, control
+     * channel SNR, messages a second by channel.
+     */
+    private static final String[] SUMMIT = {
+        "1|-83.2|28.7|-37.1|0.000|29.6|Nashua Control=0.0;Central MA Control=6.7;Metro Boston Control=35.4;MBTA Control=0.0;Boston Control=0.0",
+        "2|-83.0|39.1|-31.3|0.000|39.9|Nashua Control=0.1;Central MA Control=24.3;Metro Boston Control=36.1;MBTA Control=0.2;Boston Control=0.0",
+        "3|-82.8|39.9|-28.9|0.000|33.9|Nashua Control=18.5;Central MA Control=26.8;Metro Boston Control=35.9;MBTA Control=11.4;Boston Control=0.0",
+        "4|-82.5|46.9|-22.2|0.000|44.3|Nashua Control=11.2;Central MA Control=29.8;Metro Boston Control=37.4;MBTA Control=27.7;Boston Control=0.7",
+        "5|-81.9|45.7|-19.2|0.000|45.9|Nashua Control=11.2;Central MA Control=31.8;Metro Boston Control=35.6;MBTA Control=31.7;Boston Control=9.8",
+        "6|-81.1|50.6|-22.1|0.000|50.4|Nashua Control=25.4;Central MA Control=31.3;Metro Boston Control=35.7;MBTA Control=32.6;Boston Control=8.7",
+        "7|-79.4|50.3|-17.3|0.000|49.5|Nashua Control=39.8;Central MA Control=31.8;Metro Boston Control=35.6;MBTA Control=32.8;Boston Control=23.4",
+        "8|-79.2|55.8|-14.8|0.000|52.3|Nashua Control=38.6;Central MA Control=31.2;Metro Boston Control=36.6;MBTA Control=31.8;Boston Control=24.6",
+        "9|-78.8|58.3|-9.4|0.000|53.8|Nashua Control=39.5;Central MA Control=31.1;Metro Boston Control=36.0;MBTA Control=32.8;Boston Control=16.8",
+        "10|-77.3|63.0|-2.6|0.000|53.8|Nashua Control=37.4;Central MA Control=31.4;Metro Boston Control=35.0;MBTA Control=32.2;Boston Control=23.7",
+        "11|-59.2|47.2|-2.0|0.000|45.2|Nashua Control=29.8;Central MA Control=31.2;Metro Boston Control=37.2;MBTA Control=32.4;Boston Control=20.3",
+        "12|-51.4|43.6|-1.1|0.000|42.8|Nashua Control=11.9;Central MA Control=30.4;Metro Boston Control=36.5;MBTA Control=18.8;Boston Control=5.5",
+        "13|-47.1|39.1|-0.7|0.000|39.2|Nashua Control=0.4;Central MA Control=18.1;Metro Boston Control=34.7;MBTA Control=3.9;Boston Control=0.6",
+        "14|-47.7|40.6|1.8|3.566|41.2|Nashua Control=1.2;Central MA Control=25.6;Metro Boston Control=34.7;MBTA Control=12.0;Boston Control=0.5",
+        "15|-45.0|36.5|1.9|3.888|33.2|Nashua Control=0.1;Central MA Control=22.9;Metro Boston Control=36.9;MBTA Control=13.4;Boston Control=1.1",
+        "16|-36.6|25.3|1.8|1.625|25.4|Nashua Control=2.0;Central MA Control=24.9;Metro Boston Control=36.0;MBTA Control=7.7;Boston Control=0.2",
+        "17|-48.8|41.7|0.7|0.000|41.6|Nashua Control=2.4;Central MA Control=25.1;Metro Boston Control=36.6;MBTA Control=10.9;Boston Control=0.2",
+        "18|-48.5|41.4|0.4|0.000|41.8|Nashua Control=1.5;Central MA Control=25.9;Metro Boston Control=35.2;MBTA Control=10.7;Boston Control=0.9",
+        "19|-48.3|41.2|0.6|0.000|41.4|Nashua Control=2.7;Central MA Control=25.7;Metro Boston Control=35.8;MBTA Control=14.0;Boston Control=1.2",
+        "20|-52.9|45.8|1.0|0.001|44.6|Nashua Control=0.9;Central MA Control=20.1;Metro Boston Control=35.8;MBTA Control=5.5;Boston Control=0.2",
+        "21|-46.3|39.2|1.5|0.004|39.2|Nashua Control=0.0;Central MA Control=15.8;Metro Boston Control=35.6;MBTA Control=0.4;Boston Control=0.0",
+        "22|-46.3|39.2|1.4|0.001|39.7|Nashua Control=0.1;Central MA Control=17.4;Metro Boston Control=36.5;MBTA Control=3.4;Boston Control=0.0",
+    };
+
+    /**
+     * Paxton 2026-12-16, RSP1B 24050E7560 at LNA 4.  Rows: label, noise floor, signals above noise, peak, percent at full scale, control
+     * channel SNR, messages a second by channel.
+     */
+    private static final String[] PAXTON_RSP1B = {
+        "LNA 9|-84.5|5.1|-38.9|0.000|4.2|MSP Troop C Analog=30.1;MSP Analog Athol=0.0;Worcester Simulcast=36.0;Cambridge Simulcast=0.0;Boston City Simulcast=0.0;RISCON East Simulcast=0.0",
+        "LNA 8|-75.8|22.3|-30.5|0.000|19.2|MSP Troop C Analog=31.2;MSP Analog Athol=14.2;Worcester Simulcast=39.4;Cambridge Simulcast=7.5;Boston City Simulcast=37.9;RISCON East Simulcast=0.1",
+        "LNA 7|-74.8|27.3|-25.0|0.000|20.2|MSP Troop C Analog=31.0;MSP Analog Athol=30.9;Worcester Simulcast=39.2;Cambridge Simulcast=18.8;Boston City Simulcast=40.2;RISCON East Simulcast=24.4",
+        "LNA 6|-72.7|32.1|-19.3|0.000|21.4|MSP Troop C Analog=31.0;MSP Analog Athol=31.6;Worcester Simulcast=39.8;Cambridge Simulcast=15.5;Boston City Simulcast=40.2;RISCON East Simulcast=37.3",
+        "LNA 5|-69.6|34.6|-13.2|0.000|21.5|MSP Troop C Analog=31.5;MSP Analog Athol=30.5;Worcester Simulcast=39.2;Cambridge Simulcast=18.3;Boston City Simulcast=39.9;RISCON East Simulcast=39.7",
+        "LNA 4|-56.7|28.2|-7.9|0.000|22.2|MSP Troop C Analog=31.6;MSP Analog Athol=30.5;Worcester Simulcast=39.1;Cambridge Simulcast=12.4;Boston City Simulcast=39.4;RISCON East Simulcast=19.3",
+        "LNA 3|-50.8|24.1|-2.8|0.000|19.2|MSP Troop C Analog=32.0;MSP Analog Athol=21.8;Worcester Simulcast=39.4;Cambridge Simulcast=10.0;Boston City Simulcast=37.1;RISCON East Simulcast=1.4",
+        "LNA 2|-45.4|19.3|-0.0|0.000|15.9|MSP Troop C Analog=31.9;MSP Analog Athol=2.7;Worcester Simulcast=39.7;Cambridge Simulcast=4.9;Boston City Simulcast=31.4;RISCON East Simulcast=0.1",
+        "LNA 1|-46.6|19.8|-0.0|0.000|16.3|MSP Troop C Analog=32.1;MSP Analog Athol=4.9;Worcester Simulcast=39.7;Cambridge Simulcast=5.8;Boston City Simulcast=30.6;RISCON East Simulcast=0.0",
+        "LNA 0|-45.9|19.8|-0.0|0.000|17.7|MSP Troop C Analog=31.6;MSP Analog Athol=3.7;Worcester Simulcast=39.1;Cambridge Simulcast=4.6;Boston City Simulcast=35.3;RISCON East Simulcast=0.1",
+    };
+
+    /**
+     * Monson 2026-12-16, RTL 16531039 at 0.0 dB (West Hartford Simulcast, a P25 Phase 2 control channel).  Rows: label, noise floor, signals above noise, peak, percent at full scale, control
+     * channel SNR, messages a second by channel.
+     */
+    private static final String[] MONSON_16531039 = {
+        "0.0 dB|-66.4|28.0|-25.7|0.000|NaN|West Hartford Simulcast=23.4",
+        "0.9 dB|-66.7|27.4|-27.2|0.000|NaN|West Hartford Simulcast=26.5",
+        "1.4 dB|-66.7|25.5|-23.4|0.000|NaN|West Hartford Simulcast=26.4",
+        "2.7 dB|-66.3|31.3|-22.5|0.000|NaN|West Hartford Simulcast=26.7",
+        "3.7 dB|-66.1|34.7|-16.3|0.000|NaN|West Hartford Simulcast=26.7",
+        "7.7 dB|-64.9|35.0|-16.3|0.000|NaN|West Hartford Simulcast=26.6",
+        "8.7 dB|-62.8|38.1|-12.2|0.000|NaN|West Hartford Simulcast=26.7",
+        "12.5 dB|-62.2|38.4|-12.1|0.000|NaN|West Hartford Simulcast=26.6",
+        "14.4 dB|-61.7|36.8|-9.8|0.000|NaN|West Hartford Simulcast=26.7",
+        "15.7 dB|-59.0|38.5|-8.4|0.000|NaN|West Hartford Simulcast=26.6",
+        "16.6 dB|-58.0|38.9|-7.4|0.000|NaN|West Hartford Simulcast=22.1",
+        "19.7 dB|-45.8|25.9|-4.7|0.000|NaN|West Hartford Simulcast=6.3",
+        "20.7 dB|-43.7|23.1|-3.6|0.000|NaN|West Hartford Simulcast=1.1",
+        "22.9 dB|-44.3|28.0|-0.3|0.000|NaN|West Hartford Simulcast=26.0",
+        "25.4 dB|-45.6|34.3|-0.0|0.000|NaN|West Hartford Simulcast=26.6",
+        "28.0 dB|-43.7|35.5|-0.0|0.302|NaN|West Hartford Simulcast=26.7",
+        "29.7 dB|-42.9|33.0|-0.0|0.059|NaN|West Hartford Simulcast=26.6",
+        "32.8 dB|-40.6|30.6|-0.0|1.437|NaN|West Hartford Simulcast=22.1",
+        "33.8 dB|-39.2|31.8|-0.0|3.722|NaN|West Hartford Simulcast=26.6",
+        "36.4 dB|-34.3|23.5|-0.0|2.137|NaN|West Hartford Simulcast=26.8",
+        "37.2 dB|-34.4|25.0|-0.0|2.295|NaN|West Hartford Simulcast=25.8",
+        "38.6 dB|-33.4|22.6|-0.0|3.191|NaN|West Hartford Simulcast=26.4",
+        "40.2 dB|-33.7|20.7|-0.0|3.181|NaN|West Hartford Simulcast=25.2",
+        "42.1 dB|-34.7|18.4|-0.0|1.595|NaN|West Hartford Simulcast=15.7",
+        "43.4 dB|-34.6|20.1|-0.0|0.329|NaN|West Hartford Simulcast=22.6",
+        "43.9 dB|-31.8|11.9|-0.0|0.494|NaN|West Hartford Simulcast=25.0",
+        "44.5 dB|-32.4|15.6|-0.0|0.738|NaN|West Hartford Simulcast=23.8",
+        "48.0 dB|-32.3|12.6|-0.0|0.253|NaN|West Hartford Simulcast=19.0",
+        "49.6 dB|-32.3|13.7|-0.0|0.213|NaN|West Hartford Simulcast=15.5",
+    };
+
+    /**
+     * Somerville 2026-12-16, RTL 00000122 at 15.7 dB: conventional channels only.  Rows: label, noise floor, signals above noise, peak, percent at full scale, control
+     * channel SNR, messages a second by channel.
+     */
+    private static final String[] SOMERVILLE_00000122 = {
+        "0.0 dB|-62.2|15.8|-27.5|0.000|NaN|",
+        "0.9 dB|-62.2|17.3|-27.2|0.000|NaN|",
+        "1.4 dB|-62.1|20.0|-23.5|0.000|NaN|",
+        "2.7 dB|-62.1|25.7|-21.6|0.000|NaN|",
+        "3.7 dB|-62.0|26.5|-21.8|0.000|NaN|",
+        "7.7 dB|-61.9|28.7|-19.5|0.000|NaN|",
+        "8.7 dB|-61.8|28.9|-17.8|0.000|NaN|",
+        "12.5 dB|-61.6|30.1|-14.0|0.000|NaN|",
+        "14.4 dB|-61.2|35.8|-10.7|0.000|NaN|",
+        "15.7 dB|-60.5|35.9|-8.2|0.000|NaN|",
+        "16.6 dB|-60.7|33.8|-10.2|0.000|NaN|",
+        "19.7 dB|-62.1|33.9|-10.4|0.000|NaN|",
+        "20.7 dB|-60.4|38.7|-7.2|0.000|NaN|",
+        "22.9 dB|-60.2|43.7|-6.1|0.000|NaN|",
+        "25.4 dB|-59.2|39.9|-5.9|0.000|NaN|",
+        "28.0 dB|-59.1|43.7|-4.9|0.000|NaN|",
+        "29.7 dB|-60.4|46.4|-0.0|0.000|NaN|",
+        "32.8 dB|-43.9|20.2|-0.0|0.015|NaN|",
+        "33.8 dB|-56.4|29.0|-2.5|0.000|NaN|",
+        "36.4 dB|-44.5|29.8|-0.0|0.017|NaN|",
+        "37.2 dB|-50.8|23.5|-7.4|0.000|NaN|",
+        "38.6 dB|-40.0|16.2|-0.0|0.289|NaN|",
+        "40.2 dB|-43.8|18.9|-0.0|0.062|NaN|",
+        "42.1 dB|-44.9|17.7|-0.0|0.000|NaN|",
+        "43.4 dB|-43.7|29.9|-0.0|0.008|NaN|",
+        "43.9 dB|-38.3|23.8|-0.0|0.009|NaN|",
+        "44.5 dB|-44.7|31.4|-0.0|0.011|NaN|",
+        "48.0 dB|-40.4|26.9|-0.0|0.015|NaN|",
+        "49.6 dB|-40.4|27.2|-0.0|0.007|NaN|",
+    };
+
+    /**
+     * Somerville 2026-12-16, RTL 05781888 at 12.5 dB: conventional channels only, strong transmitters.  Rows: label, noise floor, signals above noise, peak, percent at full scale, control
+     * channel SNR, messages a second by channel.
+     */
+    private static final String[] SOMERVILLE_05781888 = {
+        "0.0 dB|-62.2|6.5|-27.2|0.000|NaN|",
+        "0.9 dB|-62.4|17.1|-22.7|0.000|NaN|",
+        "1.4 dB|-62.0|26.3|-23.5|0.000|NaN|",
+        "2.7 dB|-61.6|20.8|-21.6|0.000|NaN|",
+        "3.7 dB|-62.1|16.3|-22.5|0.000|NaN|",
+        "7.7 dB|-61.8|25.8|-18.3|0.000|NaN|",
+        "8.7 dB|-59.6|18.6|-18.4|0.000|NaN|",
+        "12.5 dB|-50.9|15.2|-12.8|0.000|NaN|",
+        "14.4 dB|-48.9|15.8|-10.2|0.000|NaN|",
+        "15.7 dB|-51.7|18.7|-9.2|0.000|NaN|",
+        "16.6 dB|-50.9|19.0|-10.2|0.000|NaN|",
+        "19.7 dB|-58.2|30.7|-7.4|0.000|NaN|",
+        "20.7 dB|-49.0|24.0|-6.2|0.000|NaN|",
+        "22.9 dB|-57.5|30.7|-7.2|0.000|NaN|",
+        "25.4 dB|-58.3|32.7|-4.6|0.000|NaN|",
+        "28.0 dB|-52.9|42.3|-0.0|3.719|NaN|",
+        "29.7 dB|-48.9|27.8|-0.0|0.718|NaN|",
+        "32.8 dB|-43.6|25.3|-0.0|1.109|NaN|",
+        "33.8 dB|-47.2|30.4|-0.0|4.206|NaN|",
+        "36.4 dB|-45.8|31.8|-0.0|3.934|NaN|",
+        "37.2 dB|-43.9|26.6|-0.0|8.304|NaN|",
+        "38.6 dB|-36.9|28.6|-0.0|35.019|NaN|",
+        "40.2 dB|-37.9|33.3|-0.0|42.532|NaN|",
+        "42.1 dB|-29.9|21.9|-0.0|41.978|NaN|",
+        "43.4 dB|-33.4|22.0|-0.0|24.663|NaN|",
+        "43.9 dB|-31.2|24.0|-0.0|33.167|NaN|",
+        "44.5 dB|-28.4|14.3|-0.0|18.400|NaN|",
+        "48.0 dB|-27.6|19.1|-0.0|36.342|NaN|",
+        "49.6 dB|-31.9|26.4|-0.0|62.554|NaN|",
+    };
+
+    /**
+     * Cambridge 2026-12-16, RTL 20260002 at 29.7 dB (MBTA Control).  Rows: label, noise floor, signals above noise, peak, percent at full scale, control
+     * channel SNR, messages a second by channel.
+     */
+    private static final String[] CAMBRIDGE_20260002 = {
+        "0.0 dB|-62.0|5.9|-31.0|0.000|0.4|Boston Control=12.6;MBTA Control=1.6",
+        "0.9 dB|-62.1|1.4|-31.0|0.000|0.9|Boston Control=33.3;MBTA Control=26.2",
+        "1.4 dB|-62.0|3.0|-31.0|0.000|1.6|Boston Control=36.0;MBTA Control=30.3",
+        "2.7 dB|-62.0|3.1|-31.0|0.000|3.6|Boston Control=37.3;MBTA Control=33.3",
+        "3.7 dB|-61.9|4.5|-31.0|0.000|4.8|Boston Control=37.5;MBTA Control=33.2",
+        "7.7 dB|-61.8|6.9|-28.9|0.000|7.7|Boston Control=36.8;MBTA Control=33.4",
+        "8.7 dB|-61.5|10.7|-27.2|0.000|9.1|Boston Control=37.4;MBTA Control=33.3",
+        "12.5 dB|-61.5|14.5|-27.2|0.000|11.9|Boston Control=37.0;MBTA Control=33.3",
+        "14.4 dB|-61.3|16.1|-24.5|0.000|13.9|Boston Control=37.1;MBTA Control=33.2",
+        "15.7 dB|-61.1|18.4|-20.9|0.000|10.7|Boston Control=36.8;MBTA Control=33.4",
+        "16.6 dB|-60.9|21.0|-22.5|0.000|15.3|Boston Control=37.0;MBTA Control=33.4",
+        "19.7 dB|-60.5|23.5|-15.1|0.000|17.9|Boston Control=37.0;MBTA Control=33.3",
+        "20.7 dB|-60.3|29.9|-14.7|0.000|19.3|Boston Control=37.5;MBTA Control=33.4",
+        "22.9 dB|-59.9|20.9|-16.8|0.000|21.9|Boston Control=37.8;MBTA Control=32.9",
+        "25.4 dB|-59.3|21.8|-18.9|0.000|20.8|Boston Control=36.9;MBTA Control=33.4",
+        "28.0 dB|-58.4|23.1|-13.6|0.000|24.0|Boston Control=37.2;MBTA Control=33.5",
+        "29.7 dB|-57.5|24.0|-13.3|0.000|24.8|Boston Control=36.9;MBTA Control=33.3",
+        "32.8 dB|-56.7|26.5|-9.4|0.000|17.5|Boston Control=37.3;MBTA Control=33.4",
+        "33.8 dB|-55.7|25.8|-8.6|0.000|26.0|Boston Control=37.0;MBTA Control=32.8",
+        "36.4 dB|-55.8|26.7|-10.9|0.000|27.0|Boston Control=37.2;MBTA Control=33.4",
+        "37.2 dB|-54.6|27.1|-6.6|0.000|27.6|Boston Control=37.4;MBTA Control=33.3",
+        "38.6 dB|-54.4|30.1|-1.7|0.000|26.2|Boston Control=37.0;MBTA Control=33.1",
+        "40.2 dB|-53.5|39.8|-0.0|0.101|26.5|Boston Control=37.3;MBTA Control=33.4",
+        "42.1 dB|-52.7|41.9|-0.0|1.604|25.3|Boston Control=37.3;MBTA Control=32.9",
+        "43.4 dB|-46.5|37.1|-0.0|8.781|18.7|Boston Control=37.0;MBTA Control=33.4",
+        "43.9 dB|-44.6|34.6|-0.0|8.937|10.7|Boston Control=37.4;MBTA Control=33.2",
+        "44.5 dB|-48.9|38.6|-0.0|6.877|14.3|Boston Control=37.3;MBTA Control=33.4",
+        "48.0 dB|-40.1|31.6|-0.0|22.892|15.6|Boston Control=37.0;MBTA Control=33.3",
+        "49.6 dB|-41.5|33.9|-0.0|21.727|12.0|Boston Control=36.6;MBTA Control=33.4",
+    };
+
+    private static List<GainSweep.StepResult> sweep(String[] rows, boolean withRates)
+    {
+        List<GainSweep.StepResult> results = new ArrayList<>();
+
+        for(int x = 0; x < rows.length; x++)
+        {
+            String[] f = rows[x].split("\\|", -1);
+            Map<String,Double> rates = new LinkedHashMap<>();
+
+            if(withRates && !f[6].isEmpty())
+            {
+                for(String each : f[6].split(";"))
+                {
+                    int equals = each.lastIndexOf('=');
+                    rates.put(each.substring(0, equals), Double.parseDouble(each.substring(equals + 1)));
+                }
+            }
+
+            results.add(new GainSweep.StepResult(x, f[0], Double.parseDouble(f[1]), Double.parseDouble(f[2]),
+                Double.parseDouble(f[3]), Double.parseDouble(f[4]), 0, 0.5, Double.parseDouble(f[5]), rates));
+        }
+
+        return results;
+    }
+
+    private static int index(List<GainSweep.StepResult> results, String label)
+    {
+        for(GainSweep.StepResult result : results)
+        {
+            if(result.label().equals(label))
+            {
+                return result.index();
+            }
+        }
+
+        throw new IllegalArgumentException(label);
+    }
+
+    /**
+     * Half an hour at the tuner's own setting with the readings that the check took there
+     */
+    private static TunerSignalMonitor.History history(List<GainSweep.StepResult> results, int current)
+    {
+        GainSweep.StepResult own = results.get(current);
+        return new TunerSignalMonitor.History(new TunerSignalMonitor.Reading(1_000_000_000L, own.clippedPercent(),
+            own.peakDbfs(), 0), 30 * 60_000L);
+    }
+
+    private static String pick(String[] rows, String current, List<String> control)
+    {
+        List<GainSweep.StepResult> results = sweep(rows, true);
+        int own = index(results, current);
+        GainSweep.Recommendation recommendation = GainSweep.recommend(results, own, history(results, own),
+            control.isEmpty() ? null : control.get(0), control);
+        return results.get(recommendation.index()).label() + " - " + recommendation.explanation();
+    }
+
+    @Test
+    public void summitNoiseJumpIsOverloadAndDecodingPicksInsideTheRange()
+    {
+        List<GainSweep.StepResult> results = sweep(SUMMIT, true);
+        //10 to 11: noise floor -77.3 to -59.2 dBFS, nothing at full scale until 14
+        assertEquals(index(results, "11"), GainSweep.frontEndOverloadIndex(results));
+        assertFalse(results.get(index(results, "11")).isOverloaded());
+        assertTrue(GainSweep.isFrontEndOverload(results, results.get(index(results, "12"))));
+        assertFalse(GainSweep.isFrontEndOverload(results, results.get(index(results, "10"))));
+
+        //Boston Control decodes 23 a second at best beside a control channel 50 dB stronger and varies from setting
+        //to setting: it is a control channel by its decoder only when the user's channel says so, and here it isn't
+        List<String> counted = GainSweep.countedChannels(results, List.of("Metro Boston Control"));
+        assertEquals(List.of("Nashua Control", "Central MA Control", "Metro Boston Control", "MBTA Control"), counted);
+
+        String pick = pick(SUMMIT, "10", List.of("Metro Boston Control"));
+        //They all decode from 7 to 10; Nashua Control falls from 39.8 to 25.4 a second at 6.  One setting in from 7.
+        assertTrue(pick.startsWith("8 - "), pick);
+        assertTrue(pick.contains("from 7 to 10"), pick);
+        assertTrue(pick.contains("the noise floor jumped 18.1 dB"), pick);
+    }
+
+    @Test
+    public void paxtonRsp1bNoiseJumpWithoutDbLabels()
+    {
+        List<GainSweep.StepResult> results = sweep(PAXTON_RSP1B, true);
+        //LNA 5 to LNA 4: noise +12.9 dB while the strongest signals rose 6.5 dB
+        assertEquals(index(results, "LNA 4"), GainSweep.frontEndOverloadIndex(results));
+        String pick = pick(PAXTON_RSP1B, "LNA 4", List.of("MSP Troop C Analog"));
+        assertTrue(pick.startsWith("LNA 5 - "), pick);
+        assertTrue(pick.contains("At your setting (LNA 4) the weakest of them decodes 49%"), pick);
+    }
+
+    @Test
+    public void monsonPhase2ControlChannelIsFoundByItsSteadyDecoding()
+    {
+        List<GainSweep.StepResult> results = sweep(MONSON_16531039, true);
+        //16.6 to 19.7 dB: noise +12.2 dB for 3.1 dB of gain, nothing at full scale until 28.0 dB
+        assertEquals(index(results, "19.7 dB"), GainSweep.frontEndOverloadIndex(results));
+        //No control channel by decoder type: P25 Phase 2
+        assertEquals(List.of("West Hartford Simulcast"), GainSweep.countedChannels(results, List.of()));
+        String pick = pick(MONSON_16531039, "0.0 dB", List.of());
+        assertTrue(pick.startsWith("8.7 dB - "), pick);
+        assertTrue(pick.contains("At your setting (0.0 dB) it decodes 87%"), pick);
+    }
+
+    @Test
+    public void cambridgeStrongControlChannelsGetTheNoiseFloorSetting()
+    {
+        String pick = pick(CAMBRIDGE_20260002, "29.7 dB", List.of("MBTA Control"));
+        //Decoding is full from 2.7 to 38.6 dB, so the noise floor decides within it.  The control channel's
+        //signal-to-noise ratio (ap-4) went to 36.4 dB, one setting below where samples reach full scale.
+        assertTrue(pick.startsWith("28.0 dB - "), pick);
+        assertTrue(pick.contains("Within that range this is the noise floor setting"), pick);
+    }
+
+    @Test
+    public void conventionalTunersAreRecommendedAsBefore()
+    {
+        for(String[] rows : new String[][]{SOMERVILLE_00000122, SOMERVILLE_05781888})
+        {
+            String current = rows == SOMERVILLE_00000122 ? "15.7 dB" : "12.5 dB";
+            List<GainSweep.StepResult> counted = sweep(rows, true);
+            List<GainSweep.StepResult> bare = sweep(rows, false);
+            int own = index(counted, current);
+            assertTrue(GainSweep.countedChannels(counted, List.of()).isEmpty());
+            GainSweep.Recommendation with = GainSweep.recommend(counted, own, history(counted, own), null, List.of());
+            GainSweep.Recommendation without = GainSweep.recommend(bare, own, history(bare, own), null);
+            assertEquals(without.index(), with.index());
+            assertEquals(without.explanation(), with.explanation());
+            assertFalse(with.explanation().contains("jumped"), with.explanation());
+        }
+    }
+
+    @Test
+    public void noiseFloorThatFallsBackIsNotOverload()
+    {
+        List<GainSweep.StepResult> results = sweep(SOMERVILLE_05781888, true);
+        //19.7 to 20.7 dB the noise floor read +9.2 dB and at 22.9 dB it was back down 8.5 dB: a transmitter, not the
+        //front end.  The first jump that stays up is among the settings that are at full scale anyway.
+        int jump = GainSweep.frontEndOverloadIndex(results);
+        assertTrue(jump < 0 || jump > index(results, "28.0 dB"), "jump at " + jump);
+
+        //Synthetic: a jump at the highest setting can't be confirmed, and a jump no bigger than the gain step is gain
+        List<GainSweep.StepResult> last = List.of(step(0, "0.0 dB", -60), step(1, "1.0 dB", -59.5),
+            step(2, "2.0 dB", -45));
+        assertEquals(-1, GainSweep.frontEndOverloadIndex(last));
+        List<GainSweep.StepResult> gain = List.of(step(0, "0.0 dB", -60), step(1, "9.0 dB", -51),
+            step(2, "18.0 dB", -42), step(3, "27.0 dB", -33));
+        assertEquals(-1, GainSweep.frontEndOverloadIndex(gain));
+        List<GainSweep.StepResult> real = List.of(step(0, "0.0 dB", -60), step(1, "1.0 dB", -59.5),
+            step(2, "2.0 dB", -45), step(3, "3.0 dB", -44));
+        assertEquals(2, GainSweep.frontEndOverloadIndex(real));
+        assertEquals(1, GainSweep.recommend(real).index());
+    }
+
+    private static GainSweep.StepResult step(int index, String label, double noise)
+    {
+        return new GainSweep.StepResult(index, label, noise, 30, -20, 0, 0, 0.5, Double.NaN);
+    }
+
+    @Test
+    public void aConventionalChannelWithATransmissionOrTwoIsNotJudged()
+    {
+        List<GainSweep.StepResult> results = new ArrayList<>();
+        double[] police = {0, 0, 36, 0, 6, 0, 0, 12};
+
+        for(int x = 0; x < police.length; x++)
+        {
+            results.add(new GainSweep.StepResult(x, x + ".0 dB", -60 + x * 0.3, 30, -30, 0, 0, 0.5, Double.NaN,
+                Map.of("Chelsea Police", police[x])));
+        }
+
+        assertTrue(GainSweep.countedChannels(results, List.of()).isEmpty());
+        assertTrue(Double.isNaN(GainSweep.decodeShare(results, List.of(), results.get(0))));
+        //Named as a control channel by its decoder, it is judged whatever its rates
+        assertEquals(List.of("Chelsea Police"), GainSweep.countedChannels(results, List.of("Chelsea Police")));
+    }
+
+    @Test
+    public void bookkeepingMessagesAreNotCounted()
+    {
+        GainSweep.MessageCounter counter = new GainSweep.MessageCounter();
+        counter.receive(message(true));
+        counter.receive(message(true));
+        counter.receive(message(false));
+        counter.receive(new SyncLossMessage(0L, 48, Protocol.APCO25));
+        assertEquals(2, counter.count());
+        assertFalse(GainSweep.isDecoded(null));
+    }
+
+    private static IMessage message(boolean valid)
+    {
+        return new IMessage()
+        {
+            public long getTimestamp() { return 0; }
+            public boolean isValid() { return valid; }
+            public Protocol getProtocol() { return Protocol.APCO25; }
+            public int getTimeslot() { return 0; }
+            public List<io.github.dsheirer.identifier.Identifier> getIdentifiers() { return List.of(); }
+        };
+    }
+
+    /**
+     * A source that decodes at a rate that depends on the gain setting, like a control channel
+     */
+    private static class SimulatedChannel implements GainSweep.MessageSource
+    {
+        private final String mName;
+        private final double[] mRates;
+        private final List<Listener<IMessage>> mListeners = new CopyOnWriteArrayList<>();
+        final AtomicInteger mAdded = new AtomicInteger();
+        final AtomicInteger mRemoved = new AtomicInteger();
+
+        SimulatedChannel(String name, double... ratesBySetting)
+        {
+            mName = name;
+            mRates = ratesBySetting;
+        }
+
+        public String name() { return mName; }
+
+        public void addListener(Listener<IMessage> listener)
+        {
+            mAdded.incrementAndGet();
+            mListeners.add(listener);
+        }
+
+        public void removeListener(Listener<IMessage> listener)
+        {
+            mRemoved.incrementAndGet();
+            mListeners.remove(listener);
+        }
+
+        void run(AtomicInteger setting, AtomicBoolean running)
+        {
+            Thread thread = new Thread(() -> {
+                double owed = 0;
+
+                while(running.get())
+                {
+                    owed += mRates[setting.get()] * 0.02;
+
+                    while(owed >= 1)
+                    {
+                        owed--;
+
+                        for(Listener<IMessage> listener : mListeners)
+                        {
+                            listener.receive(message(true));
+                        }
+                    }
+
+                    try
+                    {
+                        Thread.sleep(20);
+                    }
+                    catch(InterruptedException e)
+                    {
+                        return;
+                    }
+                }
+            });
+            thread.setDaemon(true);
+            thread.start();
+        }
+    }
+
+    private static List<GainSweep.StepResult> run(List<GainSweep.MessageSource> sources, AtomicInteger setting,
+        GainSweep[] made) throws Exception
+    {
+        try
+        {
+            System.setProperty("glass.platform", "Headless");
+            javafx.application.Platform.startup(() -> {});
+        }
+        catch(IllegalStateException alreadyStarted)
+        {
+            //Started by another test
+        }
+
+        TunerNoiseFloorEstimator estimator = new TunerNoiseFloorEstimator(() -> 100_000_000L, () -> 2_400_000.0,
+            () -> 2_000_000);
+        TunerSignalMonitor monitor = new TunerSignalMonitor(() -> "simulated");
+        AtomicBoolean running = new AtomicBoolean(true);
+        double[] gains = {0.02, 0.06, 0.2};
+
+        Thread generator = new Thread(() -> {
+            Random random = new Random(1);
+            int length = 32768;
+
+            while(running.get())
+            {
+                double gain = gains[setting.get()];
+                float[] samples = new float[length * 2];
+
+                for(int x = 0; x < samples.length; x++)
+                {
+                    samples[x] = (float)(gain * 0.05 * random.nextGaussian() + 0.004 * random.nextGaussian());
+                }
+
+                FloatNativeBuffer buffer = new FloatNativeBuffer(samples, System.currentTimeMillis(), 2400);
+                estimator.receive(buffer);
+                monitor.receive(buffer);
+
+                try
+                {
+                    Thread.sleep(length / 2400);
+                }
+                catch(InterruptedException e)
+                {
+                    return;
+                }
+            }
+        });
+        generator.setDaemon(true);
+        generator.start();
+
+        GainSteps steps = new GainSteps()
+        {
+            public boolean isAvailable() { return true; }
+            public String getUnavailableReason() { return ""; }
+            public String getControlName() { return "Gain"; }
+            public int count() { return gains.length; }
+            public int current() { return setting.get(); }
+            public String label(int index) { return "step " + index; }
+            public void apply(int index) { setting.set(index); }
+        };
+
+        for(GainSweep.MessageSource source : sources)
+        {
+            ((SimulatedChannel)source).run(setting, running);
+        }
+
+        try
+        {
+            GainSweep sweep = new GainSweep(steps, estimator, monitor, List.of(), sources);
+            sweep.setDecodeTimes(1500, 3000);
+            made[0] = sweep;
+            return sweep.run(new GainSweep.Listener()
+            {
+                public void stepStarted(int step, int of, String label) {}
+                public void stepMeasured(GainSweep.StepResult result) {}
+            });
+        }
+        finally
+        {
+            running.set(false);
+        }
+    }
+
+    @Test
+    public void sweepCountsWhatAContinuousChannelDecodesAtEachSetting() throws Exception
+    {
+        //The control channel decodes 40 a second at the two lower settings and 10 at the highest; the conventional
+        //channel decodes nothing while the check looks for channels to count
+        SimulatedChannel control = new SimulatedChannel("Simulated control", 40, 40, 10);
+        SimulatedChannel quiet = new SimulatedChannel("Simulated conventional", 0, 0, 0);
+        AtomicInteger setting = new AtomicInteger(1);
+        GainSweep[] sweep = new GainSweep[1];
+        long start = System.currentTimeMillis();
+        List<GainSweep.StepResult> results = run(List.of(control, quiet), setting, sweep);
+        long elapsed = System.currentTimeMillis() - start;
+
+        assertEquals(3, results.size());
+        assertEquals(1, setting.get(), "the original setting is put back");
+        assertTrue(sweep[0].isCountingMessages());
+        assertEquals(List.of("Simulated control"), sweep[0].getCountedNames());
+        assertEquals(4.5, sweep[0].getSecondsPerStep(), 1e-9);
+        //Three settings of 1.5 seconds settling and 3 seconds counting each
+        assertTrue(elapsed > 12_000, "took " + elapsed);
+
+        for(GainSweep.StepResult result : results)
+        {
+            assertEquals(List.of("Simulated control"), new ArrayList<>(result.messageRates().keySet()));
+            assertFalse(Double.isNaN(result.noiseFloorDb()), results.toString());
+        }
+
+        assertEquals(40, results.get(0).messageRates().get("Simulated control"), 6, results.toString());
+        assertEquals(40, results.get(1).messageRates().get("Simulated control"), 6, results.toString());
+        assertEquals(10, results.get(2).messageRates().get("Simulated control"), 3, results.toString());
+        assertEquals(1, control.mAdded.get());
+        assertEquals(1, control.mRemoved.get(), "the listener is taken off the channel when the check ends");
+        assertEquals(1, quiet.mRemoved.get());
+        assertEquals(List.of("Simulated control"), GainSweep.countedChannels(results, List.of()));
+        assertEquals(0.25, GainSweep.decodeShare(results, List.of("Simulated control"), results.get(2)), 0.08);
+    }
+
+    @Test
+    public void sweepWithoutAContinuousChannelTakesNoLonger() throws Exception
+    {
+        SimulatedChannel quiet = new SimulatedChannel("Simulated conventional", 1, 1, 1);
+        AtomicInteger setting = new AtomicInteger(0);
+        GainSweep[] sweep = new GainSweep[1];
+        List<GainSweep.StepResult> results = run(List.of(quiet), setting, sweep);
+        assertFalse(sweep[0].isCountingMessages());
+        assertEquals(3.5, sweep[0].getSecondsPerStep(), 1e-9);
+
+        for(GainSweep.StepResult result : results)
+        {
+            assertTrue(result.messageRates().isEmpty());
+        }
+
+        assertEquals(1, quiet.mRemoved.get());
+        assertNull(sweep[0].getReference());
+    }
+}
