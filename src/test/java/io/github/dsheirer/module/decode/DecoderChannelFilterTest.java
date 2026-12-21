@@ -147,6 +147,8 @@ public class DecoderChannelFilterTest
         return output -> {
             DecodeConfigNBFM config = new DecodeConfigNBFM();
             config.setBandwidth(bandwidth);
+            //AP-fork: the source filters a channel only with the noise blanker off (DecodeConfigNBFM)
+            config.setNoiseBlankerEnabled(false);
             NBFMDecoder decoder = new NBFMDecoder(config);
             decoder.setBufferListener(audio -> output.add(floats("A", audio)));
             decoder.setDecoderStateListener(event -> output.add("S" + event.getEvent() + " " + event.getState()));
@@ -210,13 +212,24 @@ public class DecoderChannelFilterTest
     @Test
     void nbfm()
     {
-        //AP-fork: the fork's NBFM decoder keeps its own channel filter design and always applies it, so its
-        //configuration offers no channel filter
         for(Bandwidth bandwidth : Bandwidth.FM_BANDWIDTHS)
         {
             DecodeConfigNBFM config = new DecodeConfigNBFM();
             config.setBandwidth(bandwidth);
-            assertNull(config.getChannelSpecification().getChannelFilter(), "NBFM " + bandwidth);
+            //AP-fork: no filter is offered to the source while the noise blanker is on (the default), because the
+            //blanker works on the samples ahead of the filter
+            assertNull(config.getChannelSpecification().getChannelFilter(), "NBFM " + bandwidth + " with blanker");
+            config.setNoiseBlankerEnabled(false);
+            ChannelSpecification.ChannelFilter filter = config.getChannelSpecification().getChannelFilter();
+            assertArrayEquals(ChannelFilterDesigner.design(filter.sampleRate(), bandwidth.getValue()),
+                filter.getTaps(filter.sampleRate()), bandwidth.name());
+            double deviation = bandwidth.getValue() / 5.0;
+            check("NBFM " + bandwidth, nbfm(bandwidth), filter, rate -> fmTones(rate, deviation, ANALOG_SECONDS), 1.0);
+
+            double rate = filter.sampleRate();
+            List<String> output = run(nbfm(bandwidth), impair(fmTones(rate, deviation, ANALOG_SECONDS), rate,
+                getInterfererOffset(filter, rate), 1.0, NOISE, 1), rate, true, filter.getTaps(rate));
+            assertTrue(output.stream().anyMatch(item -> item.startsWith("A")), "NBFM " + bandwidth + " audio");
         }
     }
 

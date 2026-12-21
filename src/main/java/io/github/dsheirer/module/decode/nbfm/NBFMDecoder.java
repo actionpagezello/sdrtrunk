@@ -27,8 +27,6 @@ import io.github.dsheirer.dsp.filter.ChannelFilterDesigner;
 import io.github.dsheirer.dsp.filter.FilterFactory;
 import io.github.dsheirer.dsp.filter.decimate.DecimationFilterFactory;
 import io.github.dsheirer.dsp.filter.decimate.IRealDecimationFilter;
-import io.github.dsheirer.dsp.filter.design.FilterDesignException;
-import io.github.dsheirer.dsp.filter.fir.FIRFilterSpecification;
 import io.github.dsheirer.dsp.filter.fir.real.IRealFilter;
 import io.github.dsheirer.dsp.filter.nbfm.NBFMAudioFilters;
 import io.github.dsheirer.dsp.filter.resample.RealResampler;
@@ -1770,52 +1768,31 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
             throw new IllegalStateException(getDecoderType().name() + " demodulator with channel bandwidth [" + mChannelBandwidth + "] requires a channel sample rate of [" + (2.0 * mChannelBandwidth + "] - sample rate of [" + decimatedSampleRate + "] is not supported"));
         }
 
-        mNoiseSquelch.setSampleRate(decimatedSampleRate);
         mDemodulatedSampleRate = decimatedSampleRate;
 
-        //AP-fork (ap-15.11, confirmed 1.0.0-ap-1): kept this channel filter and the uncorrected noise measurement
-        //rather than upstream #2556's ChannelFilterDesigner + NoiseSquelch.setSampleRate(rate, coefficients).
-        //Measured 2026-11-15 on Somerville baseband recordings (7.5 kHz channels, 50 kHz in, 25 kHz here), counting the
-        //seconds in which the channel's CTCSS tone is present that reached a call:
-        //  Somerville Police (24.2 s of tone): this filter 8.5 s in 6 calls; upstream's with its noise correction 4.0 s
-        //  in 1 call; upstream's filter without the correction 18.8 s in 10 calls plus 11.5 s of call without tone.
-        //  Everett Police (33.5 s of tone): 12.2 s / 6.5 s / 31.2 s, the last with the squelch open for the whole
-        //  recording (noise-only variance 0.12 is under the 0.19 close threshold).
-        //  Boston EMS 1 (strong signal): identical on all three.
-        //The fleet's thresholds are set against this filter.  Upstream's filter is the cleaner design (this one has a
-        //response peak at the channel edge at some sample rates), but taking it means re-setting every NBFM channel's
-        //thresholds, so it is a build of its own with a threshold conversion, not part of the move to 1.0.0.
-        //ap-15.11 note: for a 12.5 kHz channel at 50 kHz ChannelFilterDesigner falls back to a different 135-tap filter
-        //(this design is 87 taps); Brookline Fire replay: 64 call events became 58.
-        int passBandStop = (int) (mChannelBandwidth * .8);
-        int stopBandStart = (int) mChannelBandwidth;
+        //AP-fork (1.1.0-ap-6): upstream's channel filter and noise measurement (upstream #2556), as upstream has them.
+        //The fork's own filter, kept until now, has a response spike at the edge of the decimated band on a 7.5 kHz
+        //channel: -6 dB at 12.0 kHz and +8 dB at 12.5 kHz from the channel center, where upstream's is -91 dB or
+        //better.  A signal on the neighbouring channel came straight through it.  Measured 2026-12-20 on North Hampton:
+        //Portsmouth Fire Ch 3 (155.6175, 7.5 kHz) opened on every transmission of a P25 station on 155.6025, five times
+        //in a 5 minute baseband recording; with this filter it doesn't open.  The spike also raised the fork's noise
+        //measurement by whatever was 12.5 kHz away (noise-only median 0.31 on Somerville, 0.50 on North Hampton, Daly
+        //and Denmark recordings); this measurement is 0.27 to 0.30 on all of them.
+        //Calls compared on baseband recordings with the fleet's squelch settings unchanged: Somerville Police 5 calls
+        //28.1 s on both; Everett Police 8 calls the same on both, differing only in blips of 0.3 s or less; Lawrence
+        //Fire 10 calls and Oxford Fire 6 calls the same; Brookline Fire (weak) 38.7 s against 29.6 s.  The 11-15
+        //comparison that kept the fork's filter (Somerville Police caught half as much with upstream's) was not
+        //reproduced; those recordings are gone.
+        float[] coefficients = ChannelFilterDesigner.design(decimatedSampleRate, mChannelBandwidth);
 
-        float[] coefficients = null;
-
-        FIRFilterSpecification specification = FIRFilterSpecification.lowPassBuilder().sampleRate(decimatedSampleRate * 2).gridDensity(16).oddLength(true).passBandCutoff(passBandStop).passBandAmplitude(1.0).passBandRipple(0.01).stopBandStart(stopBandStart).stopBandAmplitude(0.0).stopBandRipple(0.005) //Approximately 90 dB attenuation
-                .build();
-
-        try
-        {
-            coefficients = FilterFactory.getTaps(specification);
-        }
-        catch(FilterDesignException fde)
-        {
-            mLog.error("Couldn't design demodulator remez filter for sample rate [" + sampleRate + "] pass frequency [" + passBandStop + "] and stop frequency [" + stopBandStart + "] - will proceed using sinc (low-pass) filter");
-        }
-
-        if(coefficients == null)
-        {
-            mLog.info("Unable to use remez filter designer for sample rate [" + decimatedSampleRate + "] pass band stop [" + passBandStop + "] and stop band start [" + stopBandStart + "] - will proceed using simple low pass filter design");
-            coefficients = FilterFactory.getLowPass(decimatedSampleRate, passBandStop, stopBandStart, 60, WindowType.HAMMING, true);
-        }
+        mNoiseSquelch.setSampleRate(decimatedSampleRate, coefficients);
 
         mIBasebandFilter = FilterFactory.getRealFilter(coefficients);
         mQBasebandFilter = FilterFactory.getRealFilter(coefficients);
 
-        //AP-fork: this decoder keeps the filter designed above, which is not the design that getChannelFilter()
-        //describes, and DecodeConfigNBFM does not offer a filter to the source.  So the filter is never skipped.
-        mBasebandFilterSkipped = false;
+        //Skip the channel filter when the source has applied it (getChannelFilter()) and there's no decimation.  The
+        //noise squelch is normalized to the decoder's own channel filter, which a source's channel filter matches.
+        mBasebandFilterSkipped = channelFiltered && decimationRate == 0;
 
         // Create resampler — output goes through our processing chain instead of directly to broadcast
         mResampler = new RealResampler(decimatedSampleRate, DEMODULATED_AUDIO_SAMPLE_RATE, 4192, 512);

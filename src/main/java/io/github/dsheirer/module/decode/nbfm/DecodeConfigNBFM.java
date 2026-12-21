@@ -115,16 +115,22 @@ public class DecodeConfigNBFM extends DecodeConfigAnalog
     @Override
     public ChannelSpecification getChannelSpecification()
     {
-        //AP-fork: no channel filter is offered to the source.  The fork's NBFM decoder keeps its own filter design,
-        //which the fleet's squelch thresholds are set against.
+        //AP-fork (1.1.0-ap-6): the channel filter is offered to the source as upstream does, except while the fork's
+        //noise blanker is on (the default).  The blanker works on the channel's samples ahead of the filter, so a
+        //channel that the source has already filtered would be blanked differently.
+        boolean offerFilter = !isNoiseBlankerEnabled();
+
         switch(getBandwidth())
         {
             case BW_7_5:
-                return new ChannelSpecification(25000.0, 7500, 3500.0, 3750.0);
+                return new ChannelSpecification(25000.0, 7500, 3500.0, 3750.0,
+                    offerFilter ? NBFMDecoder.getChannelFilter(7500) : null);
             case BW_12_5:
-                return new ChannelSpecification(25000.0, 12500, 6000.0, 7000.0);
+                return new ChannelSpecification(25000.0, 12500, 6000.0, 7000.0,
+                    offerFilter ? NBFMDecoder.getChannelFilter(12500) : null);
             case BW_25_0:
-                return new ChannelSpecification(50000.0, 25000, 12500.0, 13500.0);
+                return new ChannelSpecification(50000.0, 25000, 12500.0, 13500.0,
+                    offerFilter ? NBFMDecoder.getChannelFilter(25000) : null);
             default:
                 throw new IllegalArgumentException("Unrecognized FM bandwidth value: " + getBandwidth());
         }
