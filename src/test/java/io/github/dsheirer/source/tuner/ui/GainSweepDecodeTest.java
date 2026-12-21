@@ -504,6 +504,12 @@ public class GainSweepDecodeTest
     private static List<GainSweep.StepResult> run(List<GainSweep.MessageSource> sources, AtomicInteger setting,
         GainSweep[] made) throws Exception
     {
+        return run(sources, setting, made, 3, new ArrayList<>());
+    }
+
+    private static List<GainSweep.StepResult> run(List<GainSweep.MessageSource> sources, AtomicInteger setting,
+        GainSweep[] made, int settings, List<String> stopped) throws Exception
+    {
         try
         {
             System.setProperty("glass.platform", "Headless");
@@ -518,7 +524,7 @@ public class GainSweepDecodeTest
             () -> 2_000_000);
         TunerSignalMonitor monitor = new TunerSignalMonitor(() -> "simulated");
         AtomicBoolean running = new AtomicBoolean(true);
-        double[] gains = {0.02, 0.06, 0.2};
+        double[] gains = settings == 3 ? new double[]{0.02, 0.06, 0.2} : new double[]{0.02, 0.03, 0.05, 0.08, 0.12};
 
         Thread generator = new Thread(() -> {
             Random random = new Random(1);
@@ -576,6 +582,7 @@ public class GainSweepDecodeTest
             {
                 public void stepStarted(int step, int of, String label) {}
                 public void stepMeasured(GainSweep.StepResult result) {}
+                public void countingStopped(String name, String label) { stopped.add(name + " at " + label); }
             });
         }
         finally
@@ -619,6 +626,55 @@ public class GainSweepDecodeTest
         assertEquals(1, quiet.mRemoved.get());
         assertEquals(List.of("Simulated control"), GainSweep.countedChannels(results, List.of()));
         assertEquals(0.25, GainSweep.decodeShare(results, List.of("Simulated control"), results.get(2)), 0.08);
+    }
+
+    /**
+     * 1.1.0-ap-6: a conventional channel in a call while the check looks for channels to count is counted at first
+     * and dropped once the call is over.  Somerville RTL 00000002, 2026-12-20: Malden Police.
+     */
+    @Test
+    public void aCallThatEndsIsDroppedAndTheRestOfTheCheckIsQuick() throws Exception
+    {
+        //In a call (30 a second) at the tuner's own setting, which is the lowest, and silent at the other two
+        SimulatedChannel call = new SimulatedChannel("Simulated call", 30, 0, 0, 0, 0);
+        AtomicInteger setting = new AtomicInteger(0);
+        GainSweep[] sweep = new GainSweep[1];
+        List<String> stopped = new ArrayList<>();
+        long start = System.currentTimeMillis();
+        List<GainSweep.StepResult> results = run(List.of(call), setting, sweep, 5, stopped);
+        long elapsed = System.currentTimeMillis() - start;
+
+        assertEquals(5, results.size());
+        //Counted at the first three settings: decoding at the first, silent at the next two
+        assertEquals(List.of("Simulated call at step 2"), stopped);
+        assertEquals(30, results.get(0).messageRates().get("Simulated call"), 6, results.toString());
+        assertEquals(0, results.get(1).messageRates().get("Simulated call"), 0.5, results.toString());
+        assertTrue(results.get(3).messageRates().isEmpty(), results.toString());
+        assertTrue(results.get(4).messageRates().isEmpty(), results.toString());
+        assertFalse(sweep[0].isCountingMessages());
+        //Three settings of 4.5 seconds and two of about 3.5, where five counted settings take 22.5
+        assertTrue(elapsed < 21_500, "took " + elapsed);
+        assertTrue(GainSweep.countedChannels(results, List.of()).isEmpty());
+        assertEquals(1, call.mRemoved.get());
+    }
+
+    /**
+     * 1.1.0-ap-6: a weak control channel decodes nothing at the lowest gains.  It is not dropped for that.
+     */
+    @Test
+    public void aControlChannelSilentAtTheLowestGainsIsKept() throws Exception
+    {
+        SimulatedChannel control = new SimulatedChannel("Simulated weak control", 0, 0, 0, 40, 40);
+        AtomicInteger setting = new AtomicInteger(4);
+        GainSweep[] sweep = new GainSweep[1];
+        List<String> stopped = new ArrayList<>();
+        List<GainSweep.StepResult> results = run(List.of(control), setting, sweep, 5, stopped);
+
+        assertTrue(stopped.isEmpty(), stopped.toString());
+        assertTrue(sweep[0].isCountingMessages());
+        assertEquals(40, results.get(4).messageRates().get("Simulated weak control"), 6, results.toString());
+        assertEquals(0, results.get(0).messageRates().get("Simulated weak control"), 0.5, results.toString());
+        assertEquals(4, setting.get());
     }
 
     @Test

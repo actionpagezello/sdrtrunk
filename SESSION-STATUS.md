@@ -3,6 +3,40 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-21 07:45 - `1.1.0-ap-6` delivered as `logs\ap-1.1.0-ap-6.patch`: upstream's NBFM channel filter, Gain Check drops a call
+
+- **State:** `ap-1.0` = `00fbaf3f` on GitHub (1.1.0-ap-5 and its docs).  ap-6 is a patch of 2 commits on that,
+  delivered and not yet applied, built or run anywhere.
+- **ap-5 in the field (12-20 20:16 on, Somerville and Cambridge; Summit 800 from 21:20):** no new errors.  Gain
+  Checks run on 12 tuners; every recommendation matched the per-setting message rates in the log.  Applied:
+  Summit 800 Airspy 10 to 9, Cambridge RTL 20260002 29.7 to 25.4 dB, RTL 20260004 32.8 to 28.0 dB, RSP1B LNA 3 to
+  LNA 4, Somerville RTL 65089485 20.7 to 16.6 dB, RTL 00000122 15.7 to 19.7 dB.  Recommended and not applied:
+  Somerville RTL 00000002 20.7 to 16.6 dB (6.5% of samples at full scale over 30 minutes), RTL 00000001 14.4 to
+  8.7 dB.  Summit's noise jump was between 12 and 13 (between 10 and 11 on 12-16).  Survey tab opens and its
+  right-click works; Armen finds the menu hard to read (screenshot asked for).  Zello: one single-channel drop on
+  each machine 21:01:02, back in 2.7 s and 2.4 s; the several-channel case has not happened on ap-5 yet (it did on
+  ap-4, 12-20 12:50, 18 channels held 16 to 20 s).
+- **The NBFM filter:** found from a North Hampton baseband recording of Portsmouth Fire Ch 3 (155.6175, 7.5 kHz,
+  no tone) that opened on a P25 Phase 1 station (NAC 607) on 155.6025.  Measured response of the fork's 7.5 kHz
+  filter at 25 kHz: -47 dB from 4 to 11 kHz, -6 dB at 12.0 kHz, +8 dB at 12.5 kHz.  Upstream's
+  `ChannelFilterDesigner` filter: -91 dB there.  Without upstream's noise correction the idle noise reading drops
+  to 0.11 and the squelch never closes, so the filter and the correction go together.
+- **Recordings replayed through both filters** (`C:\Users\Admin\projects\logs\reference`): Portsmouth (5
+  openings on the P25 station against none), `daly_LawrenceFire`, `denmark_OxfordFire`,
+  `somerville_BrooklineFire`, and three of 12-20 23:28, 17 minutes each, all with CTCSS 131.8: Somerville Police
+  (5 calls 28.1 s, both), Everett Police (8 real calls the same; blips of 0.3 s or less differ), Somerville Fire
+  Ch 2 (silent).  All three Somerville squelch settings were tried (0.10/0.19, 0.10/0.10, 0.10/0.25); at 0.10/0.25
+  upstream's let three extra blips of 0.1 to 0.2 s through on Somerville Police.
+- **Not shown yet:** that the spike is how the DMR data bursts reach Somerville Fire.  No burst was recorded.
+  Baseline for the TDMA veto, Somerville 12-19 on the old filter: 245 "interference detected", 36 "sustained".
+  Plan agreed with Armen: run ap-6 two or three days on Somerville, count the same lines; near zero means try the
+  veto off on Somerville for a week, then remove it; channels that still fire have a digital signal on their own
+  frequency and keep it.  The tone gate fixes of August stay either way.
+- **Left for later, by Armen's choice:** telling a control channel from a call by its message types (P25 Phase 2,
+  DMR, NXDN) in the Gain Check.
+- **Waiting on:** Zello support (delay for the "bad mid" retry); Dennis on #2948, #2884, #2861 (both still merge
+  cleanly with master) and #2771.  Upstream has a new unmerged branch `3043-rretrapol-decoder`.
+
 ## 2026-12-20 17:10 - `1.1.0-ap-5` applied, built and pushed (`8ee6c6f4`); not installed on a machine yet
 
 - **State:** `ap-1.0` = `8ee6c6f4` on GitHub, version `1.1.0-ap-5`, tree `2ff8e9123b3d69a465074f63210b1d036d526aac`.

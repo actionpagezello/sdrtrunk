@@ -309,6 +309,16 @@ public class GainCheckWindow extends Stage
                                 String.format("%.1f", sweep.getSecondsPerStep()) + " seconds a setting" :
                             "no channel on this tuner decodes continuously - decoding is not counted"));
                     }
+
+                    @Override
+                    public void countingStopped(String name, String label)
+                    {
+                        //1.1.0-ap-6
+                        LOG.info("Gain check [" + mTunerName + "]: " + name + " stopped decoding at " + label +
+                            " - it was a call, not a control channel, and is no longer counted" +
+                            (sweep.isCountingMessages() ? "" : "; the remaining settings take " +
+                                String.format("%.1f", sweep.getSecondsPerStep()) + " seconds each"));
+                    }
                 });
             }
             catch(Exception e)

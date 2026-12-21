@@ -5,6 +5,32 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.1.0-ap-6] - 2026-12-21
+
+NBFM channels use upstream's channel filter, which stops a signal on the neighbouring channel opening the squelch.
+Builds on 1.1.0-ap-5.  No new upstream commits: master is still `d7fb611`.
+
+### NBFM
+- The channel filter and the squelch's noise measurement are now upstream's (their #2556).  The filter that the fork
+  had kept had a response spike on a 7.5 kHz channel, -6 dB at 12.0 kHz and +8 dB at 12.5 kHz from the channel
+  center, so a signal on the next channel came straight through.  On North Hampton, Portsmouth Fire Ch 3
+  (155.6175 MHz) opened on every transmission of a P25 station on 155.6025 MHz.  12.5 and 25 kHz channels had no
+  spike and their filter is unchanged.
+- Squelch settings are unchanged.  On baseband recordings the calls are the same with both filters (Somerville
+  Police, Everett Police, Lawrence Fire, Oxford Fire); a weak Brookline Fire recording has 38.7 s of calls against
+  29.6 s.  The noise reading of an idle channel is now about 0.27 to 0.30 on every machine; with the old filter it
+  was 0.31 on Somerville and about 0.50 on North Hampton, Daly and Denmark, because the spike added whatever was
+  12.5 kHz away.
+- The TDMA/DMR veto and the tone gate are unchanged.
+- The filter is offered to the channel source, as upstream does, only on a channel with the noise blanker off: the
+  blanker works on the samples ahead of the filter.  With the polyphase channelizer this changes nothing.
+
+### Gain Check
+- A conventional digital channel that happens to be in a call when the check starts is no longer counted for the
+  whole check.  It is dropped once it has decoded nothing at two settings in a row, and the remaining settings
+  take 3.5 seconds each again.  Control channels by their decoder are never dropped.  (Somerville RTL 00000002 on
+  12-20: Malden Police was in a call and the check took 4.5 minutes instead of 1.5.  The recommendation was right.)
+
 ## [1.1.0-ap-5] - 2026-12-20
 
 Gain Check measures decoding, upstream master `d7fb611` (six commits after ap-4, with the new Survey tab), and a

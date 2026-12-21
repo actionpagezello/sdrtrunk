@@ -192,6 +192,16 @@ public class GainSweep
         default void referenceChosen(GainCheckReference.Candidate reference)
         {
         }
+
+        /**
+         * 1.1.0-ap-6: a channel that was counted because it was decoding before the check has gone silent and is
+         * no longer counted (it was a call, not a control channel)
+         * @param name of the channel
+         * @param label of the setting where it was dropped
+         */
+        default void countingStopped(String name, String label)
+        {
+        }
     }
 
     //ap-13: control channel selection, at the tuner's own setting before the check starts
@@ -250,6 +260,14 @@ public class GainSweep
     private final List<MessageSource> mSources;
     //Counters of the channels that are counted during the check; empty when decoding isn't counted
     private final Map<String,MessageCounter> mCounters = new LinkedHashMap<>();
+    //1.1.0-ap-6: counted channels that are not control channels by their decoder, with how many settings in a row
+    //each has decoded nothing, and the ones that have decoded at a setting of this check
+    private final Map<String,Integer> mSilentSteps = new LinkedHashMap<>();
+    private final java.util.Set<String> mDecodedInCheck = new java.util.HashSet<>();
+    //A channel that decodes fewer messages a second than this at a setting is silent there
+    static final double SILENT_MESSAGE_RATE = 0.5;
+    //Settings in a row without decoding after which a channel counted for its activity is dropped
+    static final int SILENT_STEPS_TO_DROP = 2;
     private long mMeasureMs = DECODE_MEASURE_MS;
     private long mPrecountMs = DECODE_PRECOUNT_MS;
 
@@ -352,6 +370,61 @@ public class GainSweep
             if((control || entry.getValue().count() / seconds >= MINIMUM_MESSAGE_RATE) && !mCounters.containsKey(name))
             {
                 mCounters.put(name, entry.getValue());
+
+                if(!control)
+                {
+                    mSilentSteps.put(name, 0);
+                }
+            }
+        }
+    }
+
+    /**
+     * 1.1.0-ap-6: stops counting a channel that turned out to be a call.  A channel that isn't a control channel by
+     * its decoder is counted because it decoded before the check, which a conventional P25, DMR or NXDN channel in
+     * the middle of a call does as well (Somerville RTL 00000002, 2026-12-20: Malden Police was in a call, and the
+     * check took 4.5 minutes instead of 1.5).  A control channel never stops; a call does.  Such a channel is dropped
+     * when it decodes nothing at SILENT_STEPS_TO_DROP settings in a row, provided it has decoded at a setting of this
+     * check before, or both settings are at or above the tuner's own setting - where it decoded before the check.
+     * The settings below the tuner's own don't count until it has decoded, because a weak control channel decodes
+     * nothing at the lowest gains.  Once no channel is left, the settings are measured as quickly as without counting.
+     *
+     * @param result of the setting just measured
+     * @param original index of the tuner's own setting
+     */
+    private void dropSilentChannels(StepResult result, int original, Listener listener)
+    {
+        for(String name : new ArrayList<>(mSilentSteps.keySet()))
+        {
+            Double rate = result.messageRates().get(name);
+
+            if(rate == null)
+            {
+                continue;
+            }
+
+            if(rate >= SILENT_MESSAGE_RATE)
+            {
+                mDecodedInCheck.add(name);
+                mSilentSteps.put(name, 0);
+                continue;
+            }
+
+            int silent = mSilentSteps.get(name) + 1;
+
+            //Silence below the tuner's own setting says nothing until the channel has decoded in this check
+            if(!mDecodedInCheck.contains(name) && result.index() < original)
+            {
+                silent = 0;
+            }
+
+            mSilentSteps.put(name, silent);
+
+            if(silent >= SILENT_STEPS_TO_DROP)
+            {
+                mSilentSteps.remove(name);
+                mCounters.remove(name);
+                listener.countingStopped(name, result.label());
             }
         }
     }
@@ -475,6 +548,8 @@ public class GainSweep
         }
 
         mCounters.clear();
+        mSilentSteps.clear();
+        mDecodedInCheck.clear();
 
         try
         {
@@ -509,6 +584,7 @@ public class GainSweep
                 {
                     results.add(result);
                     listener.stepMeasured(result);
+                    dropSilentChannels(result, original, listener);
                 }
             }
         }
