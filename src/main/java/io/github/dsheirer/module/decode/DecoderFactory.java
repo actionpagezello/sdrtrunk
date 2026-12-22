@@ -43,6 +43,10 @@ import io.github.dsheirer.module.decode.am.AMDecoder;
 import io.github.dsheirer.module.decode.am.AMDecoderState;
 import io.github.dsheirer.module.decode.am.DecodeConfigAM;
 import io.github.dsheirer.module.decode.analog.DecodeConfigAnalog;
+import io.github.dsheirer.module.decode.aprs.APRSDecoder;
+import io.github.dsheirer.module.decode.aprs.APRSDecoderState;
+import io.github.dsheirer.module.decode.aprs.APRSMessageFilter;
+import io.github.dsheirer.module.decode.aprs.DecodeConfigAPRS;
 import io.github.dsheirer.module.decode.config.AccessCodeFilter;
 import io.github.dsheirer.module.decode.config.AuxDecodeConfiguration;
 import io.github.dsheirer.module.decode.config.DecodeConfigJMBE;
@@ -246,6 +250,9 @@ public class DecoderFactory
         {
             case AM:
                 processAM(channel, modules, aliasList, decodeConfig);
+                break;
+            case APRS:
+                processAPRS(channel, modules, (DecodeConfigAPRS)decodeConfig);
                 break;
             case DMR:
                 processDMR(channel, settings, modules, aliasList, (DecodeConfigDMR)decodeConfig,
@@ -459,6 +466,25 @@ public class DecoderFactory
         DPMRAudioModule audioModule = new DPMRAudioModule(settings, aliasList);
         configureJMBEAudioModule(audioModule, decodeConfig);
         modules.add(audioModule);
+    }
+
+    /**
+     * Creates decoder modules for the APRS decoder, which doesn't have audio.
+     * @param channel configuration
+     * @param modules collection to add to
+     * @param decodeConfig for the channel
+     */
+    private static void processAPRS(Channel channel, List<Module> modules, DecodeConfigAPRS decodeConfig)
+    {
+        modules.add(new APRSDecoder());
+        modules.add(new APRSDecoderState());
+
+        SourceType sourceType = channel.getSourceConfiguration().getSourceType();
+
+        if(sourceType == SourceType.TUNER || sourceType == SourceType.TUNER_MULTIPLE_FREQUENCIES)
+        {
+            modules.add(new FMDemodulatorModule(decodeConfig.getChannelBandwidth()));
+        }
     }
 
     /**
@@ -1256,6 +1282,9 @@ public class DecoderFactory
 
         switch(decoder)
         {
+            case APRS:
+                filters.add(new APRSMessageFilter());
+                break;
             case CW_ID:
                 filters.add(new CWMessageFilter());
                 break;
@@ -1347,6 +1376,8 @@ public class DecoderFactory
         {
             case AM:
                 return new DecodeConfigAM();
+            case APRS:
+                return new DecodeConfigAPRS();
             case DMR:
                 return new DecodeConfigDMR();
             case LTR:
@@ -1410,6 +1441,10 @@ public class DecoderFactory
                     copyAM.setSquelchAutoTrack(origAM.isSquelchAutoTrack());
                     copyAM.setNoiseReduction(origAM.getNoiseReduction());
                     return copyAM;
+                case APRS:
+                    DecodeConfigAPRS copyAPRS = new DecodeConfigAPRS();
+                    copyAPRS.setBandwidth(((DecodeConfigAPRS)config).getBandwidth());
+                    return copyAPRS;
                 case DMR:
                     DecodeConfigDMR originalDMR = (DecodeConfigDMR)config;
                     DecodeConfigDMR copyDMR = new DecodeConfigDMR();
