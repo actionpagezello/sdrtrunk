@@ -38,6 +38,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import jmbe.frame.ICorrectedFrame;
 import jmbe.iface.IAudioCodec;
 import jmbe.iface.IAudioCodecLibrary;
@@ -65,9 +67,11 @@ public abstract class JmbeAudioModule extends AbstractAudioModule implements Lis
     private static final List<String> JMBE_LIBRARY_CLASS_NAMES = List.of("jmbe.JMBEAudioLibraryV3",
         "jmbe.JMBEAudioLibraryV2", "jmbe.JMBEAudioLibrary");
     private static final List<String> mLibraryLoadStatusLogged = new ArrayList<>();
-    private IAudioCodec mAudioCodec;
+    private final Map<String,Object> mFeatures = new ConcurrentHashMap<>();
+    private volatile IAudioCodec mAudioCodec;
     private final Settings mSettings;
-    private static Class sLoadedJmbeAudioConverterClass;
+    private static Class<?> sLoadedJmbeAudioConverterClass;
+    private static Path sLoadedLibraryPath;
 
     public JmbeAudioModule(Settings settings, AliasList aliasList, int timeslot)
     {
@@ -83,25 +87,15 @@ public abstract class JmbeAudioModule extends AbstractAudioModule implements Lis
      * and replace these.  Without this a voice channel that has no JMBE settings of its own - a digital Motorola Type
      * II call, a ProVoice call - ran on the library's defaults, with comfort noise at full level in place of lost
      * voice frames (Cambridge 2026-11-15: background noise on the SmartZone channels after moving to 1.0.0).
+     *
+     * The defaults go to the codec only and are not recorded as this module's settings, so that a library loaded later
+     * (upstream #3055) gets the defaults and then the channel's own settings again, in that order.
      */
-    private void applyDefaultFeatures()
+    private static void applyDefaultFeatures(IAudioCodec codec)
     {
-        List<String> features = getFeatures();
-
-        if(features.contains(IAudioCodecV2.FEATURE_AUTOMATIC_GAIN_CONTROL))
-        {
-            setFeature(IAudioCodecV2.FEATURE_AUTOMATIC_GAIN_CONTROL, true);
-        }
-
-        if(features.contains(IAudioCodecV2.FEATURE_TONE_GENERATOR_GAIN))
-        {
-            setFeature(IAudioCodecV2.FEATURE_TONE_GENERATOR_GAIN, DecodeConfigJMBE.DEFAULT_TONE_GAIN);
-        }
-
-        if(features.contains(IAudioCodecV2.FEATURE_NOISE_GENERATOR_GAIN))
-        {
-            setFeature(IAudioCodecV2.FEATURE_NOISE_GENERATOR_GAIN, DecodeConfigJMBE.DEFAULT_COMFORT_NOISE_GAIN);
-        }
+        applyFeature(codec, IAudioCodecV2.FEATURE_AUTOMATIC_GAIN_CONTROL, true);
+        applyFeature(codec, IAudioCodecV2.FEATURE_TONE_GENERATOR_GAIN, DecodeConfigJMBE.DEFAULT_TONE_GAIN);
+        applyFeature(codec, IAudioCodecV2.FEATURE_NOISE_GENERATOR_GAIN, DecodeConfigJMBE.DEFAULT_COMFORT_NOISE_GAIN);
     }
 
     /**
@@ -128,19 +122,25 @@ public abstract class JmbeAudioModule extends AbstractAudioModule implements Lis
     }
 
     /**
-     * Sets the JMBE feature
+     * Sets the JMBE feature.  The value is ignored while the current library version doesn't support the feature, and is
+     * applied again whenever a different library is loaded.
      * @param name of the feature
      * @param value for the feature
      */
     public void setFeature(String name, Object value)
     {
-        if(mAudioCodec instanceof IAudioCodecV2 v2)
+        mFeatures.put(name, value);
+        applyFeature(mAudioCodec, name, value);
+    }
+
+    /**
+     * Applies the feature value to the codec when the codec supports the feature.
+     */
+    private static void applyFeature(IAudioCodec codec, String name, Object value)
+    {
+        if(codec instanceof IAudioCodecV2 v2 && v2.getFeatures().contains(name))
         {
             v2.setFeature(name, value);
-        }
-        else
-        {
-            LOG.info("Feature [" + name + "] is not supported by the current JMBE audio codec library version");
         }
     }
 
@@ -262,17 +262,18 @@ public abstract class JmbeAudioModule extends AbstractAudioModule implements Lis
     }
 
     /**
-     * Loads JMBE audio converter library class and then instantiates new converter instances from the loaded class.
+     * Library entry point class for the JMBE library in the settings.  All modules share the class, and it's loaded again
+     * when the user changes the library.  The previous class remains in use when the user removes the library path or
+     * the library at the new path can't be loaded.
+     * @return library class or null if a library hasn't been loaded.
      */
-    protected void loadConverter()
+    private Class<?> getLibraryClass()
     {
-        IAudioCodec audioConverter = null;
-
-        if(sLoadedJmbeAudioConverterClass == null)
+        synchronized(JmbeAudioModule.class)
         {
             Path path = mSettings.getJmbeLibrarySettings().getPathJmbeLibrary();
 
-            if(path != null)
+            if(path != null && !path.equals(sLoadedLibraryPath))
             {
                 if(!mLibraryLoadStatusLogged.contains(JMBE_AUDIO_LIBRARY))
                 {
@@ -283,12 +284,15 @@ public abstract class JmbeAudioModule extends AbstractAudioModule implements Lis
                 {
                     URLClassLoader childClassLoader = new URLClassLoader(new URL[]{path.toUri().toURL()},
                             this.getClass().getClassLoader());
+                    boolean loaded = false;
 
                     for(String className: JMBE_LIBRARY_CLASS_NAMES)
                     {
                         try
                         {
                             sLoadedJmbeAudioConverterClass = Class.forName(className, true, childClassLoader);
+                            sLoadedLibraryPath = path;
+                            loaded = true;
                             break;
                         }
                         catch(ClassNotFoundException notFound)
@@ -297,7 +301,7 @@ public abstract class JmbeAudioModule extends AbstractAudioModule implements Lis
                         }
                     }
 
-                    if(sLoadedJmbeAudioConverterClass == null && !mLibraryLoadStatusLogged.contains(JMBE_AUDIO_LIBRARY))
+                    if(!loaded && !mLibraryLoadStatusLogged.contains(JMBE_AUDIO_LIBRARY))
                     {
                         LOG.error("Couldn't load JMBE audio conversion library from [" + path +
                             "] - none of the library classes " + JMBE_LIBRARY_CLASS_NAMES + " were found");
@@ -320,15 +324,25 @@ public abstract class JmbeAudioModule extends AbstractAudioModule implements Lis
                         mLibraryLoadStatusLogged.add(JMBE_AUDIO_LIBRARY);
                     }
                 }
-
             }
-        }
 
-        if(sLoadedJmbeAudioConverterClass != null)
+            return sLoadedJmbeAudioConverterClass;
+        }
+    }
+
+    /**
+     * Loads JMBE audio converter library class and then instantiates new converter instances from the loaded class.
+     */
+    protected void loadConverter()
+    {
+        IAudioCodec audioConverter = null;
+        Class<?> libraryClass = getLibraryClass();
+
+        if(libraryClass != null)
         {
             try
             {
-                Object instance = sLoadedJmbeAudioConverterClass.getDeclaredConstructor().newInstance();
+                Object instance = libraryClass.getDeclaredConstructor().newInstance();
 
                 if(instance instanceof IAudioCodecLibrary library)
                 {
@@ -439,7 +453,14 @@ public abstract class JmbeAudioModule extends AbstractAudioModule implements Lis
             }
         }
 
-        mAudioCodec = audioConverter;
-        applyDefaultFeatures();
+        //Keep the current codec when there's no replacement, since the decoder thread can be using it
+        if(audioConverter != null)
+        {
+            final IAudioCodec codec = audioConverter;
+            //AP-fork: the fork's defaults first, then the settings this module was given, which replace them
+            applyDefaultFeatures(codec);
+            mFeatures.forEach((name, value) -> applyFeature(codec, name, value));
+            mAudioCodec = codec;
+        }
     }
 }
