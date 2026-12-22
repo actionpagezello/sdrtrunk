@@ -10,6 +10,28 @@
 # sdrtrunk
 A cross-platform java application for decoding, monitoring, recording and streaming trunked mobile and related radio protocols using Software Defined Radios (SDR).
 
+### Supported Decoders
+[![Decoder: APCO25 Phase 1](https://img.shields.io/badge/Decoder-APCO25%20Phase%201-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#p25-phase-1)
+[![Decoder: APCO25 Phase 2](https://img.shields.io/badge/Decoder-APCO25%20Phase%202-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#p25-phase-2)
+[![Decoder: DMR](https://img.shields.io/badge/Decoder-DMR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#dmr)
+[![Decoder: dPMR](https://img.shields.io/badge/Decoder-dPMR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#dpmr)
+[![Decoder: D-STAR](https://img.shields.io/badge/Decoder-D--STAR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#d-star)
+[![Decoder: NXDN](https://img.shields.io/badge/Decoder-NXDN-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#nxdn)
+[![Decoder: TETRA](https://img.shields.io/badge/Decoder-TETRA-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#tetra)
+[![Decoder: Yaesu System Fusion](https://img.shields.io/badge/Decoder-Yaesu%20System%20Fusion%20(YSF)-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#yaesu-system-fusion-ysf)
+[![Decoder: EDACS Extended Addressing](https://img.shields.io/badge/Decoder-EDACS%20Extended%20Addressing-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#edacs-extended-addressing)
+[![Decoder: Motorola Type II](https://img.shields.io/badge/Decoder-Motorola%20Type%20II-orange)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#motorola-type-ii)
+[![Decoder: MPT-1327](https://img.shields.io/badge/Decoder-MPT--1327-orange)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#mpt-1327)
+[![Decoder: LTR](https://img.shields.io/badge/Decoder-LTR-orange)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#ltr-and-ltr-net)
+[![Decoder: LTR-Net](https://img.shields.io/badge/Decoder-LTR--Net-orange)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#ltr-and-ltr-net)
+[![Decoder: Passport](https://img.shields.io/badge/Decoder-Passport-orange)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#passport)
+[![Decoder: NBFM](https://img.shields.io/badge/Decoder-NBFM-blueviolet)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#nbfm)
+[![Decoder: AM](https://img.shields.io/badge/Decoder-AM-blueviolet)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#am)
+
+Blue: digital voice. Orange: analog trunking. Violet: analog voice. Data decoders (CTCSS, DCS, Fleetsync II, LJ1200,
+MDC-1200, Morse code ID, POCSAG/FLEX pager and Tait 1200) run alongside NBFM channels. See
+[Supported Radio Protocols](https://github.com/DSheirer/sdrtrunk/wiki#supported-radio-protocols).
+
 > ## 📖 [Read the sdrtrunk User Manual](https://github.com/DSheirer/sdrtrunk/wiki/User-Manual)
 > New to sdrtrunk? Start with the **[Getting Started](https://github.com/DSheirer/sdrtrunk/wiki/Getting-Started)** guide,
 > then use the **[User Manual](https://github.com/DSheirer/sdrtrunk/wiki/User-Manual)** and
