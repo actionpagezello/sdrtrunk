@@ -172,22 +172,28 @@ public class HoverListenTest
         plan = HoverListenPlan.create(155_000_000L, HZ_PER_PIXEL,
             List.of(conventional(155_000_000L, "Works", "DMR", null)), null);
         assertEquals(DecoderType.DMR, plan.channel().getDecodeConfiguration().getDecoderType());
+
+        //D-STAR has a decoder since upstream #3048
+        plan = HoverListenPlan.create(145_000_000L, HZ_PER_PIXEL,
+            List.of(conventional(145_000_000L, "Repeater", "D-STAR", null)), null);
+        assertTrue(plan.canListen());
+        assertEquals(DecoderType.DSTAR, plan.channel().getDecodeConfiguration().getDecoderType());
     }
 
     @Test
     public void unsupportedListingIsSkippedForTheNextOne()
     {
         HoverListenPlan plan = HoverListenPlan.create(145_000_000L, HZ_PER_PIXEL,
-            List.of(conventional(145_000_000L, "Repeater", "D-STAR", null),
+            List.of(conventional(145_000_000L, "Net", "USB", null),
                 conventional(145_001_000L, "Simplex", "FM", null)), null);
         assertTrue(plan.canListen());
         assertEquals("Simplex", plan.title());
 
         //Only an unsupported listing: nothing is played, and it isn't guessed as FM
         plan = HoverListenPlan.create(145_000_000L, HZ_PER_PIXEL,
-            List.of(conventional(145_000_000L, "Repeater", "D-STAR", null)), null);
+            List.of(conventional(145_000_000L, "Net", "USB", null)), null);
         assertFalse(plan.canListen());
-        assertTrue(plan.detail().contains("D-STAR"), plan.detail());
+        assertTrue(plan.detail().contains("USB"), plan.detail());
     }
 
     @Test

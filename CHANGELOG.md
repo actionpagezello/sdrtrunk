@@ -5,6 +5,44 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.1.0-ap-7] - 2026-12-22
+
+Upstream sync to `839b0431`, which moves the program to the JMBE 3.3.0 voice codec interface.  Builds on 1.1.0-ap-6.
+No change to the fork's own features.
+
+### Voice codec (JMBE)
+- **Each machine has to create the JMBE 3.3.0 library once after installing this build** (Settings, audio codec
+  page).  The status bar shows a JMBE item when a newer library than the installed one exists; clicking it opens
+  that page.  A new library is loaded without a restart and each channel keeps its JMBE settings (upstream #3055).
+- Why it matters: JMBE 2.0 to 3.1.0 started every call with random phases on the voice harmonics, and the offset
+  lasted the whole call.  Upstream's issue (jmbe #77) describes P25 audio as thin and digitized next to 1.0.9;
+  fixed in JMBE 3.2.0 (jmbe #85).  3.2.0 also corrects three IMBE tables (gain level 17, the synthesis window, the
+  starting pitch); those errors are in 1.0.9 too.  The fleet ran 3.0.0 / 3.1.0 from about 2026-11-29.
+  **Not heard or measured here** - the workspace has no JMBE library.
+- The fork's codec defaults (gain control on, default tone and comfort noise gains) are still given to a newly loaded
+  codec, now before the channel's own settings and without being recorded as the channel's settings, so a library
+  loaded later gets both again in the same order.
+
+### Upstream (8 commits, `a4cc2781` to `839b0431`, all of 2026-12-22)
+- #3048 D-STAR and DGPS decoders, more signal analyzer detectors; #3051 TETRAPOL decoder; #3046 APRS decoder;
+  #3047 M17 decoder; #3057 DGPS and HDLC cleanup (DGPS becomes a primary decoder).
+- #3053 YSF acquires narrow and under-deviated signals.
+- #3055 JMBE 3.2.0 interface, D-STAR audio, the JMBE update check; #3059 JMBE 3.3.0 interface, TETRAPOL audio
+  (experimental).
+- Conflicts resolved by hand: `DecoderType.java` (the fork's CTCSS auxiliary decoder is kept, upstream's second
+  CTCSS entry is not added), `DecoderFactory.java` (imports, and the fork's `highPassFilter`),
+  `JmbeAudioModule.java` (above), `README.md` (upstream's).
+- Hover Listen plays a D-STAR listing with the D-STAR decoder now that there is one; its test uses a USB listing
+  as the mode that can't be played.
+- None of the new decoders has been run by the fork.
+
+### Found on 2026-12-22 and not changed in this build
+- When a P25 Phase 1 transmission stops partway through a voice block, the block is completed with what follows
+  (the terminator, then noise) and all nine voice frames go to the codec.  On five recorded channels, 2 of 13 to 25
+  of 61 transmissions ended with 3 or 6 such frames (1 or 2 on a weak channel).  The same in upstream's code.
+- Gain Check on a tuner that carries only conventional channels can stop too low: the North Hampton Airspy was
+  given 8 where about 13 was right.
+
 ## [1.1.0-ap-6] - 2026-12-21
 
 NBFM channels use upstream's channel filter, which stops a signal on the neighbouring channel opening the squelch.

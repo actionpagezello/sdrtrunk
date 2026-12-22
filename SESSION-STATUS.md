@@ -3,6 +3,50 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-22 19:10 - `1.1.0-ap-7` delivered as `logs\ap-1.1.0-ap-7.patch`: upstream sync to `839b0431`, JMBE 3.3.0
+
+- **State:** `ap-1.0` = `4513f65b` on GitHub (1.1.0-ap-6, tree `7ba0e237597cb685eb0dc811a4ac3c332707fda6`), applied,
+  tested, built and pushed on 12-21.  ap-6 runs on Somerville (12-21 07:52) and North Hampton (07:56).  ap-7 is a
+  patch of 9 commits on that, delivered and not yet applied, built or run anywhere.
+- **ap-6 in the field, Somerville 08:15 to 24:00, Thu 12-17 / Fri 12-18 / Mon 12-21 (ap-6):** calls 14,956 /
+  17,558 / 15,023; call seconds 79,297 / 86,653 / 82,079; squelch open without the channel's tone 19,053 / 19,776 /
+  8,997 s; TDMA detections 1,194 / 894 / 194 (132 of the 194 on Massport Fire UHF, which has DMR on its
+  frequency).  Winthrop EMA 4,840 / 3,719 / 0 s, MetroFire North 3,431 / 3,088 / 44 s, MetroFire Central 2,010 /
+  2,684 / 10 s.  Up: Boston Fire 2 Pri FG 111 / 130 / 714 s.  The TDMA veto stays.
+- **P25 audio complaint (Armen, 12-21/22: gargle, muffled, digitized, through whole calls, every P25 channel):**
+  the cause found is the JMBE library, 2.0 to 3.1.0 (jmbe #77, fixed in 3.2.0 on 12-22).  Checked in the jmbe
+  source at each tag: the random start phase is absent in 1.0.9, present in 2.0.2, 2.1.1, 3.0.0, 3.1.0, gone in
+  3.2.0.  Not confirmed by ear.  After ap-7 each machine creates JMBE 3.3.0.
+- **Measured on baseband recordings of 12-22 (replayed through the ap-6 decoder, voice frame errors from
+  `CorrectedIMBEFrame`), mid-call frames clean / with 4 or more bit errors:** Portsmouth Police 98.5% / 0.0%
+  (43 dB S/N); Sheriff East LSM 97.1% / 0.3%; Sheriff West LSM 94.5% / 1.0% (39 dB); Portsmouth Fire 154.340
+  80.9% / 5.3% (41 dB, level dips of 10 dB or more 15 to 19 times a second, errors follow the dips; Portsmouth
+  Police dips about 6 times a second and decodes clean); Manchester BTS Police on Beauport (build 39, RTL) 84.9% /
+  2.2% (13 dB S/N, steady; 0% at 14.5 dB, 29% at 10.4 dB).  Exeter Police had no traffic.  The LSM decoder on the
+  two C4FM channels is no better.
+- **The P25 sync-loss count in the health log follows the number of transmission ends** (0.3 to 0.8 losses per
+  transmission), so it is not a signal quality measure.  A reading of "marginal signal" made from it on 12-22 was
+  wrong.
+- **North Hampton:** ZX60-P103LN LNA with a Nooelec FM filter ahead of it at the antenna, 100 ft of Bolton 400,
+  Anzac 4- or 8-way splitter, six SDRs.  Airspy (154.955, gain 13 since 12-21 15:11) disabled 12-22 08:37; HydraSDR
+  RFOne since then (154.925, linearity 14, then 13 by Gain Check 08:58).  P25 sync figures the same on both.  The
+  Hydra reports 5 to 24% of samples at full scale in many 5-minute periods (Airspy 0.000%); decoding is not worse,
+  so the overload monitor's scaling for the Hydra has to be read before that figure is trusted.  Portsmouth Fire
+  Ch 3 (155.6175, 12.5 kHz) still gets short bursts on the Hydra (10 since 10:16), so they are not an image made
+  in the Airspy.  Raymond Police moved to Georgetown for streaming 12-22 (sync figures the same at both sites).
+- **Georgetown** is on 1.1.0-ap-3; three RTLs report clipping (the 483 MHz one up to 22% of samples).  **Beauport**
+  is on build 39; Manchester BTS Police is received 438 Hz off and at 13 dB S/N.
+- **Zello (Antwan Dandy, 12-22):** 500 ms before the "bad mid" retry is fine, retry once and move on - what the
+  fork does.  He still sees "bad mid" from the machines on older builds and asks for the update to be rolled out.
+- **Upstream PRs:** #2884, #2861, #2771 open, no change seen.  #2948 no reply.
+- **Tests in the workspace:** 2,342 tests, 17 skipped; one failure, `HoverListenTest.unsupportedListingIsSkippedFor
+  TheNextOne`, whose example of an undecodable mode was D-STAR.  The test now uses USB and checks that D-STAR gets
+  its decoder; its class of 15 tests passes.  The full suite was not run again after that one test file changed.
+- **Next:** apply, test, build and push ap-7; create JMBE 3.3.0 on one machine and listen; then roll out (Georgetown
+  first: Zello fix and Gain Check).  Candidates for ap-8, not approved: do not play voice frames that were never
+  sent at the end of a P25 transmission; Gain Check rule for conventional-only tuners; read the Hydra overload
+  scaling.  Portsmouth Fire's fading needs an antenna change.
+
 ## 2026-12-21 07:45 - `1.1.0-ap-6` delivered as `logs\ap-1.1.0-ap-6.patch`: upstream's NBFM channel filter, Gain Check drops a call
 
 - **State:** `ap-1.0` = `00fbaf3f` on GitHub (1.1.0-ap-5 and its docs).  ap-6 is a patch of 2 commits on that,
