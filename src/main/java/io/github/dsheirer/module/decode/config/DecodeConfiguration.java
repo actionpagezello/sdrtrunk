@@ -41,6 +41,7 @@ import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25;
 import io.github.dsheirer.module.decode.passport.DecodeConfigPassport;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
 import io.github.dsheirer.module.decode.tetra.DecodeConfigTetra;
+import io.github.dsheirer.module.decode.tetrapol.DecodeConfigTetrapol;
 import io.github.dsheirer.module.decode.ysf.DecodeConfigYSF;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 
@@ -61,6 +62,7 @@ import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
     @JsonSubTypes.Type(value = DecodeConfigPassport.class, name = "decodeConfigPassport"),
     @JsonSubTypes.Type(value = DecodeConfigMotorolaTypeII.class, name = "decodeConfigMotorolaTypeII"),
     @JsonSubTypes.Type(value = DecodeConfigTetra.class, name = "decodeConfigTetra"),
+    @JsonSubTypes.Type(value = DecodeConfigTetrapol.class, name = "decodeConfigTetrapol"),
     @JsonSubTypes.Type(value = DecodeConfigYSF.class, name = "decodeConfigYSF")
 })
 @JacksonXmlRootElement(localName = "decode_configuration")
