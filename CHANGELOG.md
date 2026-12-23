@@ -19,6 +19,8 @@ No change to the fork's own features.
   fixed in JMBE 3.2.0 (jmbe #85).  3.2.0 also corrects three IMBE tables (gain level 17, the synthesis window, the
   starting pitch); those errors are in 1.0.9 too.  The fleet ran 3.0.0 / 3.1.0 from about 2026-11-29.
   **Not heard or measured here** - the workspace has no JMBE library.
+- In the field: North Hampton created and loaded `jmbe-3.3.0.jar` on 2026-12-22 19:08.  Armen that evening: the
+  audio is better but not perfect; Sheriff East is clear.
 - The fork's codec defaults (gain control on, default tone and comfort noise gains) are still given to a newly loaded
   codec, now before the channel's own settings and without being recorded as the channel's settings, so a library
   loaded later gets both again in the same order.

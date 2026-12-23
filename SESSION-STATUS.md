@@ -3,7 +3,60 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
-## 2026-12-22 19:10 - `1.1.0-ap-7` delivered as `logs\ap-1.1.0-ap-7.patch`: upstream sync to `839b0431`, JMBE 3.3.0
+## 2026-12-23 05:15 - `1.1.0-ap-7` pushed as `eab4c095` and running on North Hampton with JMBE 3.3.0; open items
+
+- **State:** `ap-1.0` = `eab4c095` on GitHub (1.1.0-ap-7, tree `b7c6bcf7df785ef94d31ca677139e165377902d6`).  Applied
+  12-22 19:00, Windows `.\gradlew test` BUILD SUCCESSFUL in 6m 12s, zip archived in
+  `sdrtrunk-ap-versions\v1.1.0-ap-7`, pushed `4513f65b..eab4c095`.  This entry is a notes-only commit on top.
+  ap-7 runs on North Hampton only; Somerville is on ap-6, Cambridge and Summit 800 on ap-5, Georgetown on ap-3,
+  Beauport on build 39.
+- **Upstream at 05:09:** sdrtrunk master still `839b0431`, jmbe still 3.3.0 (`7f4ca6a`).  Open and not merged:
+  sdrtrunk #3061 (fix for #3060: Survey shows a P25 site without its RFSS and can show a neighbour's; one file,
+  54 lines, applies cleanly to ap-7) and jmbe #82 (half-rate silence frames; P25 Phase 2 and DMR, not Phase 1).
+  Armen: wait for what upstream releases before taking either.
+- **North Hampton on ap-7:** `jmbe-3.3.0.jar` created and loaded 12-22 19:08:39.  Armen: better, not perfect;
+  Sheriff East clear but beginnings clipped at times; Exeter Police a slight gargle and short transmissions.
+- **Log 19:08 to 21:09 (transmissions / started with a decoded header / voice blocks received / played):** Sheriff
+  West 218 / 211 / 2,516 / 2,502; Sheriff East 139 / 134 / 1,809 / 1,808; Portsmouth Fire 108 / 108 / 1,832 /
+  1,832; Exeter Police 89 / 85 / 1,086 / 1,086; Portsmouth Police 29 / 29 / 353 / 351.  None dropped as encrypted.
+  Exeter Police's transmissions are short on the air (mostly 0.5 to 2 s).  No new errors.  The Hydra still warns
+  of overload (6 times in two hours, 7 to 11% of samples) and dropped 1.6% of its samples once, in the first
+  minute after the start.
+- **Start of a transmission, from the 12-22 afternoon recordings:** the first voice block is complete 0.31 to
+  0.34 s after the carrier comes up (31 of 41 on Sheriff West, 4 more with the carrier already up; 13 of 13 on
+  Portsmouth Police), with a header decoded on all but one.  Sheriff East's carrier stays up between
+  transmissions.  So the decoder catches the starts; the 3 to 5% without a header can lose up to the first voice
+  block.  A first syllable lost before it is transmitted can't be measured here.
+- **End of a transmission, read in the code:** a voice block is a fixed 1,728 bits.  When the terminator's sync
+  arrives before the block is full, `P25P1MessageAssembler.forceCompletion` returns the unreceived bit count and
+  the block is dispatched at full size; the unreceived positions are zeros (plus the start of the terminator), and
+  `P25P1AudioModule.processAudio` gives all nine frames to the codec.  That the transmitter stops partway is read
+  from the pattern (exactly the last 3 or 6 frames at the error ceiling, then a terminator), not from the bits.
+  Not reported upstream as far as the recently updated issues show.
+- **Portsmouth Fire 154.340 at North Hampton is a limit of the site, not to be investigated again.**  Licence
+  KCB207 lists 154.340 at five fixed sites in Portsmouth (the P25 emission 8K10F1E only at Junkins Ave).  From the
+  North Hampton site they are 5.2 to 9.0 miles away on bearings 24 to 46 degrees (four of them within 38 to 46),
+  and a power-and-distance estimate puts all five within about 4.5 dB.  No one site dominates and a Yagi can't
+  separate them.  The machine can't be moved.  A receive site north or east of Portsmouth would be the test.
+- **How the P25 complaint was found, for next time:** find which stage is at fault before naming a cause (signal,
+  decoder, error correction, voice codec, audio processing, playback); clean frames with bad audio means the
+  codec or later, so check `DSheirer/jmbe` and the library version each machine loads straight away; when
+  comparing versions include one from before the complaint could have started (2.1.1 against 3.1.0 would have
+  shown nothing, both had the defect); don't read a log counter as quality until the code that counts it is read.
+- **Open, in the order agreed 12-23 (measure and propose before any code):**
+  1. Data breaking through on analog channels.  Somerville 12-21 on ap-6, seconds open without the channel's tone:
+     Massport Fire UHF 2,018, Chelsea Fire Tac 2 1,452, Brookline Fire 1,221, Brookline Police 802, Boston Fire 2
+     Pri FG 714.  Some of that is voice from radios with no tone.  First step: replay the Somerville slices through
+     ap-7 and classify each opening as voice, data or noise.  Waiting for Armen to say which channels he hears it on.
+  2. Quick keyups being streamed (about 2,450 calls under 1 s a day at Somerville).
+  3. P25 frames that were never sent, played at the end of a transmission.
+  4. P25 beginnings clipped at times.
+  5. Gain Check stops too low on a tuner with only conventional channels.
+  6. The Hydra's overload figure.
+  7. ap-7 and JMBE 3.3.0 on the other machines (Georgetown first: Zello fix, Gain Check for its clipping RTLs).
+- **Waiting on others:** Dennis on #2948, #2884, #2861, #2771.  Zello is closed.
+
+## 2026-12-22 19:10 - `1.1.0-ap-7` delivered as `logs\ap-1.1.0-ap-7.patch` (applied and pushed since as `eab4c095`): upstream sync to `839b0431`, JMBE 3.3.0
 
 - **State:** `ap-1.0` = `4513f65b` on GitHub (1.1.0-ap-6, tree `7ba0e237597cb685eb0dc811a4ac3c332707fda6`), applied,
   tested, built and pushed on 12-21.  ap-6 runs on Somerville (12-21 07:52) and North Hampton (07:56).  ap-7 is a
