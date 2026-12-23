@@ -154,6 +154,10 @@ import io.github.dsheirer.module.decode.pager.PagerMessageFilter;
 import io.github.dsheirer.module.decode.p25.audio.P25P1AudioModule;
 import io.github.dsheirer.module.decode.p25.audio.P25P2AudioModule;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25;
+import io.github.dsheirer.module.decode.p25.hvd.DecodeConfigP25HVD;
+import io.github.dsheirer.module.decode.p25.hvd.HvdDecoder;
+import io.github.dsheirer.module.decode.p25.hvd.HvdDecoderState;
+import io.github.dsheirer.module.decode.p25.hvd.HvdMessageFilter;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DecoderC4FM;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DecoderLSM;
@@ -296,6 +300,13 @@ public class DecoderFactory
                 break;
             case PASSPORT:
                 processPassport(channel, modules, aliasList, (DecodeConfigPassport) decodeConfig);
+                break;
+            case P25_HVD:
+                HvdDecoder hvd = new HvdDecoder();
+                modules.add(hvd);
+                HvdDecoderState hvdState = new HvdDecoderState();
+                hvd.addSyncListener(hvdState::syncDetected);
+                modules.add(hvdState);
                 break;
             case P25_PHASE1:
                 processP25Phase1(channel, settings, modules, aliasList, trafficChannelManager, channelDescriptor);
@@ -1341,6 +1352,10 @@ public class DecoderFactory
             case NXDN:
                 filters.add(new NXDNMessageFilterSet());
                 break;
+            case P25_HVD:
+                filters.add(new HvdMessageFilter());
+                filters.add(new SyncLossMessageFilter());
+                break;
             case P25_PHASE1:
                 filters.add(new P25P1MessageFilterSet());
                 break;
@@ -1421,6 +1436,8 @@ public class DecoderFactory
                 return new DecodeConfigMotorolaTypeII();
             case PASSPORT:
                 return new DecodeConfigPassport();
+            case P25_HVD:
+                return new DecodeConfigP25HVD();
             case P25_PHASE1:
                 return new DecodeConfigP25Phase1();
             case P25_PHASE2:
@@ -1555,6 +1572,8 @@ public class DecoderFactory
                     DecodeConfigDSTAR copyDSTAR = new DecodeConfigDSTAR();
                     transferJMBESettings((DecodeConfigDSTAR)config, copyDSTAR);
                     return copyDSTAR;
+                case P25_HVD:
+                    return new DecodeConfigP25HVD();
                 case P25_PHASE1:
                     DecodeConfigP25Phase1 originalP25P1 = (DecodeConfigP25Phase1)config;
                     DecodeConfigP25Phase1 copyP25P1 = new DecodeConfigP25Phase1();
