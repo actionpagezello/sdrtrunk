@@ -72,6 +72,26 @@ public class P25P1AudioModule extends ImbeAudioModule
     private P25P1NacGate mNacGate = new P25P1NacGate(null);
 
     /**
+     * AP-fork (1.1.0-ap-8): filler frames that are held until the next voice frame or the end of the transmission
+     * decides them.  A radio that is unkeyed part way through a voice data unit sends the rest of it as filler (see
+     * P25P1VoiceFiller), which the codec played as up to 60 ms of the last sound repeated and then noise, at the end
+     * of about one transmission in three.  Filler that ends a transmission is now dropped: it is not synthesized and
+     * is not counted in the voice frame errors.  Filler that voice follows is a lost frame in the middle of speech
+     * and is synthesized as before, in its place, so the timing of the speech is unchanged.  Touched from the
+     * same calls as the cached LDU messages.
+     */
+    private final List<HeldFrame> mHeldFillerFrames = new ArrayList<>();
+
+    /**
+     * AP-fork (1.1.0-ap-8): the most filler frames to hold, 1 second.  Held frames are released by the next voice
+     * frame, a terminator, a header, a talker change, the squelch or the idle close.  This bounds the list on a
+     * channel that sends filler without any of those; the oldest frames are dropped.
+     */
+    static final int MAXIMUM_HELD_FILLER_FRAMES = 50;
+
+    private record HeldFrame(byte[] frame, CorrectedIMBEFrame correctedFrame) {}
+
+    /**
      * AP-fork: algorithm IDs already reported by warnIfUnknownAlgorithm(), so a fully encrypted talkgroup
      * logs one line rather than one per call.  Touched only from the message-processing thread.
      */
@@ -123,6 +143,8 @@ public class P25P1AudioModule extends ImbeAudioModule
     private final AtomicLong mHealthLduPlayed = new AtomicLong();
     private final AtomicLong mHealthLduEncrypted = new AtomicLong();
     private final AtomicLong mHealthLduCached = new AtomicLong();
+    private final AtomicLong mHealthFillerDropped = new AtomicLong();
+    private final AtomicLong mHealthFillerPlayed = new AtomicLong();
     private final AtomicLong mHealthCallsEncrypted = new AtomicLong();
     private final AtomicLong mHealthUnsquelch = new AtomicLong();
     private final AtomicLong mHealthSquelch = new AtomicLong();
@@ -265,12 +287,14 @@ public class P25P1AudioModule extends ImbeAudioModule
             Object label = mHealthChannel != null ? mHealthChannel : "channel " + System.identityHashCode(this);
 
             mLog.info("P25 Phase 1 health on [{}] last {} min: messages={} (HDU {}, LDU1 {}, LDU2 {}, other {}); " +
-                    "voice LDUs played={} dropped-encrypted={} held-awaiting-encryption-state={}; calls marked " +
+                    "voice LDUs played={} dropped-encrypted={} held-awaiting-encryption-state={}; filler frames " +
+                    "dropped={} played={}; calls marked " +
                     "encrypted={}{}; call starts={} ends={}; now: call open={}, encryption state {}{}, {} LDUs held; " +
                     "last message {}, last LDU {}, last call start/end {}",
                 label, HEALTH_INTERVAL_MINUTES, mHealthMessages.getAndSet(0), mHealthHdu.getAndSet(0),
                 mHealthLdu1.getAndSet(0), mHealthLdu2.getAndSet(0), mHealthOther.getAndSet(0),
                 mHealthLduPlayed.getAndSet(0), mHealthLduEncrypted.getAndSet(0), mHealthLduCached.getAndSet(0),
+                mHealthFillerDropped.getAndSet(0), mHealthFillerPlayed.getAndSet(0),
                 mHealthCallsEncrypted.getAndSet(0),
                 mHealthLastAlgorithm >= 0 ? " (last algorithm 0x" + String.format("%02X", mHealthLastAlgorithm) + ")" : "",
                 mHealthUnsquelch.getAndSet(0), mHealthSquelch.getAndSet(0), mCallStateOpen,
@@ -340,6 +364,7 @@ public class P25P1AudioModule extends ImbeAudioModule
             mPendingUnknownAlgorithmId = -1;
             mUnknownAlgorithmLdu2Count = 0;
             mCachedLDUMessages.clear();
+            dropHeldFillerFrames();
             mTalker = null;
         }
 
@@ -515,6 +540,7 @@ public class P25P1AudioModule extends ImbeAudioModule
      */
     private void endTransmission()
     {
+        dropHeldFillerFrames();
         closeAudioSegment();
         mEncryptedCallStateEstablished = false;
         mEncryptedCall = false;
@@ -557,27 +583,69 @@ public class P25P1AudioModule extends ImbeAudioModule
 
             for(int x = 0; x < frames.size(); x++)
             {
-                float[] audio = getAudio(frames.get(x), correctedFrames.get(x));
-
-                //JMBE 2.x applies its own AGC - the legacy 5x gain on top of it clips (upstream #2489)
-                if(!hasLibraryGainControl())
+                if(P25P1VoiceFiller.isFiller(frames.get(x)))
                 {
-                    audio = mGain.apply(audio);
-                }
+                    //AP-fork (1.1.0-ap-8): held until the next voice frame or the end of the transmission decides it
+                    if(mHeldFillerFrames.size() >= MAXIMUM_HELD_FILLER_FRAMES)
+                    {
+                        mHeldFillerFrames.remove(0);
+                        mHealthFillerDropped.incrementAndGet();
+                    }
 
-                GraphicEqualizer eq = mGraphicEQ;
-                if(eq != null && eq.isEnabled())
+                    mHeldFillerFrames.add(new HeldFrame(frames.get(x), correctedFrames.get(x)));
+                }
+                else
                 {
-                    eq.process(audio);
-                }
+                    //Voice follows the held filler: the filler is lost frames within speech, played as before
+                    for(HeldFrame held : mHeldFillerFrames)
+                    {
+                        processFrame(held.frame(), held.correctedFrame());
+                        mHealthFillerPlayed.incrementAndGet();
+                    }
 
-                addAudio(audio);
-                addVoiceFrameErrors(correctedFrames.get(x).getErrors()[0]);
+                    mHeldFillerFrames.clear();
+                    processFrame(frames.get(x), correctedFrames.get(x));
+                }
             }
         }
         else
         {
             //Encrypted audio processing not implemented
+        }
+    }
+
+    /**
+     * Synthesizes the voice frame and adds the audio and the frame's bit errors to the audio segment.
+     */
+    private void processFrame(byte[] frame, CorrectedIMBEFrame correctedFrame)
+    {
+        float[] audio = getAudio(frame, correctedFrame);
+
+        //JMBE 2.x applies its own AGC - the legacy 5x gain on top of it clips (upstream #2489)
+        if(!hasLibraryGainControl())
+        {
+            audio = mGain.apply(audio);
+        }
+
+        GraphicEqualizer eq = mGraphicEQ;
+        if(eq != null && eq.isEnabled())
+        {
+            eq.process(audio);
+        }
+
+        addAudio(audio);
+        addVoiceFrameErrors(correctedFrame.getErrors()[0]);
+    }
+
+    /**
+     * AP-fork (1.1.0-ap-8): drops the held filler frames at the end of a transmission.
+     */
+    private void dropHeldFillerFrames()
+    {
+        if(!mHeldFillerFrames.isEmpty())
+        {
+            mHealthFillerDropped.addAndGet(mHeldFillerFrames.size());
+            mHeldFillerFrames.clear();
         }
     }
 
