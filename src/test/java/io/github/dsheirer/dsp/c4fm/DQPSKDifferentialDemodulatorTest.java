@@ -350,4 +350,169 @@ public class DQPSKDifferentialDemodulatorTest
 
         assertEquals(0.0, toHertz(demodulator.getFrequencyOffset()), 1e-3, "Offset estimate");
     }
+
+    /**
+     * Generates a buffer of noise with no signal.
+     */
+    private static float[][] noise(Random random)
+    {
+        float[] i = new float[BUFFER_LENGTH];
+        float[] q = new float[BUFFER_LENGTH];
+
+        for(int x = 0; x < BUFFER_LENGTH; x++)
+        {
+            i[x] = (float)random.nextGaussian();
+            q[x] = (float)random.nextGaussian();
+        }
+
+        return new float[][]{i, q};
+    }
+
+    /**
+     * Test: an unmodulated carrier that the decoder never verifies doesn't leave an incorrect carrier offset for the
+     * next transmission.  The carrier has a high fourth power coherence, so it moves the estimate and steps the
+     * ambiguity search while it's present, and the verified offset is restored when it ends.
+     */
+    @Test
+    void testUnverifiedCarrierDoesNotChangeVerifiedOffset()
+    {
+        SignalGenerator generator = new SignalGenerator(100, 0.1);
+        DQPSKDifferentialDemodulator demodulator = new DQPSKDifferentialDemodulator();
+        demodulator.setSamplesPerSymbol(SAMPLES_PER_SYMBOL);
+        Dibit[] completed = new Dibit[BUFFER_LENGTH];
+        Random random = new Random(4);
+
+        //A transmission that the symbol processor synchronizes to and the decoder verifies
+        for(int buffer = 0; buffer < 300; buffer++)
+        {
+            float[][] samples = generator.next(completed);
+            demodulator.demodulate(samples[0], samples[1], true);
+            demodulator.offsetVerified();
+        }
+
+        assertEquals(100.0, toHertz(demodulator.getFrequencyOffset()), 10.0, "Offset of the verified transmission");
+
+        for(int buffer = 0; buffer < 100; buffer++)
+        {
+            float[][] samples = noise(random);
+            demodulator.demodulate(samples[0], samples[1], false);
+        }
+
+        //Unmodulated carrier at the same carrier frequency for ~22,000 symbols, without synchronization
+        double phase = 0.0;
+        double step = 2.0 * Math.PI * 100.0 / SAMPLE_RATE;
+        double largestExcursion = 0.0;
+
+        for(int buffer = 0; buffer < 108; buffer++)
+        {
+            float[] i = new float[BUFFER_LENGTH];
+            float[] q = new float[BUFFER_LENGTH];
+
+            for(int x = 0; x < BUFFER_LENGTH; x++)
+            {
+                i[x] = (float)(Math.cos(phase) + random.nextGaussian() * 0.1);
+                q[x] = (float)(Math.sin(phase) + random.nextGaussian() * 0.1);
+                phase += step;
+            }
+
+            demodulator.demodulate(i, q, false);
+            largestExcursion = Math.max(largestExcursion, Math.abs(toHertz(demodulator.getFrequencyOffset()) - 100.0));
+        }
+
+        assertTrue(largestExcursion > 200.0, "The carrier moves the offset while it's present [" + largestExcursion +
+            " Hz]");
+
+        for(int buffer = 0; buffer < 100; buffer++)
+        {
+            float[][] samples = noise(random);
+            demodulator.demodulate(samples[0], samples[1], false);
+        }
+
+        assertEquals(100.0, toHertz(demodulator.getFrequencyOffset()), 10.0, "Verified offset restored after the carrier");
+    }
+
+    /**
+     * Test: transmissions at a new carrier offset that are each too short for the ambiguity search to resolve are
+     * still resolved, across transmissions, once the unverified signals exceed the restore limit.
+     */
+    @Test
+    void testSearchResumesAfterProlongedUnverifiedSignal()
+    {
+        SignalGenerator original = new SignalGenerator(0, 0.1);
+        SignalGenerator moved = new SignalGenerator(-750, 0.1);
+        DQPSKDifferentialDemodulator demodulator = new DQPSKDifferentialDemodulator();
+        demodulator.setSamplesPerSymbol(SAMPLES_PER_SYMBOL);
+        Dibit[] completed = new Dibit[BUFFER_LENGTH];
+        Random random = new Random(5);
+
+        for(int buffer = 0; buffer < 100; buffer++)
+        {
+            float[][] samples = original.next(completed);
+            demodulator.demodulate(samples[0], samples[1], true);
+            demodulator.offsetVerified();
+        }
+
+        boolean resolved = false;
+
+        //Transmissions of ~1,600 symbols, shorter than the search dwell period, separated by gaps with no signal
+        for(int transmission = 0; transmission < 400 && !resolved; transmission++)
+        {
+            for(int buffer = 0; buffer < 8 && !resolved; buffer++)
+            {
+                float[][] samples = moved.next(completed);
+                demodulator.demodulate(samples[0], samples[1], false);
+                resolved = Math.abs(toHertz(demodulator.getFrequencyOffset()) + 750) < 20;
+            }
+
+            for(int buffer = 0; buffer < 30 && !resolved; buffer++)
+            {
+                float[][] samples = noise(random);
+                demodulator.demodulate(samples[0], samples[1], false);
+            }
+        }
+
+        assertTrue(resolved, "Search resolves the new offset across short transmissions");
+    }
+
+    /**
+     * Test: a signal that ends without a verification keeps the estimate that it refined when the estimate moved by
+     * less than the restore threshold (ie a weak signal that fades between verifications).
+     */
+    @Test
+    void testSmallUnverifiedChangeIsKept()
+    {
+        SignalGenerator original = new SignalGenerator(0, 0.1);
+        SignalGenerator moved = new SignalGenerator(80, 0.1);
+        DQPSKDifferentialDemodulator demodulator = new DQPSKDifferentialDemodulator();
+        demodulator.setSamplesPerSymbol(SAMPLES_PER_SYMBOL);
+        Dibit[] completed = new Dibit[BUFFER_LENGTH];
+        Random random = new Random(6);
+
+        for(int buffer = 0; buffer < 100; buffer++)
+        {
+            float[][] samples = original.next(completed);
+            demodulator.demodulate(samples[0], samples[1], true);
+            demodulator.offsetVerified();
+        }
+
+        for(int buffer = 0; buffer < 100; buffer++)
+        {
+            float[][] samples = noise(random);
+            demodulator.demodulate(samples[0], samples[1], false);
+        }
+
+        for(int buffer = 0; buffer < 8; buffer++)
+        {
+            float[][] samples = moved.next(completed);
+            demodulator.demodulate(samples[0], samples[1], false);
+        }
+
+        for(int buffer = 0; buffer < 100; buffer++)
+        {
+            float[][] samples = noise(random);
+            demodulator.demodulate(samples[0], samples[1], false);
+        }
+
+        assertEquals(80.0, toHertz(demodulator.getFrequencyOffset()), 20.0, "Refined offset kept");
+    }
 }

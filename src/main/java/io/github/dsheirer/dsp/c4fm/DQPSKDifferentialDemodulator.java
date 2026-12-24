@@ -58,6 +58,15 @@ import io.github.dsheirer.dsp.filter.fir.real.RealFIRFilter;
  * processor synchronization alone doesn't verify the offset range since a false sync detection in an incorrect offset
  * range would otherwise hold the search in that range for the longer dwell period.
  *
+ * A signal that the decoder never verifies (ie an unmodulated carrier or an analog transmission on the channel) has a
+ * high fourth power coherence, so it moves the estimate and steps the search, and that offset would be held across the
+ * gap that follows so that the next transmission starts with an incorrect offset and loses its first second.  The
+ * estimate and search offset range are therefore recorded at each verification and restored when a signal ends without
+ * a verification, if the signal changed the search offset range or moved the estimate by more than
+ * UNVERIFIED_RESTORE_MINIMUM_CHANGE.  This stops once the unverified signals since the most recent verification exceed
+ * UNVERIFIED_RESTORE_LIMIT_SYMBOLS, since a signal that persists without verification may be at a new offset that the
+ * search has to find across more than one transmission.
+ *
  * Soft symbol reliability: the demodulated phase change across the symbol period is the difference between the phases
  * of the samples at either end of the period, and the phase noise variance of each sample is inversely proportional to
  * its power, so the noise variance of the phase change is proportional to 1/|x[n]|^2 + 1/|x[n - samplesPerSymbol]|^2.
@@ -102,6 +111,16 @@ public class DQPSKDifferentialDemodulator
     //was verified (~5 seconds).  At low SNR, sync is frequently lost and reacquired, and the shorter search dwell caused
     //the search to spend half of the time in an incorrect offset range at 0 dB carrier to noise.
     private static final int VERIFIED_DWELL_SYMBOLS = 24000;
+    //Symbol count of signals that ended without verification, since the most recent verification, up to which the
+    //verified offset is restored when a signal ends (~15 seconds).  Beyond it the search continues from its current
+    //state across signal gaps, as it does before the first verification.
+    private static final int UNVERIFIED_RESTORE_LIMIT_SYMBOLS = 3 * VERIFIED_DWELL_SYMBOLS;
+    //Change of the estimate (radians per symbol, 150 Hz at 4800 baud) across a signal without verification, beyond
+    //which the verified offset is restored when the signal ends.  A weak signal that fades below the signal presence
+    //threshold between verifications moves the estimate by less than this and keeps it: restoring the earlier
+    //estimate lost 0.6% of the valid messages of a weak control channel recording.  An unmodulated carrier moves the
+    //estimate by several times this.
+    private static final double UNVERIFIED_RESTORE_MINIMUM_CHANGE = Math.PI / 16.0;
     //Ambiguity search offsets, as multiples of the ambiguity step, relative to the estimator's offset.  The search
     //direction sets the sign of the adjacent range steps.
     private static final int[] SEARCH_STEPS = {0, 1, -1};
@@ -121,6 +140,17 @@ public class DQPSKDifferentialDemodulator
     //Indicates the current search offset range was verified by the decoder since it was selected
     private boolean mSearchIndexVerified = false;
     private double mAverageCoherence = 0.0;
+    //Estimator offset and search offset range at the most recent verification by the decoder
+    private boolean mVerifiedOffsetAvailable = false;
+    private double mVerifiedEstimatorOffset = 0.0;
+    private int mVerifiedSearchIndex = 0;
+    private int mVerifiedSearchDirection = 1;
+    //Indicates a signal was present in the previous block
+    private boolean mSignalEpisode = false;
+    //Indicates the decoder verified the offset during the current signal
+    private boolean mEpisodeVerified = false;
+    //Symbol count of signal without a verification since the most recent verification
+    private double mUnverifiedSignalSymbols = 0;
     //Block length in samples and the fourth power accumulation for the block under accumulation
     private int mBlockLength = ESTIMATOR_BLOCK_SYMBOLS;
     private int mBlockPointer = 0;
@@ -158,6 +188,10 @@ public class DQPSKDifferentialDemodulator
         mUnsynchronizedSignalSymbols = 0;
         mSearchIndexVerified = false;
         mAverageCoherence = 0.0;
+        mVerifiedOffsetAvailable = false;
+        mSignalEpisode = false;
+        mEpisodeVerified = false;
+        mUnverifiedSignalSymbols = 0;
         resetBlock();
     }
 
@@ -173,11 +207,18 @@ public class DQPSKDifferentialDemodulator
 
     /**
      * Notification that the decoder verified the current carrier offset range (ie a valid NID or MAC message was
-     * decoded) so that the ambiguity search uses the longer dwell period before stepping away from it.
+     * decoded) so that the ambiguity search uses the longer dwell period before stepping away from it, and so that
+     * this offset is restored when a later signal ends without a verification.
      */
     public void offsetVerified()
     {
         mSearchIndexVerified = true;
+        mVerifiedOffsetAvailable = true;
+        mVerifiedEstimatorOffset = mEstimatorOffset;
+        mVerifiedSearchIndex = mSearchIndex;
+        mVerifiedSearchDirection = mSearchDirection;
+        mEpisodeVerified = true;
+        mUnverifiedSignalSymbols = 0;
     }
 
     /**
@@ -287,10 +328,60 @@ public class DQPSKDifferentialDemodulator
             mEstimatorOffset += error * gain * weight;
             //Constrain the estimator to the fundamental range.  The ambiguity search covers the adjacent ranges.
             mEstimatorOffset = Math.clamp(mEstimatorOffset, -AMBIGUITY_STEP / 2, AMBIGUITY_STEP / 2);
+            mSignalEpisode = true;
+
+            if(!mEpisodeVerified)
+            {
+                mUnverifiedSignalSymbols += mBlockPointer / mSamplesPerSymbol;
+            }
+        }
+        else
+        {
+            if(mSignalEpisode)
+            {
+                signalEnded();
+            }
+
+            //A verification is only credited to the signal that is present, or that follows
+            mSignalEpisode = false;
+            mEpisodeVerified = false;
         }
 
         updateSearch(mBlockPointer, processorSynchronized, signalPresent);
         resetBlock();
+    }
+
+    /**
+     * Restores the estimate and the search offset range of the most recent verification when the signal that just
+     * ended was never verified by the decoder, so that an unmodulated carrier or other signal that isn't decodable
+     * doesn't leave an incorrect offset for the next transmission.
+     */
+    private void signalEnded()
+    {
+        if(!mEpisodeVerified && mVerifiedOffsetAvailable)
+        {
+            boolean changed = mSearchIndex != mVerifiedSearchIndex ||
+                (mSearchIndex != 0 && mSearchDirection != mVerifiedSearchDirection) ||
+                Math.abs(mEstimatorOffset - mVerifiedEstimatorOffset) > UNVERIFIED_RESTORE_MINIMUM_CHANGE;
+
+            //Otherwise keep the estimate that the signal refined
+            if(changed)
+            {
+                if(mUnverifiedSignalSymbols <= UNVERIFIED_RESTORE_LIMIT_SYMBOLS)
+                {
+                    mEstimatorOffset = mVerifiedEstimatorOffset;
+                    mSearchIndex = mVerifiedSearchIndex;
+                    mSearchDirection = mVerifiedSearchDirection;
+                    mSearchIndexVerified = true;
+                    mUnsynchronizedSignalSymbols = 0;
+                }
+                else
+                {
+                    //The offset may have changed: continue the search from its current state across signal gaps
+                    mVerifiedOffsetAvailable = false;
+                }
+            }
+        }
     }
 
     /**
