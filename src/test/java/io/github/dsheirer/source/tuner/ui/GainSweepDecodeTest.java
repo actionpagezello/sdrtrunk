@@ -652,8 +652,9 @@ public class GainSweepDecodeTest
         assertTrue(results.get(3).messageRates().isEmpty(), results.toString());
         assertTrue(results.get(4).messageRates().isEmpty(), results.toString());
         assertFalse(sweep[0].isCountingMessages());
-        //Three settings of 4.5 seconds and two of about 3.5, where five counted settings take 22.5
-        assertTrue(elapsed < 21_500, "took " + elapsed);
+        //Three settings of 4.5 seconds and two of about 3.5, where five counted settings take 22.5.  Measured 21.2 to
+        //21.5 seconds: the limit was 21.5 and failed by 5 ms on the Windows PC, 2026-12-24.
+        assertTrue(elapsed < 22_000, "took " + elapsed);
         assertTrue(GainSweep.countedChannels(results, List.of()).isEmpty());
         assertEquals(1, call.mRemoved.get());
     }
