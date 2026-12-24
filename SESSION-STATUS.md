@@ -3,6 +3,74 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-24 01:00 - `1.1.0-ap-8` delivered as `logs\ap-1.1.0-ap-8.patch`: two P25 Phase 1 fixes; Portsmouth, Zello, Hydra measured
+
+- **State:** `ap-1.0` = `0fd75ff9` on GitHub (1.1.0-ap-7 and its notes).  ap-8 is a patch of 3 commits on that,
+  delivered and not yet applied, built or run anywhere.  ap-7 runs on North Hampton only; Somerville is on ap-6
+  with JMBE 3.1.0.
+- **ap-8, fix 1 - clipped beginnings on simulcast (LSM):** `DQPSKDifferentialDemodulator` records the estimator
+  offset and search range at each `offsetVerified()` and restores them when a signal ends without one, if the
+  search range changed or the estimate moved more than pi/16 per symbol (150 Hz); after 72,000 unverified symbols
+  (15 s) the search continues from where it is.  Cause measured on Sheriff East 12-22: 4.6 s unmodulated carrier at
+  1453.8 s, 33 dB over noise, estimator -488 Hz and search step +1 (712 Hz off), held 134 s; the transmission at
+  1593.6 s lost its header and 5 voice blocks.  A first version that always restored lost 22 messages (0.6%) of the
+  weak CLMRN control channel recording; with the 150 Hz condition CLMRN is byte-identical.  C4FM starts were all
+  clean before (Portsmouth Police 92 of 92, Fire 22 of 22).
+- **ap-8, fix 2 - filler at the end of a transmission:** `P25P1VoiceFiller.isFiller` (within 24 bits of
+  `6fce96bb1522e013049fa54a318090704114` or of 18 bytes of `aa`); `P25P1AudioModule.processAudio` holds filler
+  frames and plays them only when a voice frame follows; `endTransmission`, the idle-close reset and a 50-frame
+  limit drop them.  The first pattern corrects to errors 3,3,3,3,1,1,1 (total 15): not a valid frame and not a
+  silence frame.  TIA-102.BAAA-A and BABA (in `logs\reference\standards`) do not define it.
+- **Filler counts (transmissions ending with it / transmissions):** Sheriff East 26 / 61, Sheriff West 14 / 42,
+  Portsmouth Police at North Hampton 33 / 95, at Salisbury 29 / 118, Portsmouth Fire 4 / 22, Lowell Police 1 / 8,
+  Chelsea Police 1 / 3 (plus 2 frames mid-transmission), Revere Police 3 / 5 (one a whole block of filler after a
+  terminator), Malden Police 2 / 4 with the second pattern, Burlington Police 0 / 9.  Chelsea carries
+  `MotorolaGroupRegroupAddCommand`.  Armen: Lowell, Medford and both Sheriff channels are LSM.
+- **Recordings of 12-23 23:08 and 23:29 (in `logs\reference`):** Tewksbury Police and Fire had no signal in 18
+  minutes; Medford Police had no voice, idle bursts of 0.17 s every 5 to 10 s and one 4.6 s unmodulated carrier
+  at 244.7 s (77% of its power within 50 Hz), the same thing as Sheriff East.  A daytime Medford recording would
+  test fix 1 on a second system.
+- **Tests in the workspace:** 2,358 tests, 0 failures, 17 skipped, with both fixes.  Not heard (no JMBE library);
+  P25 Phase 2 not replayed; Portsmouth not re-run through the changed audio path; no Windows build.
+- **Portsmouth Fire and Police: the 12-23 conclusion below is withdrawn.**  Two-site recordings 12-23 16:23 to
+  17:10, North Hampton and Salisbury, aligned to the millisecond on the demodulated frequency: the 1 ms power
+  envelopes are anti-correlated, Fire -0.53 to -0.59 (8 transmissions of 3 s or more, 88 s), Police -0.56 to
+  -0.72 in 31 of 33 (212 s; two faded together, not looked into).  Both 10 dB down together: 0.00% of the time
+  against 0.63% by chance.  So the signal leaves Portsmouth as two or more components and each site sees a
+  different sum.  Single-site, 12-22: dips of 10 dB or more 18 a second on Fire, 12.5 on Police; the noise outside
+  the channel does not dip (-67.9 dB), so it is not receiver gain; Durham Police 155.5275, found in the Exeter
+  Police recording, is steady (0 dips), so it is not North Hampton's equipment.  Voice frames clean / with 4 or more errors: Fire North
+  Hampton 81.4% / 3.29%, Salisbury 86.7% / 1.16%, better of the two 98.7% / 0.00%; Police North Hampton 94.3% /
+  0.49%, Salisbury 76.4% / 11.58%, better of the two 99.2% / 0.19%.  Armen is thinking about it; choosing
+  between sites ("voting") is on hold for the foreseeable future.
+- **HydraSDR overload, closed:** libhydrasdr's float samples are half amplitude and the program's
+  `SAMPLE_SCALE = 2.0f` is right (a full-scale tone reads 0.0 dBFS).  North Hampton 12-23: 115 of 220 periods
+  flagged, peaks +0.7 to +5.6 dBFS, 152.6025 MHz named in 65 warnings; the noise floor on the Fire and Police
+  channels rises together in about 2% of seconds.  No code change; Armen lowers the gain.
+- **Zello closes at 24 hours:** 119 of 196 drops of known connection age on Bailey UHF (12), Beauport (16),
+  Cambridge (48) and Somerville (43) came 0.04 to 1.3 s before 24 h, close code 1006; 107 on the Work network, 12
+  on consumer channels; four in the middle of a call.  Offline about 2.5 s on ap-4 and later, about 18 s on older
+  builds.  The fork has no 24-hour timer.  Armen wrote to Antwan 12-23 with the list
+  (`logs\zello-24h-disconnects.csv`); Antwan wants the facts in the message, not log files.  No answer yet.
+- **Somerville 12-21 to 12-23 (ap-6):** the disk filled from 12-21 19:51 with baseband recording on nine
+  channels; the call database then failed (11,600 errors on 12-22; the 12-23 02:55 backup succeeded with 43,884
+  calls) and temporary stream MP3s could not be written.  Armen deleted the recordings, turned recording off and
+  restarted: "no issues" (not checked in a log).  Zello 12-21: 21,884 streams, 13 drops, three `invalid request`
+  on a start, seven stop acks late.  RTL 00000002 still overloads (up to 48.6%).
+- **Upstream 12-23:** sdrtrunk master `522c8430`, one commit past ap-7: #3068 P25 HVD decoder (Harris data, no
+  audio).  Not merged; next routine merge.  Open: #3070 (more EDACS decoders, touches files the fork changed),
+  #3061, #3062, #3063.  jmbe still 3.3.0.
+- **Decided by Armen:** no low-disk guard (the machines are remote); voting on hold; the measuring items one at a
+  time.
+- **Open:** quick keyups (which channels to count, from Armen); data breaking through on analog channels (which
+  systems and channels, from Armen); Gain Check on a conventional-only tuner (a Gain Check log from North
+  Hampton); a proactive Zello reconnect before 24 h (after Zello answers); ap-8 on North Hampton first, then ap-7
+  or ap-8 and JMBE 3.3.0 on the other machines.
+- **PC clean-up 12-23:** 17.3 GB deleted by two scripts (finished recordings, applied patches, old builds and
+  jars).  Left for Armen to decide: 24 old build zips (`v1.0.0-ap-17` to `ap-38`) with no copy in
+  `sdrtrunk-ap-versions`.
+- **Waiting on others:** Zello support (24-hour close); Dennis on #2948, #2884, #2861, #2771.
+
 ## 2026-12-23 05:15 - `1.1.0-ap-7` pushed as `eab4c095` and running on North Hampton with JMBE 3.3.0; open items
 
 - **State:** `ap-1.0` = `eab4c095` on GitHub (1.1.0-ap-7, tree `b7c6bcf7df785ef94d31ca677139e165377902d6`).  Applied
@@ -27,13 +95,14 @@
   Portsmouth Police), with a header decoded on all but one.  Sheriff East's carrier stays up between
   transmissions.  So the decoder catches the starts; the 3 to 5% without a header can lose up to the first voice
   block.  A first syllable lost before it is transmitted can't be measured here.
-- **End of a transmission, read in the code:** a voice block is a fixed 1,728 bits.  When the terminator's sync
+- **End of a transmission, read in the code (wrong, corrected 12-24: the blocks arrive at full length and the
+  frames are filler that the radio sends):** a voice block is a fixed 1,728 bits.  When the terminator's sync
   arrives before the block is full, `P25P1MessageAssembler.forceCompletion` returns the unreceived bit count and
   the block is dispatched at full size; the unreceived positions are zeros (plus the start of the terminator), and
   `P25P1AudioModule.processAudio` gives all nine frames to the codec.  That the transmitter stops partway is read
   from the pattern (exactly the last 3 or 6 frames at the error ceiling, then a terminator), not from the bits.
   Not reported upstream as far as the recently updated issues show.
-- **Portsmouth Fire 154.340 at North Hampton is a limit of the site, not to be investigated again.**  Licence
+- **Portsmouth Fire 154.340 at North Hampton (withdrawn 12-24: measured from two sites, see the 12-24 entry).**  Licence
   KCB207 lists 154.340 at five fixed sites in Portsmouth (the P25 emission 8K10F1E only at Junkins Ave).  From the
   North Hampton site they are 5.2 to 9.0 miles away on bearings 24 to 46 degrees (four of them within 38 to 46),
   and a power-and-distance estimate puts all five within about 4.5 dB.  No one site dominates and a Yagi can't

@@ -5,6 +5,61 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.1.0-ap-8] - 2026-12-24
+
+Two P25 Phase 1 fixes, each found by measuring baseband recordings.  Builds on 1.1.0-ap-7.  No new upstream commits
+are merged (upstream master is one commit ahead, `522c8430`, #3068 P25 HVD decoder).
+
+### P25 simulcast (LSM) channels: clipped beginnings
+- A carrier with no modulation on a simulcast channel no longer costs the start of the next transmission.  The
+  simulcast demodulator tracks the channel's frequency offset; a strong unmodulated carrier moved that offset and it
+  stayed moved through the silence that followed, so the next transmission was 0.9 s old before it decoded.
+- Measured on Rockingham County Sheriff East, 2026-12-22: a 4.6 s carrier (33 dB over the noise) left the decoder
+  712 Hz off; 134 s later the next transmission lost its header and five voice blocks.  Medford Police has the same
+  4.6 s carrier (12-23 23:33).
+- Now the offset is remembered each time the decoder confirms it with a decoded message, and put back when a signal
+  ends that the decoder never confirmed, if that signal moved it by more than 150 Hz or changed the search range.
+  After 15 s of unconfirmed signal the search carries on as before, in case the offset really changed.
+- Replayed, old against new: with a 1 or 2 s gap after the carrier the header is decoded and the first voice block
+  is complete after 320 ms in place of 860 ms.  Sheriff East 58 headers / 804 voice blocks become 59 / 809; Sheriff
+  West 40 / 431 become 41 / 432.  A weak control channel recording (CLMRN Litchfield South) is unchanged, message
+  for message; CoMIRS South has the same count.
+- Limits: a decoder that has not yet decoded anything on the channel has nothing to put back.  C4FM channels were
+  not affected and are not changed.  The demodulator is shared with P25 Phase 2, which was not replayed.
+
+### P25 Phase 1: noise at the end of a transmission
+- When a radio is unkeyed part way through a voice block, it sends the rest of the block (3 or 6 frames, 60 or
+  120 ms) as a fixed bit pattern that is not a valid voice frame.  The codec played each as a lost frame: the last
+  sound repeated three times, then noise.  These frames are now dropped at the end of a transmission and are not
+  counted in the call's voice quality.
+- Two patterns are recognised.  The first is on Rockingham County Sheriff East and West, Portsmouth Police and
+  Fire, Lowell, Chelsea and Revere Police (Chelsea is a Motorola system); 26 of 61 transmissions on Sheriff East
+  ended with it.  The second, alternating bits, is on Malden Police.  Burlington Police sent neither.
+- The same frames in the middle of a transmission, with voice after them, are left to the codec as before, in
+  their place, so the timing of speech does not change.  (6 of about 115 filler runs were followed by more voice.)
+- A frame counts as filler within 24 bits of a pattern.  In 39,114 recorded voice frames the filler was at most
+  24 bits off and the nearest real frame 48 bits away.
+- Replayed through the audio path with a stand-in for the codec: Sheriff East 117 frames dropped (2.3 s over 60
+  calls) and 4 played as before; Sheriff West 77 and 3; Lowell 6; Chelsea 3 and 2; Malden 9; Revere 21; Burlington
+  0.  No voice frame was dropped.  A transmission that is only filler makes no call.
+- The 10-minute `P25 Phase 1 health` log line has a new item, `filler frames dropped=N played=N`.
+- **Not heard** - the workspace has no JMBE library.  P25 Phase 2 and ProVoice are not changed.
+- This corrects the note under 1.1.0-ap-7: the frames are transmitted by the radio, not made up by the decoder.
+  Every such voice block was received at full length.
+
+### Tests
+- 15 new tests (3 for the demodulator, 12 for the filler).  Workspace suite: 2,358 tests, 0 failures, 17 skipped.
+
+### Measured on 2026-12-23 and not changed in this build
+- Portsmouth Fire and Police fade at North Hampton because the signal leaves Portsmouth as two or more components:
+  recorded at North Hampton and Salisbury at once, the fades are opposite (correlation -0.53 to -0.72).  Voice
+  frames clean at North Hampton / Salisbury / the better of the two: Fire 81.4% / 86.7% / 98.7%; Police 94.3% /
+  76.4% / 99.2%.  Choosing between two sites is on hold.
+- The HydraSDR overload figure is right (the library's samples are half amplitude and the program doubles them).
+  North Hampton's Hydra does clip, peaks 0.7 to 5.6 dB over full scale; the gain is to be lowered.
+- Zello closes a connection at 24 hours: 119 of 196 drops of known age on four machines came 0.04 to 1.3 s before
+  the 24-hour mark, code 1006; four were in the middle of a call.  Asked of Zello support 12-23.
+
 ## [1.1.0-ap-7] - 2026-12-22
 
 Upstream sync to `839b0431`, which moves the program to the JMBE 3.3.0 voice codec interface.  Builds on 1.1.0-ap-6.
@@ -42,6 +97,7 @@ No change to the fork's own features.
 - When a P25 Phase 1 transmission stops partway through a voice block, the block is completed with what follows
   (the terminator, then noise) and all nine voice frames go to the codec.  On five recorded channels, 2 of 13 to 25
   of 61 transmissions ended with 3 or 6 such frames (1 or 2 on a weak channel).  The same in upstream's code.
+  (Corrected in 1.1.0-ap-8: the blocks are received at full length; the frames are filler that the radio sends.)
 - Gain Check on a tuner that carries only conventional channels can stop too low: the North Hampton Airspy was
   given 8 where about 13 was right.
 
