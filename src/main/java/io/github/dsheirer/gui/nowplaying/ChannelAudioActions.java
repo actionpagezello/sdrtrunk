@@ -69,7 +69,7 @@ public class ChannelAudioActions
     {
         if(isChannelMuted(channel))
         {
-            setProcessingChainMuted(mChannelProcessingManager.getProcessingChain(channel), true);
+            setProcessingChainMuted(mChannelProcessingManager.getRunningProcessingChain(channel), true);
         }
     }
 

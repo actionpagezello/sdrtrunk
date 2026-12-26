@@ -27,6 +27,7 @@ import io.github.dsheirer.audio.broadcast.broadcastify.BroadcastifyCallConfigura
 import io.github.dsheirer.audio.broadcast.rdioscanner.RdioScannerConfiguration;
 import io.github.dsheirer.audio.broadcast.code3stream.Code3StreamConfiguration;
 import io.github.dsheirer.audio.broadcast.thinline.ThinlineRadioConfiguration;
+import io.github.dsheirer.audio.broadcast.thinline.ThinlineRadioCoreConfiguration;
 import io.github.dsheirer.audio.broadcast.openmhz.OpenMHzConfiguration;
 import io.github.dsheirer.audio.broadcast.icecast.IcecastConfiguration;
 import io.github.dsheirer.audio.broadcast.shoutcast.v1.ShoutcastV1Configuration;
@@ -54,6 +55,7 @@ import java.net.SocketAddress;
     @JsonSubTypes.Type(value = BroadcastifyCallConfiguration.class, name="broadcastifyCallConfiguration"),
     @JsonSubTypes.Type(value = RdioScannerConfiguration.class, name="RdioScannerConfiguration"),
     @JsonSubTypes.Type(value = ThinlineRadioConfiguration.class, name="ThinlineRadioConfiguration"), //upstream #2626
+    @JsonSubTypes.Type(value = ThinlineRadioCoreConfiguration.class, name="ThinlineRadioCoreConfiguration"), //upstream #2627
     //AP-fork (1.0.0-ap-1): Code 3 Stream is the fork's stream type that was called ThinLine Radio up to edacs build 25.
     //A playlist saved by those builds stores it as "ThinLineRadioConfiguration", which still loads as this type.
     @JsonSubTypes.Type(value = Code3StreamConfiguration.class, name="code3StreamConfiguration",

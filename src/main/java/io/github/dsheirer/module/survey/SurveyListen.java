@@ -108,7 +108,7 @@ public class SurveyListen
             return e.getMessage() != null ? e.getMessage() : "Unable to start the channel";
         }
 
-        if(mProcessingManager.getProcessingChain(channel) == null)
+        if(mProcessingManager.getRunningProcessingChain(channel) == null)
         {
             mTuner = null;
             return "The tuner has no channel available at this frequency";
@@ -125,7 +125,7 @@ public class SurveyListen
      */
     private void openSquelch(Channel channel)
     {
-        ProcessingChain chain = mProcessingManager.getProcessingChain(channel);
+        ProcessingChain chain = mProcessingManager.getRunningProcessingChain(channel);
 
         if(chain != null)
         {

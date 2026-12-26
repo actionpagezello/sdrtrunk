@@ -24,6 +24,8 @@ import io.github.dsheirer.audio.broadcast.broadcastify.BroadcastifyCallConfigura
 import io.github.dsheirer.audio.broadcast.broadcastify.BroadcastifyFeedConfiguration;
 import io.github.dsheirer.audio.broadcast.rdioscanner.RdioScannerBroadcaster;
 import io.github.dsheirer.audio.broadcast.rdioscanner.RdioScannerConfiguration;
+import io.github.dsheirer.audio.broadcast.thinline.ThinlineRadioCoreBroadcaster;
+import io.github.dsheirer.audio.broadcast.thinline.ThinlineRadioCoreConfiguration;
 import io.github.dsheirer.audio.broadcast.rdioscanner.RdioScannerFeedConfiguration;
 import io.github.dsheirer.audio.broadcast.thinline.ThinlineRadioConfiguration;
 import io.github.dsheirer.audio.broadcast.code3stream.Code3StreamBroadcaster;
@@ -81,6 +83,8 @@ public class BroadcastFactory
                 case CODE3_STREAM:
                     return new Code3StreamBroadcaster((Code3StreamConfiguration)configuration,
                             inputAudioFormat, mp3Setting, aliasModel);
+                case THINLINE_RADIO_CORE:
+                    return new ThinlineRadioCoreBroadcaster((ThinlineRadioCoreConfiguration)configuration, aliasModel);
                 case OPENMHZ:
                     return new OpenMHzBroadcaster((OpenMHzConfiguration)configuration,
                         inputAudioFormat, mp3Setting, aliasModel);
@@ -134,6 +138,8 @@ public class BroadcastFactory
                 return new ThinlineRadioConfiguration(format);
             case CODE3_STREAM:
                 return new Code3StreamConfiguration(format);
+            case THINLINE_RADIO_CORE:
+                return new ThinlineRadioCoreConfiguration(format);
             case BROADCASTIFY:
                 return new BroadcastifyFeedConfiguration(format);
             case OPENMHZ:

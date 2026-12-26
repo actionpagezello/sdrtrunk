@@ -339,7 +339,7 @@ public class HoverListenLayer extends SpectralDisplayLayer
      */
     private void addIdentifierProbe(HoverListenPlan plan)
     {
-        ProcessingChain chain = mChannelProcessingManager.getProcessingChain(plan.channel());
+        ProcessingChain chain = mChannelProcessingManager.getRunningProcessingChain(plan.channel());
 
         if(chain != null)
         {
