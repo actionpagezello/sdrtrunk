@@ -218,4 +218,4 @@ final public class IIRBiQuadraticFilter {
         y1 = y;
         return (y);
     }
-}
+}
