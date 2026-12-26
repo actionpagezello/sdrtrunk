@@ -51,6 +51,7 @@ import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.standard.osp.Sec
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.standard.osp.SecondaryControlChannelBroadcastExplicit;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.standard.osp.SystemServiceBroadcast;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -86,7 +87,7 @@ public class P25P1NetworkConfigurationMonitor
     private Map<String, IBandChannelDescriptor> mSecondaryControlChannels = new TreeMap<>();
 
     //Current Site Data Channel(s)
-    private APCO25Channel mHVDChannel;
+    private List<APCO25Channel> mHVDChannels = List.of();
     private SNDCPDataChannelAnnouncementExplicit mSNDCPDataChannel;
     private Map<APCO25Channel, MotorolaExplicitTDMADataChannelAnnouncement> mTDMADataChannelMap = new HashMap<>();
 
@@ -203,7 +204,7 @@ public class P25P1NetworkConfigurationMonitor
             case HARRIS_OSP_HVD_CHANNEL_ANNOUNCEMENT:
                 if(tsbk instanceof L3HarrisHVDChannelAnnouncement hvd)
                 {
-                    mHVDChannel = hvd.hasChannel() ? hvd.getChannel() : null;
+                    mHVDChannels = hvd.getHVDChannels();
                 }
                 break;
             case MOTOROLA_OSP_TDMA_DATA_CHANNEL:
@@ -348,7 +349,7 @@ public class P25P1NetworkConfigurationMonitor
         mLCRFSSStatusBroadcastExplicit = null;
         mSecondaryControlChannels.clear();
         mSNDCPDataChannel = null;
-        mHVDChannel = null;
+        mHVDChannels = List.of();
         mTSBKSystemServiceBroadcast = null;
         mLCSystemServiceBroadcast = null;
         mAMBTCNeighborSites = new HashMap<>();
@@ -482,7 +483,7 @@ public class P25P1NetworkConfigurationMonitor
         }
 
         if(!mSecondaryControlChannels.isEmpty() || mSNDCPDataChannel != null ||
-            !mTDMADataChannelMap.isEmpty() || mHVDChannel != null)
+            !mTDMADataChannelMap.isEmpty() || !mHVDChannels.isEmpty())
         {
             if(channels == null)
             {
@@ -499,9 +500,9 @@ public class P25P1NetworkConfigurationMonitor
                 channelRow(channels, "FDMA Data (Current)", mSNDCPDataChannel.getChannel());
             }
 
-            if(mHVDChannel != null)
+            for(APCO25Channel channel: mHVDChannels)
             {
-                channelRow(channels, "HVD Data (Announced)", mHVDChannel);
+                channelRow(channels, "HVD Data (Announced)", channel);
             }
 
             for(APCO25Channel channel: mTDMADataChannelMap.keySet())
