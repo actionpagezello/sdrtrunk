@@ -30,6 +30,9 @@ import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25FullyQualifie
 import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25RadioIdentifier;
 import io.github.dsheirer.protocol.Protocol;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import javafx.application.Platform;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -38,8 +41,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests for automatically adding talker aliases to an alias list.  The JavaFX toolkit isn't running, so the alias model
+ * Tests for automatically adding talker aliases to an alias list.  When the JavaFX toolkit isn't running, the alias model
  * updates run on the calling thread.
+ *
+ * AP-fork: when another test class in the same run has started the toolkit, the updates are queued on the JavaFX
+ * thread instead, so each decode waits for them.  Without that these tests pass or fail by the order of the classes.
  */
 public class TalkerAliasAutoAdderTest
 {
@@ -60,6 +66,33 @@ public class TalkerAliasAutoAdderTest
     private void decode(RadioIdentifier radio, String alias)
     {
         mManager.update(radio, P25TalkerAliasIdentifier.create(alias));
+        waitForAliasModelUpdates();
+    }
+
+    /**
+     * AP-fork: waits for updates queued on the JavaFX thread.  Does nothing when the toolkit isn't running.
+     */
+    private static void waitForAliasModelUpdates()
+    {
+        CompletableFuture<Void> applied = new CompletableFuture<>();
+
+        try
+        {
+            Platform.runLater(() -> applied.complete(null));
+        }
+        catch(IllegalStateException toolkitNotRunning)
+        {
+            return;
+        }
+
+        try
+        {
+            applied.get(10, TimeUnit.SECONDS);
+        }
+        catch(Exception e)
+        {
+            throw new IllegalStateException("Alias model updates were not applied on the JavaFX thread", e);
+        }
     }
 
     private List<Alias> aliases()

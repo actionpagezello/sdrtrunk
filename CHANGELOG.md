@@ -40,6 +40,10 @@ Upstream sync to `48250402` (ten commits, #3068 to #3093).  No fork feature is c
   `P25TrafficChannelManager` and `P25P1DecoderState`.  In each the fork's code and upstream's are both kept.
 - The fork's stream types set their state on the JavaFX thread, so upstream's Thinline Radio Core tests start the
   toolkit and wait for the state before they check it.
+- `TalkerAliasAutoAdderTest` no longer depends on the order the test classes run in.  It passed only while no
+  earlier class had started the JavaFX toolkit; with this sync's new test classes the order changed on the Windows
+  build PC and 15 of its 23 tests failed (12-26).  Each decode in the test now waits for the alias updates.  The
+  program is unchanged.
 
 ### Gain Check test
 - `GainSweepDecodeTest`'s time limit for a check whose call ends is 22.0 s in place of 21.5 s.  The check itself is

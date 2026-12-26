@@ -32,6 +32,15 @@
 - **Checked in the workspace:** `./gradlew test` 2,529 tests, 0 failed, 26 skipped (tests that need recordings or
   a database that is not there); the patch applied to a clean `51cb8751` with `git am --keep-cr --3way`.  The
   Windows package and its launch script were not built here.
+- **Applied on the PC 12-26 12:52, tree `3adbfbb0aedd94a5ca4359d65d8b040f4ef34e90` matched; `.\gradlew test` there: 2,527
+  completed, 15 failed, 34 skipped.**  All 15 in upstream's `TalkerAliasAutoAdderTest`: it expects the alias model to
+  be updated on the calling thread, which is so only while the JavaFX toolkit is not running.  On the PC
+  `GainSweepDecodeTest` (which starts the toolkit) ran just before it; in the workspace the order was different and
+  it passed.  Reproduced in the workspace by starting the toolkit first (16 of 23 failed), fixed in the test (each
+  decode waits for updates queued on the JavaFX thread), then the whole suite run with the toolkit started first
+  and the classes in name order: 0 failed.  Delivered as `logs\ap-1.1.0-ap-9a.patch`, one commit on the ap-9 patch.
+  In the same run `GainSweepDecodeTest.aCallThatEndsIsDroppedAndTheRestOfTheCheckIsQuick` took 21,698 ms against the
+  new 22,000 ms limit: it passed, with 0.3 s to spare.
 - **Behaviour to know about, all from upstream:** (1) a Harris P25 control channel that announces an HVD channel
   makes the traffic channel manager start a traffic channel on it; it stops after 5 s with nothing decoded and is
   started again at the next announcement, there is no back-off; Ignore Data Calls on the P25 channel turns it
