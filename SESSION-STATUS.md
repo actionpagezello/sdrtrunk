@@ -3,6 +3,29 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-26 15:10 - ap-9 pushed as `b09f02d6`; first two tidy commits toward ap-10 delivered as `logs\ap-10-tidy-1.patch`
+
+- **State:** `ap-1.0` = `b09f02d6` on GitHub: 1.1.0-ap-9, applied 12-26 12:52, with `ap-1.1.0-ap-9a.patch` (the talker
+  alias test) on top; Windows `.\gradlew test` and `.\gradlew runtimeZipWindows` both successful; zip archived in
+  `sdrtrunk-ap-versions\v1.1.0-ap-9`.  Not installed on a machine yet.  The entry below was written before that and
+  says "delivered and not yet applied".
+- **For the machines:** Armen starts SDRTrunk by hand, so the launch script pause only keeps an error on screen.
+  MSCommNet (Maine) is a Harris system; Denmark and North Hampton will follow it later, and Ignore Data Calls goes
+  on that control channel when it is added.  Nashua (Summit 800) is P25 Phase I with WACN BEE00, maker not
+  confirmed.  MBTA is EDACS and is not touched by the HVD change.
+- **Toward ap-10, asked for by Armen 12-26 14:35, two commits, no version change yet:**
+  (1) the four alias identifier editors no longer list EDACS formats twice (the second pair was left from the
+  fork's own EDACS decoder and was never reached); the four files are now upstream's.
+  (2) Unix line endings on `Alias`, `BroadcastConfiguration`, `BroadcastFactory`, `BroadcastServerType`,
+  `ChannelMetadataModel`, `IIRBiQuadraticFilter`, `CSBKMessageFactory`, `NBFMDecoderState` and `ComplexSamples`,
+  which upstream keeps with Unix line endings; a stray carriage return at the end of `IIRBiQuadraticFilter` and
+  of `P25TrafficChannelManager` removed.  Checked byte for byte: nothing else changes.  `gradlew.bat` is CRLF
+  upstream too and is left.  24 fork-only files with CRLF have no upstream copy and are left.
+- **Result:** the fork differs from upstream master `48250402` in 164 shared files, down from 169.
+- **Still on the ap-10 list, not started:** the Gain Check timing test (21,505 and 21,698 ms on the PC against a
+  22,000 ms limit); writing each tuner's gain to the log at start and on change (not approved); the CHANGELOG
+  entry and version come with the last ap-10 commit.
+
 ## 2026-12-26 12:40 - `1.1.0-ap-9` delivered as `logs\ap-1.1.0-ap-9.patch`: upstream sync to `48250402`; ap-8 in the field; overload and gain findings
 
 - **State:** `ap-1.0` = `51cb8751` on GitHub (1.1.0-ap-8, pushed 12-24 00:45).  ap-8 runs on North Hampton since
