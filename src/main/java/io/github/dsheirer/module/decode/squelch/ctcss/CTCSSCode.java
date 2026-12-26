@@ -17,7 +17,7 @@
  * ****************************************************************************
  */
 
-package io.github.dsheirer.module.decode.ctcss;
+package io.github.dsheirer.module.decode.squelch.ctcss;
 
 import java.util.EnumSet;
 import java.util.Set;

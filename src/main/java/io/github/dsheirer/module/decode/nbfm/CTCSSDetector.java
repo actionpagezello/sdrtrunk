@@ -19,7 +19,7 @@
 
 package io.github.dsheirer.module.decode.nbfm;
 
-import io.github.dsheirer.module.decode.ctcss.CTCSSCode;
+import io.github.dsheirer.module.decode.squelch.ctcss.CTCSSCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

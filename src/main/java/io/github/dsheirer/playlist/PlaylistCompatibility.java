@@ -567,7 +567,7 @@ public class PlaylistCompatibility
             {
                 try
                 {
-                    frequency = io.github.dsheirer.module.decode.ctcss.CTCSSCode.valueOf(value).getFrequency();
+                    frequency = io.github.dsheirer.module.decode.squelch.ctcss.CTCSSCode.valueOf(value).getFrequency();
                 }
                 catch(IllegalArgumentException notForkName)
                 {

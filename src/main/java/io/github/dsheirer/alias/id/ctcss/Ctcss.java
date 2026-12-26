@@ -22,7 +22,7 @@ package io.github.dsheirer.alias.id.ctcss;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import io.github.dsheirer.alias.id.AliasID;
 import io.github.dsheirer.alias.id.AliasIDType;
-import io.github.dsheirer.module.decode.ctcss.CTCSSCode;
+import io.github.dsheirer.module.decode.squelch.ctcss.CTCSSCode;
 
 /**
  * Continuous Tone-Coded Squelch System (CTCSS) tone identifier for alias matching

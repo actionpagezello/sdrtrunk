@@ -19,8 +19,8 @@
 
 package io.github.dsheirer.gui.playlist.radioreference;
 
-import io.github.dsheirer.module.decode.ctcss.CTCSSCode;
-import io.github.dsheirer.module.decode.dcs.DCSCode;
+import io.github.dsheirer.module.decode.squelch.ctcss.CTCSSCode;
+import io.github.dsheirer.module.decode.squelch.dcs.DCSCode;
 import io.github.dsheirer.rrapi.type.Frequency;
 import java.util.Locale;
 import java.util.regex.Matcher;

@@ -17,7 +17,7 @@
  * ****************************************************************************
  */
 
-package io.github.dsheirer.module.decode.ctcss;
+package io.github.dsheirer.module.decode.squelch.ctcss;
 
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.ctcss.CTCSSIdentifier;

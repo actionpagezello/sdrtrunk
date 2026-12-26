@@ -20,9 +20,9 @@
 package io.github.dsheirer.module.decode.nbfm;
 
 import io.github.dsheirer.message.IMessage;
-import io.github.dsheirer.module.decode.dcs.DCSCode;
-import io.github.dsheirer.module.decode.dcs.DCSDecoder;
-import io.github.dsheirer.module.decode.dcs.DCSMessage;
+import io.github.dsheirer.module.decode.squelch.dcs.DCSCode;
+import io.github.dsheirer.module.decode.squelch.dcs.DCSDecoder;
+import io.github.dsheirer.module.decode.squelch.dcs.DCSMessage;
 import io.github.dsheirer.sample.Listener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

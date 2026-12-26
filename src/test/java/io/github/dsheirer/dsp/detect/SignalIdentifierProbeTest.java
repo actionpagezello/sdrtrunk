@@ -19,7 +19,7 @@
 package io.github.dsheirer.dsp.detect;
 
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceTone;
-import io.github.dsheirer.module.decode.ctcss.CTCSSCode;
+import io.github.dsheirer.module.decode.squelch.ctcss.CTCSSCode;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 import java.util.ArrayList;
 import java.util.List;

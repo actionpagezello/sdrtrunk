@@ -22,8 +22,8 @@ package io.github.dsheirer.gui.playlist.radioreference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-import io.github.dsheirer.module.decode.ctcss.CTCSSCode;
-import io.github.dsheirer.module.decode.dcs.DCSCode;
+import io.github.dsheirer.module.decode.squelch.ctcss.CTCSSCode;
+import io.github.dsheirer.module.decode.squelch.dcs.DCSCode;
 import org.junit.jupiter.api.Test;
 
 //AP-fork: the fork's CTCSS codes are named by their two-letter designators, so the tests look them up by frequency

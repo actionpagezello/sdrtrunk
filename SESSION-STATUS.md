@@ -27,14 +27,27 @@
   case of their protocol switch in a different place from upstream's (each case returns, so the order has no
   effect); `NXDNConfigurationEditor` imported `DecodeConfigJMBE` without using it.  All three are now upstream's.
   Shared files that differ from upstream: 161.
-- **Next conflict source, described to Armen and not started:** the fork keeps its tone squelch code in
-  `module/decode/ctcss` and `module/decode/dcs`; upstream's is in `module/decode/squelch/ctcss` and `.../squelch/dcs`.
-  `DCSCode` is the same on both sides apart from the package.  Five files differ from upstream only by that
-  import (`Dcs`, `DcsEditor`, `RadioReferenceTone`, `CTCSSIdentifier`, `DCSIdentifier`).  Moving the fork's
-  classes to upstream's packages needs a before-and-after replay of the tone recordings, not only the tests.
-- **Still on the ap-10 list, not started:** the Gain Check timing test (21,505 and 21,698 ms on the PC against a
-  22,000 ms limit); writing each tuner's gain to the log at start and on change (not approved); the CHANGELOG
-  entry and version come with the last ap-10 commit.
+- **Tidy 2 pushed 12-26 15:27 as `8b8bb86b`** (tree `a4c3fd42859cf3380c8cb5003819b4177c79219b`, Windows tests passed).
+- **Tone squelch code moved to upstream's packages, 12-26 17:10, `logs\ap-10-tone-packages.patch`** (Armen: "yes write
+  the move as planned").  `module/decode/ctcss` -> `module/decode/squelch/ctcss` (`CTCSSAuxDecoder`, `CTCSSCode`,
+  `CTCSSDecoderState`, `CTCSSMessage`) and `module/decode/dcs` -> `module/decode/squelch/dcs` (`DCSCode`, `DCSDecoder`,
+  `DCSDecoderState`, `DCSMessage`, `DCSMessageFilter`).  Twenty other program files and two tests change import
+  lines only; `CandidateFactory`'s two DCS imports sit where upstream has them.  No logic line changed.
+  - Now the same as upstream's: `DCSCode`, `DCSDecoderState`, `DCSMessageFilter` (its copyright year taken), `Dcs`,
+    `DcsEditor`, `RadioReferenceTone`, `CTCSSIdentifier`, `DCSIdentifier`.
+  - Same path as upstream's, still the fork's own, on purpose: `CTCSSCode` (the fork's code names - `TONE_3B` for
+    131.8 Hz, upstream `TONE_1318` - are what playlists store; an older build reading upstream's name would drop the
+    tone filter silently), `DCSDecoder` (upstream's pre-#2425 decoder, which the NBFM gate's `DCSDetector` wraps;
+    upstream's has twice the slope threshold and its own muting), `DCSMessage`, `CTCSSMessage`.  Armen, 12-26: keep
+    the fork's names and detectors.  The fork's `nbfm/CTCSSDetector` and `nbfm/DCSDetector` did not move; upstream's
+    `squelch/ctcss/CTCSSDetector`, `SquelchDecoderConfig`, `SquelchCodeState` and `DCSEncode` are still not in the fork.
+  - Shared files that differ from upstream: 160 (five fewer by imports, four more because the four files above now
+    have an upstream file at the same path).
+  - Checked: full tests 2,529, 0 failed.  Replay before and after through a temporary test (kept outside the repo,
+    `TmpToneReplayTest`): 749 s of Swampscott Police audio (PL 131.8, demodulated from the 12-25 recording) through
+    the CTCSS detector with target 131.8, target 100.0 and all codes, and through `CTCSSAuxDecoder`; a made-up DCS
+    signal (023, 754, inverted 023, 411) through `DCSDecoder` and `DCSDetector`.  6,618 output lines, the same before
+    and after apart from the package in 123 class names.  There is no real DCS recording on hand.
 
 ## 2026-12-26 12:40 - `1.1.0-ap-9` delivered as `logs\ap-1.1.0-ap-9.patch`: upstream sync to `48250402`; ap-8 in the field; overload and gain findings
 

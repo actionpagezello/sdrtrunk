@@ -19,7 +19,7 @@
 
 package io.github.dsheirer.module.analyze;
 
-import io.github.dsheirer.module.decode.ctcss.CTCSSCode;
+import io.github.dsheirer.module.decode.squelch.ctcss.CTCSSCode;
 import io.github.dsheirer.module.decode.nbfm.CTCSSDetector;
 
 /**

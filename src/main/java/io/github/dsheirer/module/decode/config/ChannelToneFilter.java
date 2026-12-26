@@ -21,8 +21,8 @@ package io.github.dsheirer.module.decode.config;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
-import io.github.dsheirer.module.decode.ctcss.CTCSSCode;
-import io.github.dsheirer.module.decode.dcs.DCSCode;
+import io.github.dsheirer.module.decode.squelch.ctcss.CTCSSCode;
+import io.github.dsheirer.module.decode.squelch.dcs.DCSCode;
 
 /**
  * Channel-level tone/code filter configuration. Supports CTCSS, DCS, and P25 NAC filtering.
