@@ -5,6 +5,46 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.1.0-ap-9] - 2026-12-26
+
+Upstream sync to `48250402` (ten commits, #3068 to #3093).  No fork feature is changed.  Builds on 1.1.0-ap-8.
+
+### From upstream
+- **P25 HVD** (Harris High Velocity Data): a decoder, a channel type, a viewer and a Signal Analyzer detector
+  (#3068), the data channel a Harris control channel announces and its content (#3072), and data call events with
+  IP packet details (#3093).  This is data, not voice.
+- **A Harris P25 system that announces an HVD channel now uses one traffic channel for it.**  The control channel
+  announces the HVD frequency all the time, whether or not HVD is on the air, so a traffic channel is started
+  there to find out.  It stops after 5 seconds with nothing decoded and is started again at the next
+  announcement; when HVD is on the air it stays.  **Ignore Data Calls** on the P25 channel turns this off.
+- **EDACS:** Standard and Networked addressing next to Extended Addressing, narrowband (4800 baud) control
+  channels, data calls, an EDACS message viewer and a Signal Analyzer candidate that tells the kinds apart (#3070).
+  The EDACS channel editor has two new settings, **Addressing** and **Control Channel**.  They can't be detected
+  and default to Extended and Wideband, which is what every EDACS channel was before, so existing channels are
+  unchanged.  The fork's call limit and ignore unaliased talkgroups settings follow them in the editor.
+- **OpenSky:** a Signal Analyzer detector (#3076) and a decoder with its channel type, aliases and viewer (#3087).
+- **Signal Analyzer:** an iDEN detector (#3074); P25 traffic channels that carry both Phase 1 and Phase 2
+  transmissions are identified (#3085).
+- **Thinline Radio Core** stream type (#2627): announces each call as it starts so a Thinline Radio server can
+  pick the best copy across sites, then uploads the selected call.  It is a second Thinline type next to
+  "Thinline Radio"; the fork's own stream type, Code 3 Stream, is unchanged.
+- **Windows launch script** (#3091): when the program stops with an error and was started without arguments, the
+  console window now waits for a key press so the error can be read.  Started with any argument (as `--headless`)
+  it does not wait.  A machine that starts SDRTrunk from a script which restarts it after it exits will wait at
+  that prompt.
+
+### Fitting the fork
+- Conflicts were resolved by hand in `DecoderFactory`, `EDACSConfigurationEditor`, `RadioReferenceDecoder`,
+  `EDACSTrafficChannelManager`, `EDACSChannelFilterTest`, the four stream type files (`BroadcastConfiguration`,
+  `BroadcastFactory`, `BroadcastModel`, `BroadcastServerType`), `ChannelProcessingManager`, `ChannelMetadataView`,
+  `P25TrafficChannelManager` and `P25P1DecoderState`.  In each the fork's code and upstream's are both kept.
+- The fork's stream types set their state on the JavaFX thread, so upstream's Thinline Radio Core tests start the
+  toolkit and wait for the state before they check it.
+
+### Gain Check test
+- `GainSweepDecodeTest`'s time limit for a check whose call ends is 22.0 s in place of 21.5 s.  The check itself is
+  unchanged: on the Windows build PC it ran 21,505 ms against the 21,500 ms limit, twice (12-24).
+
 ## [1.1.0-ap-8] - 2026-12-24
 
 Two P25 Phase 1 fixes, each found by measuring baseband recordings.  Builds on 1.1.0-ap-7.  No new upstream commits

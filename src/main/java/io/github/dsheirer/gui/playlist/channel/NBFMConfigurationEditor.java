@@ -1545,7 +1545,7 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
         }
 
         ChannelProcessingManager cpm = getPlaylistManager().getChannelProcessingManager();
-        ProcessingChain chain = cpm.getRunningProcessingChain(channel);
+        ProcessingChain chain = cpm.getProcessingChain(channel);
         if(chain == null)
         {
             return null;

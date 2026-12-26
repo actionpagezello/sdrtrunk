@@ -3,6 +3,77 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-26 12:40 - `1.1.0-ap-9` delivered as `logs\ap-1.1.0-ap-9.patch`: upstream sync to `48250402`; ap-8 in the field; overload and gain findings
+
+- **State:** `ap-1.0` = `51cb8751` on GitHub (1.1.0-ap-8, pushed 12-24 00:45).  ap-8 runs on North Hampton since
+  12-24 07:18 and on Audubon since 12-24 23:37; no errors from it in either log.  Somerville is still on ap-6 with
+  JMBE 3.1.0.  ap-9 is a patch of 12 commits on `51cb8751`, delivered and not yet applied, built or run anywhere.
+- **ap-9 contents:** the Gain Check test limit (22.0 s for 21.5 s in `GainSweepDecodeTest`, queued 12-24); ten
+  upstream commits by `git cherry-pick -x` in order: `522c8430` #3068 P25 HVD decoder, `b212ac70` #3070 EDACS
+  Standard / Networked addressing and narrowband, `33db3234` #3072 HVD channel grants, `00a5e99a` #3074 iDEN
+  detector, `c0d5cdcc` #3076 OpenSky detector, `0f03d5fe` #3085 dual-use P25 traffic channels, `e37387eb` #3087
+  OpenSky decoder, `84b04900` #3091 Windows launch script pause, `224c1d0b` #2627 Thinline Radio Core stream,
+  `48250402` #3093 HVD enhancements; then the version and notes commit.
+- **Conflicts, all resolved keeping both sides:** `DecoderFactory` (imports, the fork's `highPassFilter`, the EDACS
+  copy of trunked voice settings); `EDACSConfigurationEditor` (upstream's Addressing and Control Channel rows are 4
+  and 5, the fork's trunked voice settings start at row 6); `RadioReferenceDecoder` (import);
+  `EDACSTrafficChannelManager` (the fork's `getIgnoreReason`, upstream's `processDataCall` / `endDataCall`);
+  `EDACSChannelFilterTest` (the fork's null filter for analog traffic, upstream's `getChannelFilter(SignalRate)`);
+  `BroadcastConfiguration`, `BroadcastFactory`, `BroadcastServerType`, `BroadcastModel` (Code 3 Stream kept next to
+  `THINLINE_RADIO_CORE`); `ChannelProcessingManager` (the fork's `getProcessingChains`, upstream's health report
+  methods); `ChannelMetadataView` (imports); `P25TrafficChannelManager` (field); `P25P1DecoderState` (imports).
+- **Line endings:** `BroadcastConfiguration`, `BroadcastFactory` and `BroadcastServerType` are CRLF in the fork and
+  LF upstream, so #2627 and #3093 were picked with `-Xignore-space-at-eol`; the three files are still all CRLF.
+- **Fitted in the version commit:** `ThinlineRadioCoreBroadcasterTest` starts the JavaFX toolkit (headless) and
+  waits for queued state changes, because the fork's `AbstractAudioBroadcaster.setBroadcastState` runs on the
+  JavaFX thread; without it 4 of its 6 tests fail with "Toolkit not initialized".  #2627 made
+  `ChannelProcessingManager.getProcessingChain` package private and #3093 made it public again, so the fork's
+  four callers are as they were.
+- **Checked in the workspace:** `./gradlew test` 2,529 tests, 0 failed, 26 skipped (tests that need recordings or
+  a database that is not there); the patch applied to a clean `51cb8751` with `git am --keep-cr --3way`.  The
+  Windows package and its launch script were not built here.
+- **Behaviour to know about, all from upstream:** (1) a Harris P25 control channel that announces an HVD channel
+  makes the traffic channel manager start a traffic channel on it; it stops after 5 s with nothing decoded and is
+  started again at the next announcement, there is no back-off; Ignore Data Calls on the P25 channel turns it
+  off.  No fleet machine has been checked for this.  (2) The Windows launch script waits for a key press after an
+  error when started without arguments.  (3) EDACS channels load as Extended Addressing, Wideband, as before.
+- **Left alone:** the alias editors list EDACS talkgroup and radio formats twice (upstream's block and the
+  fork's); it was so before this sync.
+- **ap-8 in the field, North Hampton 12-24 (ap-7 to 07:18, ap-8 after):** filler frames dropped 6,748 (135 s):
+  Sheriff West 3,115, Sheriff East 2,585, Portsmouth Police 687, Portsmouth Fire 361; header-at-start on the two
+  simulcast channels 94 / 95% before, 99 / 100% after.  Armen has not yet said how it sounds.
+- **Overload, measured 12-25 on Audubon** (RTL-2832/R820T `66061443`, centre 471.5625 MHz, gain 22.9): the "data"
+  on Swampscott Police 472.3375 (PL 131.8) decodes as DMR Connect Plus, colour code 9, and is not on that
+  frequency: it is the OneVoice site 69 control channel on 472.0500, 52 dB over the noise, appearing as a product
+  of the overdriven tuner.  At 22.9 the tuner clipped 2.6 to 8.6% of samples per 5 minutes and a wideband
+  recording showed 4 splashes of 12 or more channels (up to 102) in 28 key-ups; at 19.7 clipping was 0 to 1.3%;
+  at 16.6 and 15.7 none and no splash in 28 and 26 key-ups.  Swampscott short calls: 16 of 22 between 09:00 and
+  10:00, 0 of 5 after 10:30.  Set to 16.6 by hand; the log after that is still to come.  Not proven by the
+  3-to-1 slope: no recording at two gains caught the same kind of splash.
+- **RTL gain labels are nominal:** 22.9 to 16.6 measured 7.0 dB (label 6.3), to 15.7 measured 8.4 dB (7.2).  The
+  R820T table in librtlsdr 1.4.0 steps the LNA and the mixer alternately; the labels are the sums of its steps.
+- **Gain Check on a conventional-only HydraSDR, traced (North Hampton, 12-24 11:28):** the overload history put
+  the ceiling at Linearity 11 (correct); with no steady signal the choice fell to the noise floor rule, which took
+  the lowest setting 3 dB above the tuner's own noise, Linearity 4; Raymond Police then played 0 of its frames
+  until the gain was set to 11 by hand (12-25 21:09), after which 729 of 729.  The Linearity table (the
+  manufacturer's, the same in libhydrasdr 1.1.4 and libairspy) has the LNA at 0 for settings 1 to 7, so a rising
+  noise floor there is the IF stage amplifying the tuner's own noise.  The same happened on Denmark's RF One
+  11-22.  Nothing is changed in the code yet.
+- **Stage test on that HydraSDR, running:** Linearity 11 (LNA 6, mixer 1, IF 10) 00:00 to 07:40 on 12-26: clipping
+  in 4 of 92 five-minute windows, worst 1.4%.  Custom LNA 9 / mixer 0 / IF 8, 07:46 to 11:26: about 10 dB more
+  total gain than 11, clipping in 12 of 45 windows, worst 25%, Raymond 472 of 472.  Custom LNA 9 / mixer 0 / IF 4
+  set about 11:45 for a like-for-like run against 11.
+- **Decided by Armen 12-26:** the manufacturer's gain tables are not rewritten; Gain Check is improved, and the
+  aim is to offer the proven parts to upstream's gain optimizer and remove Gain Check once the optimizer does the
+  job.  Upstream issue #2948 has no reply (Backlog label); the noise floor idea in our comment of 12-17 is to be
+  withdrawn there before any pull request.
+- **Open, in order:** (1) apply, test, build and push ap-9; (2) North Hampton log at LNA 9 / 0 / IF 4 and Audubon
+  log at 16.6; (3) decide the Gain Check change for tuners without a steady signal (ceiling from the overload
+  history, stage order on HydraSDR and Airspy, RSP LNA states in dB from the SDRplay table, tuner gain written to
+  the log at start and on change); (4) the second Audubon RTL `58337120` also clips, up to 2.6%; (5) read #2627
+  for whether its best-copy selection could serve the fleet (voting between sites is on hold since 12-23);
+  (6) tone gate items of 12-24, none approved; (7) Somerville to ap-8 or ap-9 with JMBE 3.3.0.
+
 ## 2026-12-24 01:00 - `1.1.0-ap-8` delivered as `logs\ap-1.1.0-ap-8.patch`: two P25 Phase 1 fixes; Portsmouth, Zello, Hydra measured
 
 - **State:** `ap-1.0` = `0fd75ff9` on GitHub (1.1.0-ap-7 and its notes).  ap-8 is a patch of 3 commits on that,

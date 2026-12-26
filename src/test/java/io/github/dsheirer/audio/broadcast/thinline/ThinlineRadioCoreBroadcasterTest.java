@@ -30,12 +30,48 @@ import io.github.dsheirer.identifier.IdentifierCollection;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import javafx.application.Platform;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class ThinlineRadioCoreBroadcasterTest
 {
     //Nothing listens on port 1, so connecting fails right away without a server
     private static final String UNREACHABLE = "http://127.0.0.1:1";
+
+    /**
+     * AP-fork: the fork's broadcasters set their state on the JavaFX thread (AbstractAudioBroadcaster.setBroadcastState),
+     * so these tests need the JavaFX toolkit.
+     */
+    @BeforeAll
+    static void startToolkit() throws Exception
+    {
+        System.setProperty("glass.platform", "Headless");
+        CompletableFuture<Void> started = new CompletableFuture<>();
+
+        try
+        {
+            Platform.startup(() -> started.complete(null));
+        }
+        catch(IllegalStateException alreadyStarted)
+        {
+            started.complete(null);
+        }
+
+        started.get(10, TimeUnit.SECONDS);
+    }
+
+    /**
+     * AP-fork: waits for the state changes queued on the JavaFX thread to be applied.
+     */
+    private static void waitForStateChanges() throws Exception
+    {
+        CompletableFuture<Void> applied = new CompletableFuture<>();
+        Platform.runLater(() -> applied.complete(null));
+        applied.get(10, TimeUnit.SECONDS);
+    }
 
     private static ThinlineRadioCoreBroadcaster broadcaster(String host, long maximumAgeMs)
     {
@@ -54,12 +90,13 @@ class ThinlineRadioCoreBroadcasterTest
     }
 
     @Test
-    void invalidHostIsAConfigurationError()
+    void invalidHostIsAConfigurationError() throws Exception
     {
         for(String host: List.of("radio.example.com", "http://bad host", "https://", " "))
         {
             ThinlineRadioCoreBroadcaster broadcaster = broadcaster(host, 60_000);
             broadcaster.start();
+            waitForStateChanges(); //AP-fork
             assertEquals(BroadcastState.CONFIGURATION_ERROR, broadcaster.getBroadcastState(), host);
             broadcaster.stop();
         }
