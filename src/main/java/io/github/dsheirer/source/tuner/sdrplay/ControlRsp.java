@@ -55,6 +55,8 @@ public abstract class ControlRsp<T extends RspDevice> implements IControlRsp
     protected RspSampleRate mSampleRate = RspSampleRate.RATE_8_000;
     protected int mLNA;
     protected int mBasebandGainReduction;
+    //AP-fork (ap-10)
+    private volatile RspAgcMode mAppliedAgcMode;
     private DeviceEventListener mDeviceEventListener;
     private SampleListener mSampleListener;
     protected WeakReference<ITunerStatusListener> mGainOverloadReference;
@@ -552,6 +554,18 @@ public abstract class ControlRsp<T extends RspDevice> implements IControlRsp
     public void setAgcMode(RspAgcMode mode) throws RspException
     {
         command("set AGC mode " + mode, device -> device.channel().setAgc(mode.getAgcMode()));
+        mAppliedAgcMode = mode;
+    }
+
+    /**
+     * AP-fork (ap-10): the IF AGC mode that was last applied through setAgcMode(), remembered here so the gain log
+     * doesn't have to ask the device.
+     * @return mode, or null when none has been applied
+     */
+    @Override
+    public RspAgcMode getAppliedAgcMode()
+    {
+        return mAppliedAgcMode;
     }
 
     /**

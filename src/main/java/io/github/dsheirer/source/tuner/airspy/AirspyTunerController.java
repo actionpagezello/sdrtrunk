@@ -707,6 +707,37 @@ public class AirspyTunerController extends TunerController
     }
 
     /**
+     * AP-fork (ap-10): the gain setting for the log, with the stage gains it applies
+     */
+    @Override
+    public String getGainDescription()
+    {
+        return describeGain(mGain, mLNAGain, mMixerGain, mIFGain, mLNAAGC, mMixerAGC);
+    }
+
+    /**
+     * AP-fork (ap-10): describes a gain setting, for example "Linearity 11 (LNA 6, mixer 1, IF 10)" or
+     * "Custom (LNA 9, mixer 0, IF 4)".  A stage on automatic gain control reads "automatic".
+     */
+    static String describeGain(Gain gain, int lna, int mixer, int ifGain, boolean lnaAgc, boolean mixerAgc)
+    {
+        if(gain == null)
+        {
+            return null;
+        }
+
+        String stages = "(LNA " + (lnaAgc ? "automatic" : String.valueOf(lna)) + ", mixer " +
+            (mixerAgc ? "automatic" : String.valueOf(mixer)) + ", IF " + ifGain + ")";
+
+        return switch(gain.getGainMode())
+        {
+            case LINEARITY -> "Linearity " + gain.getValue() + " " + stages;
+            case SENSITIVITY -> "Sensitivity " + gain.getValue() + " " + stages;
+            default -> "Custom " + stages;
+        };
+    }
+
+    /**
      * Current gain: a linearity or sensitivity gain, or CUSTOM when the individual gains are set separately.
      */
     public Gain getGain()

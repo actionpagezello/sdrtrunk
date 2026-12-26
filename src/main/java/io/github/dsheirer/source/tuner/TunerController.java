@@ -1004,6 +1004,24 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
     }
 
     /**
+     * AP-fork (ap-10): the tuner's current gain settings in words, for the log, for example "16.6 dB" or
+     * "Linearity 11 (LNA 6, mixer 1, IF 10)".  Defaults to the current step of the gain ladder.
+     * @return description, or null when the tuner's gain isn't known
+     */
+    public String getGainDescription()
+    {
+        try
+        {
+            GainLadder ladder = getGainLadder();
+            return ladder != null && ladder.getStepCount() > 0 ? ladder.getStepLabel(ladder.getStep()) : null;
+        }
+        catch(RuntimeException e)
+        {
+            return null;
+        }
+    }
+
+    /**
      * Manual gain settings of this tuner as an ordered ladder of steps, for the gain optimizer.
      * @return gain ladder, or null if the tuner doesn't support gain optimization.  Defaults to null.
      */

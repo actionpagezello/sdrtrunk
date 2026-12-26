@@ -103,6 +103,33 @@ public abstract class RspTunerController<I extends IControlRsp> extends TunerCon
     }
 
     /**
+     * AP-fork (ap-10): the gain setting for the log
+     */
+    @Override
+    public String getGainDescription()
+    {
+        try
+        {
+            return describeGain(getControlRsp().getLNA(), getControlRsp().getBasebandGainReduction(),
+                getControlRsp().getAppliedAgcMode());
+        }
+        catch(RuntimeException e)
+        {
+            return null;
+        }
+    }
+
+    /**
+     * AP-fork (ap-10): describes an RSP gain setting.  LNA state 0 is the most gain.
+     * @param agcMode IF AGC mode, or null when it isn't known
+     */
+    static String describeGain(int lna, int gainReduction, RspAgcMode agcMode)
+    {
+        return "LNA state " + lna + ", IF gain reduction " + gainReduction + " dB" +
+            (agcMode != null ? ", IF AGC " + (agcMode == RspAgcMode.ENABLE ? "on" : "off") : "");
+    }
+
+    /**
      * Gain ladder of the LNA states, from the most attenuation (least gain) to LNA state 0 (most gain).  The IF gain
      * reduction and IF AGC mode are left as they are: with IF AGC on, the API holds the ADC level while the LNA state
      * sets the front end noise figure.  The number of LNA states depends on the model and the frequency band, so the

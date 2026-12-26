@@ -48,6 +48,27 @@
     the CTCSS detector with target 131.8, target 100.0 and all codes, and through `CTCSSAuxDecoder`; a made-up DCS
     signal (023, 754, inverted 023, 411) through `DCSDecoder` and `DCSDetector`.  6,618 output lines, the same before
     and after apart from the package in 123 class names.  There is no real DCS recording on hand.
+- **Tone package move pushed 12-26 17:18 as `7307ee0a`** (tree `b0db2ccbd077ef49d7cb11869355a7d45e8b8c28`, Windows tests passed).
+- **Each tuner's gain in the log, 12-26 18:25, `logs\ap-10-gain-log.patch`** (Armen: yes).  Why: the Audubon and
+  North Hampton logs of 12-24 to 12-26 could not say what gain a tuner ran at, and a day's file often has no
+  start-up in it.
+  - `TunerController.getGainDescription()`: the gain ladder's current step by default; own wording in
+    `RTL2832TunerController` (`16.6 dB`, `automatic (tuner AGC)`), `HydraSdrTunerController` and
+    `AirspyTunerController` (`Linearity 11 (LNA 6, mixer 1, IF 10)`, `Custom (LNA 9, mixer 0, IF 4)`),
+    `RspTunerController` (`LNA state 3, IF gain reduction 40 dB, IF AGC off`) and `AirspyHfTunerController`.
+  - `manager/TunerGainLog`, started and stopped by `TunerManager` beside `TunerChannelLog`: every 30 s reads each
+    running tuner's description, logs `Tuner [name] gain: ...` the first time and `gain changed from ... to ...`
+    after, and hands it to the tuner's `TunerSignalMonitor`.  Skipped while a Gain Check is stepping
+    (`isIntensive()`), so only the setting it leaves is logged.  Polling catches every way a gain can change.
+  - `TunerSignalMonitor`: both five-minute lines (DEBUG signal level, WARN overload) now end the reading with
+    `, gain <description>` (before ` - reduce the gain`).  The monitor uses the string it was handed and never
+    asks the tuner from the sample thread.
+  - RSP: `ControlRsp` remembers the IF AGC mode it applied (`getAppliedAgcMode()`, default null in `IControlRsp`);
+    the existing `getAgcMode()` reads the device and is not used by the log.
+  - Tests: 17 new (`TunerGainLogTest`, `RtlGainDescriptionTest`, `HydraSdrGainDescriptionTest`,
+    `AirspyGainDescriptionTest`, `RspGainDescriptionTest`, one in `TunerSignalMonitorTest`); full suite 2,546, 0
+    failed.  Not run against a real tuner: first check on a fleet PC is the `gain:` line within a minute of start.
+  - Log scripts that parse the five-minute lines must allow the new `, gain ...` part.
 
 ## 2026-12-26 12:40 - `1.1.0-ap-9` delivered as `logs\ap-1.1.0-ap-9.patch`: upstream sync to `48250402`; ap-8 in the field; overload and gain findings
 

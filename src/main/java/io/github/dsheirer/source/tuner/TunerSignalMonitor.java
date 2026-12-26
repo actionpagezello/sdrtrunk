@@ -86,6 +86,8 @@ public class TunerSignalMonitor
     private volatile Supplier<String> mStrongestSignal = () -> null;
     //ap-16: keeps the spectrum measurement running for the strongest signal in the last seconds of an overloaded period
     private volatile Runnable mStrongestSignalWarmUp = () -> {};
+    //ap-10: the tuner's gain setting in words, added to each summary so a day's log shows the gain it ran at
+    private volatile String mGainDescription;
     static final long STRONGEST_SIGNAL_WARM_UP_MS = 10_000;
     private volatile boolean mIntensive;
     private long mLastCheck;
@@ -132,6 +134,32 @@ public class TunerSignalMonitor
     {
         mStrongestSignal = strongestSignal != null ? strongestSignal : () -> null;
         mStrongestSignalWarmUp = warmUp != null ? warmUp : () -> {};
+    }
+
+    /**
+     * AP-fork (ap-10): sets the tuner's gain setting in words, which is added to each summary.  Set by the tuner
+     * manager's gain log once a minute, so the summary never asks the tuner itself.
+     * @param gainDescription for example "16.6 dB", or null when unknown
+     */
+    public void setGainDescription(String gainDescription)
+    {
+        mGainDescription = gainDescription;
+    }
+
+    /**
+     * AP-fork (ap-10): the gain setting last set, or null
+     */
+    public String getGainDescription()
+    {
+        return mGainDescription;
+    }
+
+    /**
+     * AP-fork (ap-10): the gain part of a summary: ", gain 16.6 dB", or nothing when the gain isn't known
+     */
+    static String gainSuffix(String gainDescription)
+    {
+        return gainDescription != null && !gainDescription.isEmpty() ? ", gain " + gainDescription : "";
     }
 
     /**
@@ -368,6 +396,7 @@ public class TunerSignalMonitor
                 sb.append(", strongest signal ").append(strongest);
             }
 
+            sb.append(gainSuffix(mGainDescription));
             sb.append(" - reduce the gain (Gain Check in the tuner panel finds a setting)");
             LOG.warn(sb.toString());
         }
@@ -375,7 +404,7 @@ public class TunerSignalMonitor
         {
             LOG.debug("Tuner [" + mTunerName.get() + "] signal level over the last " + minutes + " minutes: " +
                 PERCENT_FORMAT.format(percent) + "% of samples at full scale, peak " +
-                DB_FORMAT.format(toDb(mLogPeak)) + " dBFS");
+                DB_FORMAT.format(toDb(mLogPeak)) + " dBFS" + gainSuffix(mGainDescription));
         }
 
         mLogPeriodStart = now;

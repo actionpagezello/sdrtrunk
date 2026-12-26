@@ -155,6 +155,15 @@ public interface IControlRsp
     int getBasebandGainReduction();
 
     /**
+     * AP-fork (ap-10): the IF AGC mode that was last applied, without asking the device.
+     * @return mode, or null when none has been applied
+     */
+    default RspAgcMode getAppliedAgcMode()
+    {
+        return null;
+    }
+
+    /**
      * Current IF AGC mode setting.
      * @return IF agc mode, or null if the device is not started.
      */

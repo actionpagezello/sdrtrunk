@@ -589,6 +589,16 @@ public class AirspyHfTunerController extends TunerController
     }
 
     /**
+     * AP-fork (ap-10): the gain setting for the log
+     */
+    @Override
+    public String getGainDescription()
+    {
+        return "AGC " + (mAgcEnabled ? "on" : "off") + ", LNA " + (mLnaEnabled ? "on" : "off") + ", attenuation " +
+            mAttenuation;
+    }
+
+    /**
      * Indicates if the Automatic Gain Control (AGC) is enabled.
      * @return enabled state, true or false.
      */

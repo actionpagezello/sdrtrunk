@@ -730,6 +730,31 @@ public class RTL2832TunerController extends TunerController
     }
 
     /**
+     * AP-fork (ap-10): the gain setting for the log
+     */
+    @Override
+    public String getGainDescription()
+    {
+        return describeGain(hasGainControl(), mAgc, mGain);
+    }
+
+    /**
+     * AP-fork (ap-10): describes an RTL gain setting
+     * @param gainControl true when the embedded tuner has manual gain
+     * @param agc true when the embedded tuner's automatic gain control is on
+     * @param gain in tenths of a dB
+     */
+    static String describeGain(boolean gainControl, boolean agc, int gain)
+    {
+        if(!gainControl)
+        {
+            return "set by the tuner (no manual gain)";
+        }
+
+        return agc ? "automatic (tuner AGC)" : String.format(java.util.Locale.US, "%.1f dB", gain / 10.0);
+    }
+
+    /**
      * Gain ladder of the embedded tuner's supported gains, or null when the tuner doesn't support manual gain.
      */
     @Override

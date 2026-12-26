@@ -182,4 +182,15 @@ public class TunerSignalMonitorTest
         assertFalse(TunerSignalMonitor.isConverterClipping(0.0));
         assertFalse(TunerSignalMonitor.isConverterClipping(Double.NaN));
     }
+
+    /**
+     * ap-10: the five-minute summary carries the gain setting when it is known
+     */
+    @Test
+    public void theSummaryCarriesTheGainWhenItIsKnown()
+    {
+        assertEquals(", gain 16.6 dB", TunerSignalMonitor.gainSuffix("16.6 dB"));
+        assertEquals("", TunerSignalMonitor.gainSuffix(null));
+        assertEquals("", TunerSignalMonitor.gainSuffix(""));
+    }
 }

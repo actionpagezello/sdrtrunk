@@ -92,6 +92,8 @@ public class TunerManager implements IDiscoveredTunerStatusListener, ChannelSour
     //AP-fork (ap-16): logs the channels each tuner carries
     private final TunerChannelLog mTunerChannelLog = new TunerChannelLog(this::getRunningTuners,
         () -> mChannelProcessingManager);
+    //AP-fork (ap-10): logs each tuner's gain setting at start and when it changes
+    private final TunerGainLog mTunerGainLog = new TunerGainLog(this::getRunningTuners);
     private volatile Predicate<Channel> mChannelInPlaylist = channel -> true;
 
     /**
@@ -182,6 +184,7 @@ public class TunerManager implements IDiscoveredTunerStatusListener, ChannelSour
         discoverRecordingTuners();
         discoverNetworkTuners();
         mTunerChannelLog.start();
+        mTunerGainLog.start();
     }
 
     /**
@@ -211,6 +214,7 @@ public class TunerManager implements IDiscoveredTunerStatusListener, ChannelSour
         mHotplugEventSupport.stop();
         mRspRecoveryMonitor.stop();
         mTunerChannelLog.stop();
+        mTunerGainLog.stop();
 
         //Stop all tuners
         mDiscoveredTunerModel.releaseDiscoveredTuners();
