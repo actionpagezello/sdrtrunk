@@ -5,6 +5,38 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.1.0-ap-10] - 2026-12-26
+
+The tuner's gain in the log, and the fork brought closer to upstream.  Builds on 1.1.0-ap-9.
+
+### Added
+- **Each tuner's gain setting is written to the log.**  About 30 seconds after a tuner starts
+  (`Tuner [RTL-2832/R820T 66061443] gain: 16.6 dB`), whenever the setting changes (`gain changed from 16.6 dB to
+  15.7 dB`), and at the end of the five-minute signal level and overload lines (`..., gain 16.6 dB`).  A change is
+  logged however it was made: in the tuner panel, by the Gain Check or from the saved settings.  Nothing is logged
+  while a Gain Check steps through the settings; the setting it leaves is.
+  - RTL: the gain in dB, or automatic.
+  - HydraSDR and Airspy: the setting with its stages, `Linearity 11 (LNA 6, mixer 1, IF 10)` or
+    `Custom (LNA 9, mixer 0, IF 4)`.
+  - SDRplay RSP: `LNA state 3, IF gain reduction 40 dB, IF AGC off`.
+  - Other tuners: their gain step as the tuner panel shows it.
+
+  Why: the Audubon and North Hampton logs of 12-24 to 12-26 could not say what gain a tuner had run at, and a
+  day's log file often has no start-up in it.
+
+### Closer to upstream (no change in behaviour)
+- The EDACS alias formats are listed once in the radio ID and talkgroup editors; four editor files are upstream's.
+- Nine files that had Windows line endings where upstream's have Unix ones now match upstream's.
+- `RadioFormat`, `TalkgroupFormat` and `NXDNConfigurationEditor` are upstream's.
+- The CTCSS and DCS code is in upstream's folders (`module/decode/squelch/ctcss` and `.../squelch/dcs`).  Eight
+  files became the same as upstream's.  The fork's tone detectors, its CTCSS code names (the ones playlists store)
+  and the NBFM tone gate are unchanged: 749 seconds of Swampscott Police audio and a made-up DCS signal gave the
+  same detector output before and after the move.
+
+### Tests
+- The Gain Check timing test's limit is 23.0 s, midway between the 21.2 s the check takes by design and the 24.0 s
+  it would take with the fault the test looks for.  It was 22.0 s, which left the Windows build PC 0.3 s.
+
 ## [1.1.0-ap-9] - 2026-12-26
 
 Upstream sync to `48250402` (ten commits, #3068 to #3093).  No fork feature is changed.  Builds on 1.1.0-ap-8.

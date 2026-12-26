@@ -3,6 +3,36 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-26 18:55 - `1.1.0-ap-10` delivered as `logs\ap-1.1.0-ap-10.patch`: version and notes; gain trials running
+
+- **State:** `ap-1.0` = `f5d1fae2` on GitHub (tree `22a69e34d9b21bc19f2a0c077b0174a65bb827eb`): ap-9 plus the seven
+  ap-10 commits listed in the entry below, each applied, tested on the Windows PC and pushed on 12-26.  This patch
+  is one commit on top: `projectVersion=1.1.0-ap-10`, the CHANGELOG entry and this entry.  Delivered and not yet
+  applied; no ap-10 zip exists yet.  ap-9 was built but never installed on a machine.
+- **ap-10 in one line each:** EDACS alias formats listed once; line endings as upstream's; `RadioFormat`,
+  `TalkgroupFormat`, `NXDNConfigurationEditor` as upstream's; tone squelch code in upstream's packages; tuner gain
+  in the log; Gain Check timing test limit 23.0 s.  Only the gain log is visible at a site.
+- **First check of ap-10 on a machine:** a `Tuner [...] gain: ...` line for every tuner within a minute of start,
+  and `, gain ...` at the end of the five-minute `TunerSignalMonitor` lines.  The gain log has not run against a
+  real tuner.  Turn on Ignore Data Calls on P25 trunked channels first (ap-9's HVD traffic channel).
+- **Trials running, logs wanted 12-27 evening:**
+  - Audubon RTL `66061443` at 15.7 since 12-26 17:47 (was 16.6 since 12-25).  Compare with 12-26 at 16.6: 43% of
+    five-minute windows with any clipping, 14% over 1%, worst 15.5%; Swampscott Police 117 calls, 27 under 1 s,
+    all 27 in clipped windows; and per-channel call counts for a weak channel losing traffic.  At 22.9 (12-24):
+    94% of windows clipped, 77% over 1%, worst 34.3%; Swampscott 913 calls, 330 under 1 s.  The second RTL
+    `58337120` is also at 16.6 and barely improved (16% of windows over 1%).
+  - North Hampton HydraSDR at Custom LNA 9 / mixer 0 / IF 4 since 12-26 11:32: 0 of 70 windows clipped, typical
+    peak -14.1 dBFS (setting 11: 4 of 92, -15.2; LNA 9 / IF 8: 11 of 45, worst 25.1%, -5.0), Raymond Police 1,960
+    voice LDUs played and none dropped.  Afternoon only: a morning (07:00-11:30) is needed to compare with 11.
+- **Corrections of 12-26:** 16.6 at Audubon is not clean over a day (the 12-25 claim came from a few minutes of
+  recording); its setting survived the restart, there is no start-up bug.  Judge a gain setting on a full day of
+  five-minute lines.
+- **On hold until those logs:** any change to Gain Check itself (highest setting that clears the overload when no
+  steady signal; lowering HydraSDR/Airspy by the IF stage first; declining on thin evidence), then the follow-up
+  on upstream #2948 and PRs to upstream's gain optimizer.
+- **Differences from upstream master `48250402`:** 160 shared files, all real fork features or the four tone files
+  kept on purpose (`CTCSSCode`, `DCSDecoder`, `DCSMessage`, `CTCSSMessage`).
+
 ## 2026-12-26 15:10 - ap-9 pushed as `b09f02d6`; first two tidy commits toward ap-10 delivered as `logs\ap-10-tidy-1.patch`
 
 - **State:** `ap-1.0` = `b09f02d6` on GitHub: 1.1.0-ap-9, applied 12-26 12:52, with `ap-1.1.0-ap-9a.patch` (the talker
