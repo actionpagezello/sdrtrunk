@@ -22,6 +22,16 @@
   of `P25TrafficChannelManager` removed.  Checked byte for byte: nothing else changes.  `gradlew.bat` is CRLF
   upstream too and is left.  24 fork-only files with CRLF have no upstream copy and are left.
 - **Result:** the fork differs from upstream master `48250402` in 164 shared files, down from 169.
+- **Pushed 12-26 14:57 as `80df692d`** (tree `5803f46be56bad5119e31bde06e9ba054fb9d20c`, Windows tests passed).
+- **Three more leftovers, 12-26 15:15, `logs\ap-10-tidy-2.patch`:** `RadioFormat` and `TalkgroupFormat` had the EDACS
+  case of their protocol switch in a different place from upstream's (each case returns, so the order has no
+  effect); `NXDNConfigurationEditor` imported `DecodeConfigJMBE` without using it.  All three are now upstream's.
+  Shared files that differ from upstream: 161.
+- **Next conflict source, described to Armen and not started:** the fork keeps its tone squelch code in
+  `module/decode/ctcss` and `module/decode/dcs`; upstream's is in `module/decode/squelch/ctcss` and `.../squelch/dcs`.
+  `DCSCode` is the same on both sides apart from the package.  Five files differ from upstream only by that
+  import (`Dcs`, `DcsEditor`, `RadioReferenceTone`, `CTCSSIdentifier`, `DCSIdentifier`).  Moving the fork's
+  classes to upstream's packages needs a before-and-after replay of the tone recordings, not only the tests.
 - **Still on the ap-10 list, not started:** the Gain Check timing test (21,505 and 21,698 ms on the PC against a
   22,000 ms limit); writing each tuner's gain to the log at start and on change (not approved); the CHANGELOG
   entry and version come with the last ap-10 commit.

@@ -141,6 +141,8 @@ public enum TalkgroupFormat
                 return AM;
             case APCO25:
                 return APCO25;
+            case EDACS:
+                return EDACS;
             case FLEETSYNC:
                 return FLEETSYNC;
             case LTR:
@@ -160,8 +162,6 @@ public enum TalkgroupFormat
                 return OPENSKY;
             case PASSPORT:
                 return PASSPORT;
-            case EDACS:
-                return EDACS;
             case DPMR:
                 return DPMR;
             case TETRA:

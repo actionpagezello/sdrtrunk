@@ -154,6 +154,8 @@ public enum RadioFormat
                 return APCO25;
             case DMR:
                 return DMR;
+            case EDACS:
+                return EDACS;
             case FLEX:
                 return FLEX;
             case MDC1200:
@@ -166,8 +168,6 @@ public enum RadioFormat
                 return OPENSKY;
             case PASSPORT:
                 return PASSPORT;
-            case EDACS:
-                return EDACS;
             case POCSAG:
                 return POCSAG;
             case TETRA:
