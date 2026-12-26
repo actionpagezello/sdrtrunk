@@ -69,6 +69,13 @@
     `AirspyGainDescriptionTest`, `RspGainDescriptionTest`, one in `TunerSignalMonitorTest`); full suite 2,546, 0
     failed.  Not run against a real tuner: first check on a fleet PC is the `gain:` line within a minute of start.
   - Log scripts that parse the five-minute lines must allow the new `, gain ...` part.
+- **Gain log pushed 12-26 18:17 as `6e7c1dad`** (tree `3d2a27bfdd5f011f8409d7dbd33cdafe51410b78`, Windows tests passed).
+- **Gain Check timing test limit 22.0 s -> 23.0 s, 12-26 18:30, `logs\ap-10-test-limit.patch`** (Armen: "fix the test
+  limit").  Test only; Gain Check itself is unchanged and its redesign still waits for the North Hampton and
+  Audubon logs.  Phases timed three times in the workspace, within 50 ms of each other: 1.5 s finding the channels
+  to count, three counted settings of 4.5 s, two uncounted of 3.0 s, 0.2 s around the check = 21.3 s (21.2 by
+  design).  The Windows PC measures 21.5 to 21.7 because each 100 ms wait overshoots.  With the call still counted
+  the test would take 24.0 s, so the limit sits midway.  Nothing in Gain Check is slow.
 
 ## 2026-12-26 12:40 - `1.1.0-ap-9` delivered as `logs\ap-1.1.0-ap-9.patch`: upstream sync to `48250402`; ap-8 in the field; overload and gain findings
 
