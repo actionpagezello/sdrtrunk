@@ -3,6 +3,49 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-27 18:00 - END OF SESSION.  `1.1.0-ap-13` built and pushed, running on Denmark and North Hampton.  Start the next session here.
+
+- **State:** `ap-1.0` = `85301fec` on GitHub (1.1.0-ap-13, tree `ae7ca02c57fee0b4bb999d1468234cab4bdb1130`),
+  applied, tested on the Windows PC, zip built 17:32 in `sdrtrunk-ap-versions\v1.1.0-ap-13`.  This entry is a
+  notes-only commit on top (`logs\ap-13-docs.patch`).  The fork is level with upstream master `ed2c18fb`
+  (checked 12-27 17:28).  Shared files that differ from upstream: 187 with tests, 163 under `src/main`.
+- **Builds of 12-27:** ap-10 pushed 08:10 (tuner gain in the log).  ap-11: Gain Check no lower than the overload
+  needs.  ap-12: a transmission during the check no longer pushes the ceiling down; full decoding no longer
+  lowers a gain that measures better; upstream sync `48250402..ed2c18fb` (16 commits; #2884, the fork's own
+  Type II noise reduction, was merged upstream that morning and adds nothing here).  ap-13: a trace of overload
+  (under 0.1% of samples, peak at or below 2.0 dBFS) keeps the setting; "needs at least"; thin history is said;
+  the lowest setting is told so.
+- **Where each machine is:** Denmark on ap-13 since about 17:34 (ap-11 from 09:49, ap-10 10:41 to 11:41 for
+  comparison, ap-12 from 16:09).  North Hampton on ap-13 since about 17:37 (ap-10 before).  Audubon on ap-10.
+  Somerville still on ap-6 with JMBE 3.1.0 as far as known.  The rest not moved this session; Armen will move
+  other systems after the Denmark test.
+- **Denmark settings at the end:** HydraSDR 35933AC7 Linearity 9 (was 15 in the morning, then 13, 10); clean at
+  9 (0 of 11 five minute periods).  HydraSDR 356539C7 Linearity 8, never clipped, carries Denmark Control and
+  Waterboro Control.  RTL 24711130 0.0 dB (Woodstock Control).  RTL 97350833 0.0 dB at 172.83 MHz (Cornish
+  Control): clips in every period from 173.7444 MHz, 54 dB above the noise, which Armen needs for MSCommNet; an
+  attenuator may follow.  RTL 43819678 3.7 dB.
+- **Proven on a real tuner:** part 1 (Denmark 10:31: 13 where the ap-10 logic gives 4) and the decoding fix
+  (Denmark 16:57 on ap-12: keep 8).  **Not yet run on a real tuner:** the noise floor ceiling fix (no overload
+  since) and everything in ap-13.  First thing to read next session: Gain Check runs on Denmark under ap-13,
+  taken 30 minutes or more after its start - RTL 97350833 should be told it is at the lowest gain; 356539C7
+  keep 8; 35933AC7 stay at 9.
+- **North Hampton:** its working HydraSDR is on Custom gain (LNA 9, mixer 0, IF 4; 0 of 240 periods clipped on
+  ap-10), and Gain Check does not run in Custom mode.  Read its log for a clean start after the sync (two
+  HydraSDR files changed upstream, #2981) and for P25 audio as before.
+- **Open, in the order I would take them:** (1) a tuner with no clean setting - the two RTLs at Audubon are under
+  0.1% about half the time and a check in a bad half hour still steps them down; idea: watch the noise floor
+  continuously, or remember how the previous setting did; not started, not asked for.  Until then no Gain Check
+  on those two.  (2) The 5 minute log line still ends "reduce the gain" for a trace.  (3) Upstream: a short
+  correction on #2948 withdrawing the noise floor idea, text for Armen to approve; then PRs to upstream's gain
+  optimizer; removing the fork's Gain Check is the long-term goal.  (4) Part 3 of the 12-27 plan (HydraSDR /
+  Airspy first stage up, last stage down) - Denmark's Linearity 13 is LNA 9 / mixer 0, 10 is LNA 5 / mixer 0, 9
+  is LNA 3 / mixer 0; not started.  (5) Fleet rollout of ap-13; set Ignore Data Calls on P25 trunked channels
+  first where a traffic channel for Harris data is not wanted.
+- **Waiting on others:** Dennis on #2861 (Hover Listen), #2771 (Mute/Unmute), #2948; Antwan at Zello Support.
+- **Not looked at:** Audubon's two "No Tuner Available" channels (Wilmington Fire 154.2875, Atlantic Amb 4
+  152.2850); North Hampton's second HydraSDR at Linearity 14 with no channels; whether a fork change made the
+  FADE label appear more often; the options PR to upstream; #2627 best-copy.
+
 ## 2026-12-27 17:35 - `1.1.0-ap-13` delivered as `logs\ap-1.1.0-ap-13.patch`: version and notes
 
 - **State:** `ap-1.0` = `fe0f8f1c` on GitHub (ap-12 plus Gain Check part 2 of the entry below, applied, tested on
