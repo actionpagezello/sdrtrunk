@@ -41,11 +41,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests for automatically adding talker aliases to an alias list.  When the JavaFX toolkit isn't running, the alias model
- * updates run on the calling thread.
- *
- * AP-fork: when another test class in the same run has started the toolkit, the updates are queued on the JavaFX
- * thread instead, so each decode waits for them.  Without that these tests pass or fail by the order of the classes.
+ * Tests for automatically adding talker aliases to an alias list.  When the JavaFX toolkit isn't running, the alias
+ * model updates run on the calling thread.  Other tests in the same JVM may start the toolkit, so each decode waits for
+ * any alias model updates queued on the JavaFX thread.
  */
 public class TalkerAliasAutoAdderTest
 {
@@ -66,32 +64,32 @@ public class TalkerAliasAutoAdderTest
     private void decode(RadioIdentifier radio, String alias)
     {
         mManager.update(radio, P25TalkerAliasIdentifier.create(alias));
-        waitForAliasModelUpdates();
+        waitForFxThread();
     }
 
     /**
-     * AP-fork: waits for updates queued on the JavaFX thread.  Does nothing when the toolkit isn't running.
+     * Waits for tasks already queued on the JavaFX thread, when the JavaFX toolkit is running.
      */
-    private static void waitForAliasModelUpdates()
+    private static void waitForFxThread()
     {
-        CompletableFuture<Void> applied = new CompletableFuture<>();
+        CompletableFuture<Void> done = new CompletableFuture<>();
 
         try
         {
-            Platform.runLater(() -> applied.complete(null));
+            Platform.runLater(() -> done.complete(null));
         }
-        catch(IllegalStateException toolkitNotRunning)
+        catch(IllegalStateException ise)
         {
-            return;
+            return; //The toolkit isn't running, so the updates ran on this thread
         }
 
         try
         {
-            applied.get(10, TimeUnit.SECONDS);
+            done.get(10, TimeUnit.SECONDS);
         }
         catch(Exception e)
         {
-            throw new IllegalStateException("Alias model updates were not applied on the JavaFX thread", e);
+            throw new IllegalStateException("Timed out waiting for the JavaFX thread", e);
         }
     }
 
