@@ -935,7 +935,8 @@ public class GainSweep
      * ap-18/ap-19: how much more gain (negative: less) a setting has than another, estimated from the check's own
      * measurements when the settings have no dB values (RSP LNA states, Airspy/HydraSDR steps).  In order of
      * preference: the steady signals' own level (both settings), the peak, the noise floor.  Used for how far down an
-     * overload needs to go.
+     * overload needs to go.  1.1.0-ap-12: the noise floor also when the peaks moved against the gain
+     * (isPeakAgainstGain).
      * @return estimated dB, or NaN when neither setting has a usable measurement
      */
     static double estimatedGainAbove(List<StepResult> results, StepResult own, StepResult result)
@@ -961,10 +962,52 @@ public class GainSweep
 
         if(hasPeak(own) && hasPeak(result))
         {
-            return result.peakDbfs() - own.peakDbfs();
+            if(!isPeakAgainstGain(own, result))
+            {
+                return result.peakDbfs() - own.peakDbfs();
+            }
+
+            //1.1.0-ap-12: the noise floor of a setting that overloaded during the check isn't a measure of its gain
+            if(own.isOverloaded() || result.isOverloaded())
+            {
+                return Double.NaN;
+            }
         }
 
         return result.noiseFloorDb() - own.noiseFloorDb();
+    }
+
+    /**
+     * 1.1.0-ap-12: true when the peaks of the two settings moved against the gain: the lower setting's peak is no
+     * lower.  Less gain can't raise a peak, so a stronger transmission was on the air while one setting was measured
+     * than during the other, and the peaks can't be compared.  The noise floor, which a transmission on one channel
+     * barely moves, is compared instead.
+     *
+     * Denmark 2026-12-27, HydraSDR RF One 35933AC7 at Linearity 13, overloading in every 5 minute period: a
+     * transmitter 59 dB above the noise keyed up while 8 to 12 were measured (peak -11.8 dBFS at 8, -3.9 at 10, 0.6
+     * and 84% of samples at full scale at 12) and was off at 13 (-15.4).  The overload needed 7.9 dB less gain.  8
+     * to 12 all read louder than 13 and were passed over, so the first setting found far enough down was 7.  By the
+     * noise floor 10 is 9.1 dB below 13, and with that transmitter on the air 10 peaked 3.9 dB below full scale.
+     */
+    static boolean isPeakAgainstGain(StepResult own, StepResult result)
+    {
+        if(!hasPeak(own) || !hasPeak(result) || own.index() == result.index())
+        {
+            return false;
+        }
+
+        double byPeak = result.peakDbfs() - own.peakDbfs();
+        return result.index() < own.index() ? byPeak >= 0.0 : byPeak <= 0.0;
+    }
+
+    /**
+     * 1.1.0-ap-12: true when estimatedGainAbove compares the two settings by their noise floor because their peaks
+     * can't be compared (isPeakAgainstGain)
+     */
+    static boolean isEstimatedByNoiseFloor(List<StepResult> results, StepResult own, StepResult result)
+    {
+        return Double.isNaN(gainDb(own.label())) && isMeasured(own) && isMeasured(result) &&
+            !sameSteadySignals(results, own, result) && isPeakAgainstGain(own, result);
     }
 
     /**
@@ -1528,6 +1571,13 @@ public class GainSweep
                         minimumNote = "the history's peak (" + String.format("%.1f", peak) + " dBFS) needs about " +
                             String.format("%.1f", needed) + " dB less gain, and " + reachStep.label() + " is about " +
                             String.format("%.1f", reachDb) + " dB below your setting";
+
+                        //1.1.0-ap-12
+                        if(isEstimatedByNoiseFloor(results, own, reachStep))
+                        {
+                            minimumNote += " by its noise floor - a stronger transmission was on the air while it " +
+                                "was measured, so its peak can't be compared";
+                        }
                     }
                 }
 

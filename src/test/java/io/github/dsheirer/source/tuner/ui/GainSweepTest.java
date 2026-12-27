@@ -722,4 +722,93 @@ public class GainSweepTest
         assertFalse(recommendation.explanation().contains("as far down as the overload needs"),
             recommendation.explanation());
     }
+
+    /**
+     * Denmark 2026-12-27 13:08, 1.1.0-ap-11, HydraSDR RF One 36B463DC-35933AC7 at Linearity 13, no control channel.
+     * A transmitter about 59 dB above the noise was on the air while 8 to 12 were measured and off from 13 up.
+     */
+    private static final Object[][] DENMARK_RF_ONE_1308 = {
+        {"1", -88.6, 10.5, -47.5, 0.0, 0.3}, {"2", -87.4, 13.1, -46.6, 0.0, 0.5}, {"3", -85.5, 16.1, -44.3, 0.0, 0.4},
+        {"4", -83.2, 16.5, -42.5, 0.0, 0.1}, {"5", -80.6, 14.8, -40.1, 0.0, 2.7}, {"6", -77.6, 14.3, -38.7, 0.0, 0.2},
+        {"7", -74.1, 16.7, -34.0, 0.0, 2.6}, {"8", -73.4, 53.4, -11.8, 0.0, 5.1}, {"9", -72.2, 58.3, -7.7, 0.0, 0.2},
+        {"10", -69.8, 59.7, -3.9, 0.0, 0.2}, {"11", -66.8, 60.7, 0.1, 0.503, 0.2},
+        {"12", -63.5, 59.2, 0.6, 83.658, 0.3}, {"13", -60.7, 23.1, -15.4, 0.0, 2.0},
+        {"14", -56.4, 28.2, -10.3, 0.0, 0.5}, {"15", -52.1, 28.4, -4.9, 0.0, 0.7}, {"16", -49.0, 23.1, -4.7, 0.0, 1.7},
+        {"17", -45.3, 27.4, 0.4, 0.0, 1.4}, {"18", -41.3, 27.7, 2.7, 0.101, 0.3}, {"19", -37.3, 27.5, 4.8, 8.489, 0.2},
+        {"20", -30.8, 26.5, 5.5, 97.233, 10.5}, {"21", -29.3, 23.9, 7.2, 92.970, 15.2},
+        {"22", -38.4, 33.0, 5.6, 97.689, 7.5}};
+
+    /**
+     * Denmark 2026-12-27 11:32, 1.1.0-ap-10, the same tuner at Linearity 13.  The transmitter was on the air while 5
+     * and 8 to 10 were measured.
+     */
+    private static final Object[][] DENMARK_RF_ONE_1132 = {
+        {"1", -88.5, 11.5, -48.4, 0.0, 0.0}, {"2", -87.4, 13.0, -47.9, 0.0, 0.3}, {"3", -85.4, 16.3, -44.9, 0.0, 1.3},
+        {"4", -83.3, 16.3, -43.0, 0.0, 1.4}, {"5", -80.5, 47.2, -23.8, 0.0, 13.3}, {"6", -77.6, 17.4, -37.8, 0.0, 0.4},
+        {"7", -74.0, 19.3, -33.2, 0.0, 0.2}, {"8", -73.3, 53.2, -12.0, 0.0, 5.3}, {"9", -72.0, 57.5, -7.8, 0.0, 0.8},
+        {"10", -69.9, 57.7, -4.1, 0.0, 4.3}, {"11", -67.1, 27.8, -20.3, 0.0, 0.5}, {"12", -63.3, 28.1, -16.8, 0.0, 0.7},
+        {"13", -60.6, 28.2, -13.7, 0.0, 0.5}, {"14", -56.4, 28.3, -8.6, 0.0, 0.0}, {"15", -52.2, 29.0, -4.0, 0.0, 0.2},
+        {"16", -48.4, 26.9, -1.7, 0.0, 1.8}, {"17", -45.2, 28.4, 1.5, 0.009, 0.5},
+        {"18", -42.2, 37.4, 6.6, 90.631, 6.2}, {"19", -34.4, 26.5, 6.6, 56.630, 2.0},
+        {"20", -32.4, 25.1, 6.5, 69.743, 3.2}, {"21", -40.6, 36.6, 6.4, 69.341, 0.0},
+        {"22", -31.1, 24.5, 6.5, 82.507, 9.2}};
+
+    /**
+     * Denmark 2026-12-27 10:31, 1.1.0-ap-11, the same tuner at Linearity 15.  No strong transmission during the check.
+     */
+    private static final Object[][] DENMARK_RF_ONE_1031 = {
+        {"1", -88.5, 11.8, -48.6, 0.0, 0.8}, {"2", -87.4, 13.0, -47.9, 0.0, 0.6}, {"3", -85.5, 13.8, -45.6, 0.0, 3.5},
+        {"4", -83.3, 17.5, -43.7, 0.0, 0.4}, {"5", -80.6, 17.5, -40.5, 0.0, 0.3}, {"6", -77.6, 18.1, -37.6, 0.0, 0.9},
+        {"7", -74.3, 19.4, -33.2, 0.0, 0.1}, {"8", -73.5, 22.8, -31.6, 0.0, 0.6}, {"9", -72.4, 25.1, -28.8, 0.0, 0.1},
+        {"10", -70.3, 26.7, -24.0, 0.0, 0.7}, {"11", -67.2, 28.2, -20.4, 0.0, 0.2}, {"12", -63.6, 22.3, -18.5, 0.0, 4.6},
+        {"13", -60.9, 22.4, -15.5, 0.0, 8.6}, {"14", -56.4, 28.8, -9.5, 0.0, 0.4}, {"15", -52.0, 28.8, -5.1, 0.0, 0.6},
+        {"16", -48.6, 28.9, -0.3, 0.0, 0.2}, {"17", -45.3, 28.6, 2.0, 0.002, 0.3},
+        {"18", -34.7, 22.5, 5.2, 11.322, 0.6}, {"19", -33.2, 27.9, 6.3, 62.102, 6.0},
+        {"20", -37.5, 32.9, 6.6, 64.917, 2.1}, {"21", -30.8, 23.9, 6.9, 87.414, 8.6},
+        {"22", -37.2, 31.6, 6.5, 77.390, 0.4}};
+
+    @Test
+    public void denmarkRfOneTransmitterDuringTheCheckDoesNotPushTheCeilingDown()
+    {
+        //4.9 dBFS + 3 dB of headroom: 7.9 dB less.  8 to 12 read louder than 13; by the noise floor 10 is 9.1 dB down
+        GainSweep.Recommendation recommendation = GainSweep.recommend(sweep(DENMARK_RF_ONE_1308), 12,
+            history(30, 6.494, 4.9, 0));
+        assertEquals("10", DENMARK_RF_ONE_1308[recommendation.index()][0], recommendation.explanation());
+        assertTrue(recommendation.explanation().contains("10 is about 9.1 dB below your setting by its noise floor"),
+            recommendation.explanation());
+    }
+
+    @Test
+    public void denmarkRfOneTransmitterDuringAnEarlierCheck()
+    {
+        //5.2 dBFS + 3 dB: 8.2 dB less.  12 and 11 are 3.1 and 6.6 dB down by their peaks; 10 is 9.3 by its noise floor
+        GainSweep.Recommendation recommendation = GainSweep.recommend(sweep(DENMARK_RF_ONE_1132), 12,
+            history(29, 10.0, 5.2, 0));
+        assertEquals("10", DENMARK_RF_ONE_1132[recommendation.index()][0], recommendation.explanation());
+    }
+
+    @Test
+    public void denmarkRfOneQuietCheckIsEstimatedByItsPeaksAsBefore()
+    {
+        GainSweep.Recommendation recommendation = GainSweep.recommend(sweep(DENMARK_RF_ONE_1031), 14,
+            history(30, 19.583, 6.4, 0));
+        assertEquals("13", DENMARK_RF_ONE_1031[recommendation.index()][0], recommendation.explanation());
+        assertTrue(recommendation.explanation().contains("13 is about 10.4 dB below your setting)"),
+            recommendation.explanation());
+    }
+
+    @Test
+    public void peakAgainstGainIsRecognisedBothWays()
+    {
+        List<GainSweep.StepResult> results = sweep(DENMARK_RF_ONE_1308);
+        GainSweep.StepResult own = results.get(12);
+        assertTrue(GainSweep.isPeakAgainstGain(own, results.get(9)));
+        assertFalse(GainSweep.isPeakAgainstGain(own, results.get(6)));
+        assertFalse(GainSweep.isPeakAgainstGain(own, results.get(13)));
+        assertFalse(GainSweep.isPeakAgainstGain(own, own));
+        //a setting that overloaded during the check has no usable noise floor: not estimated
+        assertTrue(Double.isNaN(GainSweep.estimatedGainAbove(results, own, results.get(11))));
+        assertEquals(-9.1, GainSweep.estimatedGainAbove(results, own, results.get(9)), 0.05);
+        assertEquals(-18.6, GainSweep.estimatedGainAbove(results, own, results.get(6)), 0.05);
+    }
 }

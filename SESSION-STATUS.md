@@ -3,6 +3,32 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-27 13:50 - Denmark on ap-11; Gain Check ceiling fix delivered as `logs\ap-12-gain-ceiling-noise.patch`
+
+- **State:** `ap-1.0` = `464c7081` on GitHub (1.1.0-ap-11, tree `ff451f13c89d97c77695d4434d7185358298febe`), zip built.
+  This patch is one commit on top, toward ap-12; the version is not bumped.  Delivered, not yet applied.
+- **Denmark, 12-27 (ap-11, then ap-10 from 10:41, ap-11 again from 11:41):** HydraSDR 35933AC7 has no control
+  channel and overloads in bursts.  At Linearity 15 all 8 five minute periods clipped (8.5% to 35.7% of samples at
+  full scale); at 13, all 26 (typically 7%).  Checks: at 15 with 30 minutes of history ap-11 said 13 (the ap-10
+  logic on the same sweep: 4); at 15 just after a restart ap-10 said keep 15 (no history); at 13 ap-10 said 4 and
+  ap-11 said 7.  Armen set it to 10 at about 13:25.  HydraSDR 356539C7 (Denmark Control, Waterboro Control) at 8:
+  0 of 26 periods clipped; both versions said 4.  RTL 24711130 (Woodstock Control) at 0.0 dB: keep.
+- **Fault fixed here:** how far down a setting is was taken from the peaks of the two sweep steps.  A transmitter
+  59 dB above the noise was on the air while 8 to 12 were measured and off at 13, so those read louder than 13,
+  were passed over as flukes, and the first setting far enough down was 7.  Now, when a lower setting's peak is no
+  lower, the noise floor is compared instead (not for a setting that overloaded during the check).  The two
+  Denmark sweeps at 13 give 10; with that transmitter on the air 10 peaked 3.9 and 4.1 dB below full scale.  The
+  10:31 sweep still gives 13, and every older recorded sweep is unchanged.  Workspace: 2,552 tests, 0 failed.
+- **Known and not changed:** when the converter clipped, the history's peak is a floor on the true peak, so the
+  setting found is the least reduction needed (15 to 13 was not enough).  On 356539C7 the check says 4 where its
+  own table has the control channel 56.8 dB above the noise at 8 and 50.9 dB at 4: decoding is full from 1 to 8,
+  so the noise floor rule decides.  That is the next fault to look at, with Armen's go-ahead.  A check just after
+  a restart has no history and says so only in passing.  The RTL message "every lower setting overloaded" is
+  wrong at the lowest setting.
+- **Upstream:** master is `dbd2ded8` (six commits since `48250402`, all 12-27).  #2884 (Type II noise reduction)
+  was merged 12-27 08:47; Dennis thanked Armen by email, no reply needed.  Sync waits until the Denmark work is
+  done.
+
 ## 2026-12-27 09:50 - `1.1.0-ap-11` delivered as `logs\ap-1.1.0-ap-11.patch`: version and notes
 
 - **State:** `ap-1.0` = `746cc590` on GitHub (tree `d1c24186eb319afeaf4dc5f46dce8b4f1f6ceb21`): ap-10 plus the
