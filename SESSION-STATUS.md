@@ -3,6 +3,37 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-27 17:05 - ap-12 built and on Denmark; Gain Check part 2 delivered as `logs\ap-13-gain-trace.patch`
+
+- **State:** `ap-1.0` = `f4f3d39c` on GitHub (1.1.0-ap-12, tree `2238d6112654a6731072ff3e333486e023dde44b`): the
+  17 commits of the entry below applied, Windows tests passed, zip built and pushed 12-27 16:04.  ap-12 has run on
+  Denmark since about 16:10.  This patch is one commit on top, toward ap-13; the version is not bumped.
+  Delivered, not yet applied.
+- **Measured first (Armen approved 0.1% after seeing it):** share of samples at full scale over any 30 minutes.
+  Where lower gain helped: Denmark 35933AC7 at 15 typically 21%, at 13 10%; Audubon RTL 66061443 at 22.9 7%;
+  North Hampton HydraSDR at 13 1.2%.  Where it didn't or wasn't tried: Audubon RTLs at 16.6 and 15.7 typically
+  0.01 to 0.09% but 2.6 to 8% in their worst half hour; Denmark 35933AC7 at 10 0.03 to 0.05%; Denmark RTL
+  24711130 at 0.0 dB at most 0.10%.
+- **What the overload did at Denmark:** the transmitter is Oxford County Fire (154.0700), one of 35933AC7's own
+  channels, 60 dB above the noise.  At 13 all 20 Saco Valley Fire calls fell inside an Oxford County Fire
+  transmission and 17 were under a second (at 15: 4 of 6) - overload products.  At 10: none in 54 transmissions,
+  and the other channels' calls were no shorter in the 5 periods with clipping (1 of 32 under a second) than in
+  the 10 without (4 of 64).  Analog channels only; nothing measured between 0.05% and 1%.
+- **The change (`GainSweep.isTraceOverload`):** overload in the history under 0.1% of samples, with a peak at or
+  below 2.0 dBFS and no overload reported by the tuner itself, is a trace.  The tuner's own setting stays the
+  highest allowed and is kept unless the check measured that a lower one does as well.  The peak limit is there
+  because a clipping HydraSDR or Airspy converter can show 0.000% (ap-22); the harmless peaks were 0.3 to 1.8.
+  Also: "needs at least" in place of "needs about", with a sentence that the peak was cut off and what to do
+  if the overload continues; a history under 25 minutes without overload is said to be thin, and under 5 minutes
+  the check says it can't tell; the lowest setting is no longer told that every lower setting overloaded.
+- **Recorded checks that moved:** Denmark 35933AC7 at 10 (14:38): 8 becomes keep 10.  Denmark 2026-11-23 07:23
+  (peak 0.1 dBFS, 0.000%): 10 becomes keep 11.  No other.  Workspace: 2,690 tests, 0 failed.
+- **What it doesn't do:** a tuner with no clean setting (Audubon) is under 0.1% about half the time; a check run
+  in a bad half hour still steps it down.  One check can't tell a burst that lower gain cures from one too strong
+  for any setting.  Idea for that, not started: watch the noise floor continuously (a rise when a transmitter
+  keys, at low gain, means the overload is ahead of the tuner), or remember how the previous setting did.
+- **Not changed:** the 5 minute log line still ends "reduce the gain" for a trace.
+
 ## 2026-12-27 16:15 - `1.1.0-ap-12` delivered as `logs\ap-1.1.0-ap-12.patch`: upstream sync to `ed2c18fb` and version
 
 - **State:** `ap-1.0` = `817333f7` on GitHub (ap-11 plus both Gain Check fixes, applied, tested on the Windows PC

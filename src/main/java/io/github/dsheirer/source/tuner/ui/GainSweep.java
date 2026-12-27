@@ -783,6 +783,12 @@ public class GainSweep
     //ap-12 recommendation settings
     //History at the tuner's own setting needed before a higher setting is considered
     static final long HISTORY_MINIMUM_MS = 5 * 60 * 1000;
+    /**
+     * 1.1.0-ap-13: history shorter than this without overload is said to be thin.  Denmark 2026-12-27, HydraSDR RF
+     * One 35933AC7 at Linearity 10: 5 of 15 five minute periods had clipping, so a 5 or 10 minute history at that
+     * setting often shows none.  Just under the monitor's 30 minutes, since the history is kept in whole minutes.
+     */
+    static final long THIN_HISTORY_MS = 25 * 60 * 1000;
     //Headroom kept below full scale when a higher setting is allowed from the history's peak
     static final double HEADROOM_MARGIN_DB = 3.0;
     //Without gain values in dB, one setting higher is allowed only when the history's peak is at or below this
@@ -791,6 +797,38 @@ public class GainSweep
     static final double NOISE_RISE_DB = 3.0;
     //ap-18: a noise floor at or below this is the estimator's "no estimate" value (-200 dBFS), not a measurement
     static final double INVALID_NOISE_FLOOR_DBFS = -190.0;
+
+    /**
+     * 1.1.0-ap-13: overload at the tuner's own setting below this share of samples at full scale over the history,
+     * percent, is a trace: the setting is kept unless the check measured that a lower one does as well.
+     *
+     * Denmark 2026-12-27, HydraSDR RF One 35933AC7, overloaded by Oxford County Fire, one of its own channels, 60 dB
+     * above the noise.  At Linearity 13 (7 to 10% over 30 minutes) every one of Saco Valley Fire's 20 calls fell
+     * inside an Oxford County Fire transmission and 17 were under a second: overload products, not traffic.  At 10
+     * (0.03 to 0.05%, peaks to 1.8 dBFS) there were none in 54 transmissions, and the other channels' calls were no
+     * shorter in the 5 minute periods with clipping (1 of 32 under a second) than in those without (4 of 64).  The
+     * check still recommended 8, which costs every channel 3 to 4 dB.  Nothing was measured between 0.05% and 1%,
+     * so the limit sits just above what was shown to be harmless.
+     */
+    static final double TRACE_OVERLOAD_PERCENT = 0.1;
+    /**
+     * 1.1.0-ap-13: ... and the history's peak is at or below this, dBFS.  The share of samples at full scale
+     * understates a converter that clips (TunerSignalMonitor.isConverterClipping): Denmark 2026-11-24 peaked 2.2 to
+     * 3.4 dBFS with 0.000%.  The peaks found harmless on 2026-12-27 were 0.3 to 1.8 dBFS.
+     */
+    static final double TRACE_OVERLOAD_PEAK_DBFS = 2.0;
+
+    /**
+     * 1.1.0-ap-13: true when the history's overload is a trace (see TRACE_OVERLOAD_PERCENT): samples at full scale
+     * or a converter that clipped, a small share of them, a peak barely over, and no overload reported by the tuner
+     * itself (those have their own rule, ap-16).
+     */
+    static boolean isTraceOverload(TunerSignalMonitor.Reading reading)
+    {
+        return reading != null && reading.isClipping() && reading.overloadEvents() == 0 &&
+            reading.clippedPercent() < TRACE_OVERLOAD_PERCENT &&
+            (Double.isNaN(reading.peakDbfs()) || reading.peakDbfs() <= TRACE_OVERLOAD_PEAK_DBFS);
+    }
 
     /**
      * ap-18: true when the step's noise floor is a real measurement.  Daly 2026-11-22 (RSP1B 24050F5260 at LNA 9):
@@ -1492,6 +1530,8 @@ public class GainSweep
      *    setting is allowed only as far as the history's highest peak leaves room for (keeping 3 dB of headroom); with
      *    less than 5 minutes of history, nothing higher is allowed.
      *    ap-16: when the tuner reported overload but no samples reached full scale, at most two settings lower.
+     *    1.1.0-ap-13: when that overload was a trace (isTraceOverload), the tuner's own setting stays allowed and is
+     *    kept unless the check measured that a lower one does as well.
      * 3. The noise floor gives the lowest useful setting: the lowest allowed setting where the noise floor has risen
      *    3 dB above the tuner's own noise at its lowest settings - below that the tuner's own noise hides weak signals,
      *    and past it more gain mostly amplifies noise along with the signals.
@@ -1557,6 +1597,8 @@ public class GainSweep
         int minIndex = Integer.MIN_VALUE;
         //1.1.0-ap-11: the history at the tuner's own setting showed overload, which set the highest setting allowed
         boolean overloadCeiling = false;
+        //1.1.0-ap-13: that overload was a trace, and the tuner's own setting is the highest allowed
+        boolean traceOverload = false;
         StringBuilder note = new StringBuilder();
         StepResult own = null;
 
@@ -1605,7 +1647,28 @@ public class GainSweep
                 history.reading().samplesChecked() > 0;
             long minutes = history != null ? history.coveredMs() / 60000 : 0;
 
-            if(enough && history.reading().isOverloaded())
+            if(enough && isTraceOverload(history.reading()))
+            {
+                //1.1.0-ap-13
+                overloadCeiling = true;
+                traceOverload = true;
+                maxIndex = current;
+                note.append("At your setting (").append(own.label()).append(") the tuner overloaded over the last ")
+                    .append(minutes).append(" minutes, but only just: ")
+                    .append(String.format("%.3f", history.reading().clippedPercent()))
+                    .append("% of samples at full scale");
+
+                if(!Double.isNaN(history.reading().peakDbfs()))
+                {
+                    note.append(", peak ").append(String.format("%.1f", history.reading().peakDbfs())).append(" dBFS");
+                }
+
+                note.append(".  A trace like this (under ").append(TRACE_OVERLOAD_PERCENT)
+                    .append("%) has not been found to harm reception, and a lower setting costs every channel on " +
+                        "the tuner, so no higher setting is considered and a lower one only if the check measured " +
+                        "that it does as well.  ");
+            }
+            else if(enough && history.reading().isOverloaded())
             {
                 overloadCeiling = true;
                 maxIndex = current - 1;
@@ -1651,7 +1714,8 @@ public class GainSweep
                     if(reachStep != null)
                     {
                         maxIndex = reach;
-                        minimumNote = "the history's peak (" + String.format("%.1f", peak) + " dBFS) needs about " +
+                        //1.1.0-ap-13: "at least" - samples at full scale hide how far over the signal went
+                        minimumNote = "the history's peak (" + String.format("%.1f", peak) + " dBFS) needs at least " +
                             String.format("%.1f", needed) + " dB less gain, and " + reachStep.label() + " is about " +
                             String.format("%.1f", reachDb) + " dB below your setting";
 
@@ -1686,6 +1750,15 @@ public class GainSweep
                 }
 
                 note.append(".  ");
+
+                //1.1.0-ap-13: the peak was cut off at full scale, so how far over it went isn't known
+                if(history.reading().isClipping())
+                {
+                    note.append("How far over full scale the signal went can't be measured, so this is the least " +
+                        "the gain has to come down.  If the tuner still overloads at the new setting, run the check " +
+                        "again; when lower gain doesn't cure it, the signal is too strong for any setting and a " +
+                        "filter or attenuator ahead of the tuner is the cure.  ");
+                }
             }
             else if(enough)
             {
@@ -1776,7 +1849,16 @@ public class GainSweep
                 maxIndex = current;
                 note.append("There are only ").append(minutes).append(" minutes of history at your setting, so no " +
                     "higher setting is considered (a strong transmitter that keys up now and then can be missed in a " +
-                    "check); run it again after 5 minutes or more at one setting.  ");
+                    "check).  That is too little to judge by: this check can't tell whether the tuner overloads at " +
+                    "your setting.  Run it again after half an hour at one setting.  ");
+            }
+
+            //1.1.0-ap-13: overload that comes in bursts shows in some half hours and not in others
+            if(enough && !history.reading().isOverloaded() && history.coveredMs() < THIN_HISTORY_MS)
+            {
+                note.append("The history covers only ").append(minutes).append(" minutes; overload that comes in " +
+                    "bursts can be missed in that time, so run the check again after half an hour at one setting " +
+                    "before relying on it.  ");
             }
         }
 
@@ -1812,6 +1894,14 @@ public class GainSweep
                         "transmitter is the likely cause: a band-pass or notch filter (or an attenuator) ahead of the " +
                         "tuner will help more than lowering the gain further, which also loses the weaker channels.");
                 }
+            }
+
+            //1.1.0-ap-13: Denmark 2026-12-27, RTL 24711130 at 0.0 dB was told "every lower setting overloaded"
+            if(own != null && own.index() == results.get(0).index())
+            {
+                return new Recommendation(own.index(), note + "Your setting is already the lowest gain, so there " +
+                    "is nothing lower to try.  Look for a very strong nearby transmitter: a band-pass or notch " +
+                    "filter (or an attenuator) ahead of the tuner will help more than any gain setting.");
             }
 
             return new Recommendation(results.get(0).index(), note + "Every lower setting overloaded during the " +
@@ -2026,6 +2116,13 @@ public class GainSweep
 
         if(overloadCeiling && choice.index() < ceiling.index() && !comparable.test(ceiling))
         {
+            //1.1.0-ap-13
+            if(traceOverload && own != null && ceiling.index() == own.index())
+            {
+                return new Recommendation(own.index(), note + "Recommended: keep " + own.label() + ".  Nothing the " +
+                    "check measured shows that a lower setting keeps the signals as far above the noise.");
+            }
+
             return new Recommendation(ceiling.index(), note + "Recommended: " + ceiling.label() + ".  That is as far " +
                 "down as the overload needs.  Nothing the check measured shows that a lower setting keeps the " +
                 "signals as far above the noise, and every setting lower costs the weaker channels.");

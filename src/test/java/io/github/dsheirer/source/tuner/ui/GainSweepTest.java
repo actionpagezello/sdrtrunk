@@ -626,6 +626,10 @@ public class GainSweepTest
             {"15", -53.5, 22.1, -7.0, 0.0, 0.6}});
         GainSweep.Recommendation recommendation = GainSweep.recommend(results, 2, history(30, 0.0, 0.1, 0));
         assertTrue(recommendation.index() <= 2, recommendation.explanation());
+        //1.1.0-ap-13: a peak of 0.1 dBFS with no samples counted at full scale is a trace - 11 is kept, where
+        //ap-20 to 1.1.0-ap-12 went down to 10
+        assertEquals(2, recommendation.index(), recommendation.explanation());
+        assertTrue(recommendation.explanation().contains("but only just"), recommendation.explanation());
     }
 
     /**
@@ -810,5 +814,125 @@ public class GainSweepTest
         assertTrue(Double.isNaN(GainSweep.estimatedGainAbove(results, own, results.get(11))));
         assertEquals(-9.1, GainSweep.estimatedGainAbove(results, own, results.get(9)), 0.05);
         assertEquals(-18.6, GainSweep.estimatedGainAbove(results, own, results.get(6)), 0.05);
+    }
+
+    /**
+     * Denmark 2026-12-27 14:38, 1.1.0-ap-11, HydraSDR RF One 36B463DC-35933AC7 at Linearity 10 for 70 minutes: 5 of
+     * 15 five minute periods with a trace of clipping (0.11% of samples at most, peaks to 1.8 dBFS), and over the 30
+     * minutes before the check 0.016% and 1.5 dBFS.  No strong transmission during the check.  ap-11 recommended 8.
+     */
+    private static final Object[][] DENMARK_RF_ONE_1438 = {
+        {"1", -88.6, 11.0, -47.9, 0.000, 0.2}, {"2", -87.5, 13.1, -46.8, 0.000, 0.2},
+        {"3", -85.5, 15.4, -44.9, 0.000, 0.3}, {"4", -83.4, 15.2, -43.7, 0.000, 2.9},
+        {"5", -80.7, 10.1, -41.5, 0.000, 3.4}, {"6", -77.6, 10.9, -38.0, 0.000, 1.6},
+        {"7", -74.2, 17.2, -34.1, 0.000, 2.5}, {"8", -73.4, 21.2, -31.4, 0.000, 0.7},
+        {"9", -72.0, 24.2, -27.2, 0.000, 0.3}, {"10", -70.0, 24.3, -23.9, 0.000, 2.8},
+        {"11", -67.4, 23.9, -21.3, 0.000, 1.0}, {"12", -63.6, 27.8, -16.4, 0.000, 0.6},
+        {"13", -60.8, 28.2, -14.0, 0.000, 0.3}, {"14", -56.5, 28.1, -9.5, 0.000, 0.3},
+        {"15", -52.1, 27.7, -4.3, 0.000, 0.2}, {"16", -48.6, 26.9, -1.4, 0.000, 1.6},
+        {"17", -45.3, 27.8, 1.3, 0.006, 0.3}, {"18", -41.5, 27.9, 3.6, 1.064, 0.2},
+        {"19", -37.1, 26.7, 4.7, 23.409, 0.2}, {"20", -36.8, 33.2, 5.9, 96.924, 0.6},
+        {"21", -37.9, 34.5, 5.4, 97.822, 1.7}, {"22", -37.4, 34.0, 5.4, 97.241, 2.3}};
+
+    /**
+     * Denmark 2026-12-27 10:29, 1.1.0-ap-11, RTL 24711130 at 0.0 dB, its lowest setting (0.098% of samples at full
+     * scale over 30 minutes).  A transmitter keyed on and off during the check.
+     */
+    private static final Object[][] DENMARK_RTL_1029 = {
+        {"0.0 dB", -61.8, 2.8, -31.0, 0.000, 0.5}, {"0.9 dB", -60.4, 49.2, -0.0, 27.812, 47.4},
+        {"1.4 dB", -58.4, 51.1, -0.0, 21.589, 11.1}, {"2.7 dB", -59.2, 5.2, -27.2, 0.000, 2.9},
+        {"3.7 dB", -58.2, 6.4, -24.5, 0.000, 4.2}, {"7.7 dB", -52.7, 43.7, -0.0, 56.171, 37.6},
+        {"8.7 dB", -51.6, 44.8, -0.0, 30.102, 8.1}, {"12.5 dB", -51.7, 47.6, -0.0, 100.000, 0.3},
+        {"14.4 dB", -47.9, 42.0, -0.0, 92.601, 5.5}, {"15.7 dB", -46.4, 41.1, -0.0, 57.334, 4.5},
+        {"16.6 dB", -48.1, 10.3, -11.9, 0.000, 0.0}, {"19.7 dB", -45.7, 9.8, -10.9, 0.000, 0.0},
+        {"20.7 dB", -44.1, 16.4, -5.7, 0.000, 9.7}, {"22.9 dB", -41.6, 9.8, -6.8, 0.000, 0.1},
+        {"25.4 dB", -40.2, 9.9, -6.1, 0.000, 0.1}, {"28.0 dB", -37.2, 9.5, -2.9, 0.000, 1.3},
+        {"29.7 dB", -36.2, 12.2, -0.9, 0.000, 5.3}, {"32.8 dB", -32.3, 10.9, -0.0, 0.128, 0.0},
+        {"33.8 dB", -31.7, 9.5, -0.0, 0.005, 0.5}, {"36.4 dB", -29.9, 15.3, -0.0, 7.314, 8.6},
+        {"37.2 dB", -27.8, 15.1, -0.0, 17.966, 4.5}, {"38.6 dB", -27.7, 9.6, -0.0, 0.875, 0.5},
+        {"40.2 dB", -27.0, 12.4, -0.0, 13.838, 5.1}, {"42.1 dB", -27.9, 11.6, -0.0, 2.754, 7.3},
+        {"43.4 dB", -25.7, 7.9, -0.0, 4.490, 0.1}, {"43.9 dB", -25.1, 8.2, -0.0, 3.208, 8.7},
+        {"44.5 dB", -25.7, 9.4, -0.0, 5.433, 6.8}, {"48.0 dB", -27.0, 12.3, -0.0, 6.468, 3.2},
+        {"49.6 dB", -28.5, 13.7, -0.0, 4.096, 1.5}};
+
+    @Test
+    public void traceOfOverloadKeepsTheSetting()
+    {
+        GainSweep.Recommendation recommendation = GainSweep.recommend(sweep(DENMARK_RF_ONE_1438), 9,
+            history(30, 0.016, 1.5, 0));
+        assertEquals("10", DENMARK_RF_ONE_1438[recommendation.index()][0], recommendation.explanation());
+        assertTrue(recommendation.explanation().contains("but only just: 0.016% of samples at full scale, peak 1.5 " +
+            "dBFS"), recommendation.explanation());
+        assertTrue(recommendation.explanation().contains("Recommended: keep 10."), recommendation.explanation());
+        assertFalse(recommendation.explanation().contains("only lower settings"), recommendation.explanation());
+    }
+
+    @Test
+    public void overloadAboveATraceStillGoesDownAndSaysItIsTheLeastNeeded()
+    {
+        //the same sweep and peak with 0.5% of samples at full scale: 1.5 dBFS + 3 dB, and 8 is 7.5 dB down
+        GainSweep.Recommendation recommendation = GainSweep.recommend(sweep(DENMARK_RF_ONE_1438), 9,
+            history(30, 0.5, 1.5, 0));
+        assertEquals("8", DENMARK_RF_ONE_1438[recommendation.index()][0], recommendation.explanation());
+        assertTrue(recommendation.explanation().contains("needs at least 4.5 dB less gain"),
+            recommendation.explanation());
+        assertTrue(recommendation.explanation().contains("this is the least the gain has to come down"),
+            recommendation.explanation());
+        assertTrue(recommendation.explanation().contains("a filter or attenuator ahead of the tuner is the cure"),
+            recommendation.explanation());
+
+        //a small share with a peak well over full scale is a converter on its rails, not a trace
+        recommendation = GainSweep.recommend(sweep(DENMARK_RF_ONE_1438), 9, history(30, 0.016, 3.4, 0));
+        assertTrue(recommendation.index() < 9, recommendation.explanation());
+        assertTrue(recommendation.explanation().contains("only lower settings"), recommendation.explanation());
+    }
+
+    @Test
+    public void traceOfOverloadIsAShareAPeakAndNoTunerEvents()
+    {
+        assertTrue(GainSweep.isTraceOverload(history(30, 0.016, 1.5, 0).reading()));
+        assertTrue(GainSweep.isTraceOverload(history(30, 0.098, -0.0, 0).reading()));
+        assertTrue(GainSweep.isTraceOverload(history(30, 0.0, 0.1, 0).reading()), "converter just over, 0.000%");
+        assertFalse(GainSweep.isTraceOverload(history(30, 0.1, -0.0, 0).reading()));
+        assertFalse(GainSweep.isTraceOverload(history(30, 0.016, 2.1, 0).reading()));
+        assertFalse(GainSweep.isTraceOverload(history(30, 0.016, 1.5, 3).reading()), "the tuner reported overload");
+        assertFalse(GainSweep.isTraceOverload(history(30, 0.0, -6.0, 0).reading()), "no overload at all");
+        assertFalse(GainSweep.isTraceOverload(history(30, 0.0, -6.0, 4).reading()), "tuner events only: ap-16");
+    }
+
+    @Test
+    public void lowestSettingIsNotToldThatLowerSettingsOverloaded()
+    {
+        //0.5%: more than a trace, and there is nothing below 0.0 dB
+        GainSweep.Recommendation recommendation = GainSweep.recommend(sweep(DENMARK_RTL_1029), 0,
+            history(30, 0.5, -0.0, 0));
+        assertEquals(0, recommendation.index(), recommendation.explanation());
+        assertTrue(recommendation.explanation().contains("Your setting is already the lowest gain"),
+            recommendation.explanation());
+        assertFalse(recommendation.explanation().contains("Every lower setting overloaded"),
+            recommendation.explanation());
+
+        //as it was that morning, 0.098%: a trace, and the setting is kept
+        recommendation = GainSweep.recommend(sweep(DENMARK_RTL_1029), 0, history(30, 0.098, -0.0, 0));
+        assertEquals(0, recommendation.index(), recommendation.explanation());
+        assertTrue(recommendation.explanation().contains("but only just"), recommendation.explanation());
+    }
+
+    @Test
+    public void thinHistoryWithoutOverloadIsSaid()
+    {
+        GainSweep.Recommendation recommendation = GainSweep.recommend(sweep(DENMARK_RF_ONE_1438), 9,
+            history(10, 0.0, -3.5, 0));
+        assertTrue(recommendation.explanation().contains("The history covers only 10 minutes"),
+            recommendation.explanation());
+
+        recommendation = GainSweep.recommend(sweep(DENMARK_RF_ONE_1438), 9, history(30, 0.0, -3.5, 0));
+        assertFalse(recommendation.explanation().contains("The history covers only"), recommendation.explanation());
+
+        //under 5 minutes: nothing can be said about overload at the setting
+        recommendation = GainSweep.recommend(sweep(DENMARK_RF_ONE_1438), 9, history(2, 0.0, -3.5, 0));
+        assertTrue(recommendation.explanation().contains("can't tell whether the tuner overloads at your setting"),
+            recommendation.explanation());
+        assertTrue(recommendation.index() <= 9, recommendation.explanation());
     }
 }
