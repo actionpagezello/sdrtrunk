@@ -1429,6 +1429,8 @@ public class GainSweep
         boolean quietHistory = false;
         int maxIndex = Integer.MAX_VALUE;
         int minIndex = Integer.MIN_VALUE;
+        //1.1.0-ap-11: the history at the tuner's own setting showed overload, which set the highest setting allowed
+        boolean overloadCeiling = false;
         StringBuilder note = new StringBuilder();
         StepResult own = null;
 
@@ -1479,6 +1481,7 @@ public class GainSweep
 
             if(enough && history.reading().isOverloaded())
             {
+                overloadCeiling = true;
                 maxIndex = current - 1;
                 note.append("At your setting (").append(own.label()).append(") the tuner overloaded over the last ")
                     .append(minutes).append(" minutes (").append(String.format("%.3f", history.reading().clippedPercent()))
@@ -1877,6 +1880,22 @@ public class GainSweep
                 "no steady signal to measure, so this follows the noise floor" : "The control channel " +
                 referenceName + " couldn't be measured at every setting, so this follows the noise floor";
             reason = why + ": " + noiseReason;
+        }
+
+        //1.1.0-ap-11: overload at the tuner's own setting set the highest setting allowed - as far down as the
+        //overload needs (ap-19: "not further: every step lower costs the weaker channels").  Going lower than that
+        //needs a measured reason: a steady signal measured at that setting too, which does as well lower down.  The
+        //noise floor rule alone isn't one.  North Hampton 2026-12-24, HydraSDR RF One 3339ADC7 at Linearity 13: the
+        //overload needed 11, the steady signals were measured at 2 to 6 only, and the noise floor rule chose 4, where
+        //Raymond Police decoded nothing (729 of 729 voice LDUs played at 11).  Denmark 2026-11-22 went the same way
+        //and the signal-to-noise rule (ap-19) fixed it there, but that rule needs steady signals at the setting.
+        StepResult ceiling = allowed.get(allowed.size() - 1);
+
+        if(overloadCeiling && choice.index() < ceiling.index() && !comparable.test(ceiling))
+        {
+            return new Recommendation(ceiling.index(), note + "Recommended: " + ceiling.label() + ".  That is as far " +
+                "down as the overload needs.  Nothing the check measured shows that a lower setting keeps the " +
+                "signals as far above the noise, and every setting lower costs the weaker channels.");
         }
 
         //ap-19: the history at your setting has plenty of headroom and nothing measured says a lower setting does as

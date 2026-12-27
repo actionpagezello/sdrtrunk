@@ -353,9 +353,12 @@ public class GainSweepTest
     @Test
     public void sweepOnASimulatedTunerFindsTheSettingBeforeOverload() throws Exception
     {
-        //ap-14: gain settings are applied on the JavaFX application thread
+        //ap-14: gain settings are applied on the JavaFX application thread.  Headless as in the other tests that
+        //start the toolkit: without it this test can't start the toolkit on a machine with no display when it
+        //happens to be the first one to try, and every later test that waits for the JavaFX thread then hangs.
         try
         {
+            System.setProperty("glass.platform", "Headless");
             javafx.application.Platform.startup(() -> {});
         }
         catch(IllegalStateException alreadyStarted)
@@ -682,5 +685,41 @@ public class GainSweepTest
         assertTrue(recommendation.index() < 10, recommendation.explanation());
         assertTrue(recommendation.explanation().contains("converter clipped"), recommendation.explanation());
         assertFalse(recommendation.explanation().contains("only the tuner reported it"), recommendation.explanation());
+    }
+
+    /**
+     * North Hampton 2026-12-24 11:28, HydraSDR RF One 36B463DC-3339ADC7 at Linearity 13, which clipped (7.4% of
+     * samples at full scale, peak 2.3 dBFS over 30 minutes).  NBFM and conventional P25 channels only: steady signals
+     * were measured at 2 to 6 and nowhere near the settings the overload allowed.  ap-8 recommended 4 by the noise
+     * floor rule; Raymond Police then played no voice at all, and all 729 LDUs once the tuner was set to 11 by hand.
+     * Rows: setting, noise floor, signals above the noise, peak, % at full scale, how much the signals varied.
+     */
+    private static final Object[][] NORTH_HAMPTON_RF_ONE = {
+        {"1", -89.4, 21.3, -47.7, 0.0, 2.5}, {"2", -88.0, 24.2, -45.4, 0.0, 0.1}, {"3", -85.9, 26.7, -40.1, 0.0, 1.3},
+        {"4", -83.5, 24.5, -38.8, 0.0, 1.8}, {"5", -80.6, 24.8, -36.0, 0.0, 0.9}, {"6", -77.5, 20.8, -35.2, 0.0, 2.0},
+        {"7", -74.0, 31.5, -27.9, 0.0, 0.5}, {"8", -73.4, 29.5, -25.9, 0.0, 3.2}, {"9", -72.2, 32.8, -4.3, 0.0, 4.5},
+        {"10", -70.1, 29.8, -18.6, 0.0, 2.5}, {"11", -67.7, 33.8, -13.9, 0.0, 1.0}, {"12", -64.1, 36.7, -8.1, 0.0, 4.3},
+        {"13", -61.6, 42.8, -3.7, 0.0, 2.2}, {"14", -56.7, 44.6, 1.5, 0.007, 1.9}};
+
+    @Test
+    public void northHamptonRfOneStopsWhereTheOverloadNeeds()
+    {
+        GainSweep.Recommendation recommendation = GainSweep.recommend(sweep(NORTH_HAMPTON_RF_ONE), 12,
+            history(30, 7.4, 2.3, 0));
+        //2.3 dBFS + 3 dB of headroom: 5.3 dB less, and 11 is the highest setting that far below 13
+        assertEquals("11", NORTH_HAMPTON_RF_ONE[recommendation.index()][0], recommendation.explanation());
+        assertTrue(recommendation.explanation().contains("as far down as the overload needs"),
+            recommendation.explanation());
+        assertFalse(recommendation.explanation().contains("follows the noise floor"), recommendation.explanation());
+    }
+
+    @Test
+    public void northHamptonRfOneWithoutOverloadHistoryIsJudgedAsBefore()
+    {
+        //Same sweep with a quiet half hour at 11: no overload set a ceiling, so the new rule doesn't apply
+        GainSweep.Recommendation recommendation = GainSweep.recommend(sweep(NORTH_HAMPTON_RF_ONE), 10,
+            history(30, 0.0, -13.9, 0));
+        assertFalse(recommendation.explanation().contains("as far down as the overload needs"),
+            recommendation.explanation());
     }
 }

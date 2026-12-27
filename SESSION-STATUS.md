@@ -3,6 +3,47 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-27 09:40 - ap-10 running on Audubon and North Hampton; first Gain Check change toward ap-11 delivered as `logs\ap-11-gain-ceiling.patch`
+
+- **State:** `ap-1.0` = `beba66a8` on GitHub (1.1.0-ap-10, tree `eef2558402d0bfcec0e342f4366fc971d58924bb`), zip in
+  `sdrtrunk-ap-versions\v1.1.0-ap-10`.  Running on Audubon since 12-26 20:21:33 and North Hampton since 12-26
+  20:26:28.  The gain log works on real tuners: `gain:` lines 32 to 35 s after start for both RTLs, the RSP1B and
+  the HydraSDR, and `, gain ...` on the five-minute lines.  North Hampton has a second HydraSDR
+  `36B463DC-31460DC7` at Linearity 14 that carries no channels.  This patch is one commit on `beba66a8`,
+  delivered and not yet applied; the version is still 1.1.0-ap-10.
+- **Gain Check, part 1 of 3 (Armen 12-27: "start part 1"):** when overload at the tuner's own setting set the
+  highest setting allowed, `GainSweep.recommend` no longer goes below it on the noise floor rule alone.  It
+  recommends that ceiling unless a steady signal was measured at the ceiling too (then the signal-to-noise rule
+  decides, as before).  One block before the quiet-history rule, flag `overloadCeiling`.  Without overload history
+  nothing changes.
+  - Evidence: North Hampton 12-24 11:28, HydraSDR `3339ADC7` at Linearity 13 (7.4% at full scale, peak 2.3 dBFS):
+    ceiling 11, steady signals at 2 to 6 only, old logic 4 (Raymond Police played nothing), new logic 11 (729 of
+    729 LDUs at 11 by hand).  The sweep table is in the log after the recommendation line and is now the fixture
+    `NORTH_HAMPTON_RF_ONE` in `GainSweepTest`, replayed: old 4, new 11.
+  - No other recorded sweep changes: the 40 existing Gain Check tests (Summit, Paxton, Monson, Somerville,
+    Cambridge, Daly, Denmark) pass unchanged.  Full suite 2,548, 0 failed.
+  - Also in `GainSweepTest`: `sweepOnASimulatedTunerFindsTheSettingBeforeOverload` sets `glass.platform` to
+    Headless before starting the toolkit, like the other tests.  Without it, on a machine with no display, the
+    test failed when it was the first to start the toolkit and the rest of the run hung (seen in the workspace
+    when Gradle ran the class first).  The Windows PC has a display and was never affected.
+- **Parts 2 and 3, not started:** (2) say so and hold the setting when the overload is occasional bursts with no
+  clean setting - Audubon; needs a threshold set from the Audubon logs and shown to Armen first.  (3) HydraSDR /
+  Airspy first stage up, last stage down - wait for a second site (Denmark, by hand).  After part 1 is proven on
+  a machine: a short correction on upstream #2948 withdrawing the noise floor idea, text for Armen to approve.
+- **Trial results read 12-27 (logs through 07:43):**
+  - Audubon RTL `66061443`, 15.7 against 16.6: no measurable difference.  Overnight windows with any clipping 29%
+    -> 17%, over 1% 4% -> 9%; the unchanged RTL `58337120` moved the same way (25% -> 17%, 1% -> 7%).  Swampscott
+    short calls 2 of 21 against 2 of 22.  Use an unchanged tuner as the control in any gain trial.
+  - North Hampton HydraSDR at Custom LNA 9 / mixer 0 / IF 4: 0 clipped windows of 240 since 12-26 11:32,
+    including 07:00-07:43 on 12-27 where setting 11 clipped 3 of 8 on 12-26.  Voice LDUs played with none dropped.
+- **P25 sync loss and FADE, settled 12-27:** the fork's `sync losses` counter counts every end of transmission on
+  a conventional channel, so it does not measure fades; per-thousand-syncs comparisons made from it are withdrawn
+  (Newmarket Police).  The FADE state in the channel list is a timer - 1.2 s with nothing decoded on a
+  conventional channel - and follows every transmission; it does not tell a terminator from a lost signal.
+  Estimate from North Hampton's radio IDs: the same radio back within 1 s of its last call in 70 of 6,124 calls
+  (1.1%, Portsmouth Police 2.6%), an upper limit for recovered mid-call breaks.  Armen: not worth pursuing unless
+  fade can be reduced; counting terminators against cut-off transmissions was offered and not taken up.
+
 ## 2026-12-26 18:55 - `1.1.0-ap-10` delivered as `logs\ap-1.1.0-ap-10.patch`: version and notes; gain trials running
 
 - **State:** `ap-1.0` = `f5d1fae2` on GitHub (tree `22a69e34d9b21bc19f2a0c077b0174a65bb827eb`): ap-9 plus the seven
