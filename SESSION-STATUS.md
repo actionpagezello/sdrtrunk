@@ -3,6 +3,28 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-27 16:15 - `1.1.0-ap-12` delivered as `logs\ap-1.1.0-ap-12.patch`: upstream sync to `ed2c18fb` and version
+
+- **State:** `ap-1.0` = `817333f7` on GitHub (ap-11 plus both Gain Check fixes, applied, tested on the Windows PC
+  and pushed 12-27 15:25; tree `236e9c19f57e122a57e2411a7d2073abf30e15e0`).  This patch is 17 commits on top: 15
+  upstream commits in order with their authors kept, one fork commit (Type II settings in upstream's order) and
+  the version commit.  Delivered, not yet applied; no ap-12 zip exists yet.
+- **Upstream:** `48250402..ed2c18fb`, 16 commits, all dated 12-27.  Fifteen are applied.  #2884 (Type II noise
+  reduction, the fork's own feature merged upstream) adds nothing: every line it adds was already in the fork.
+  Its automatic merge duplicated the noise reduction setting in `DecodeConfigMotorolaTypeII`; that file was put
+  back and the commit skipped.
+- **Resolved by hand:** #2859 `FrequencyController` (upstream's copy-on-write list; file now identical to
+  upstream) and `FrequencyControllerTest` (both sides added a class of that name; upstream's plus the fork's
+  test); #2932 `TalkerAliasAutoAdderTest` (upstream's version; same fix as the fork's).  The rest merged without
+  conflict.  Every file upstream changed that the fork had also changed was compared with upstream before and
+  after: none moved further from upstream.
+- **Checks:** workspace full suite 2,685 tests, 0 failed (131 more than before, upstream's).  Shared files that
+  differ from upstream: 187 before and after (this count includes tests; 163 under `src/main`).
+- **Not looked at:** upstream's own test for the Type II noise reduction setting and the fork's equivalent both
+  stay as they are; `NoiseReduction`'s comment keeps the fork's wording (the fork also uses it for AM).
+- **Denmark next:** install ap-12, let it run 30 minutes or more, run Gain Check on both HydraSDRs.  Expected from
+  the recorded sweeps: 356539C7 keeps 8; 35933AC7 depends on what is on the air.
+
 ## 2026-12-27 15:25 - Gain Check: full decoding no longer lowers a gain that measures better; `logs\ap-12-gain-decode-snr.patch`
 
 - **State:** `ap-1.0` = `92988016` on GitHub (ap-11 plus the ceiling fix of the entry below, applied, tested on the

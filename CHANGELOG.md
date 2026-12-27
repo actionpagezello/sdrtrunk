@@ -5,6 +5,65 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.1.0-ap-12] - 2026-12-27
+
+Two Gain Check fixes from Denmark, and an upstream sync to `ed2c18fb` (16 commits, #2859 to #3100).  Builds on
+1.1.0-ap-11.
+
+### Fixed
+- **Gain Check: a transmission during the check pushed the recommendation too low.**  After an overload the check
+  works out how far down each lower setting is, and it did that from the peaks of the two settings.  A strong
+  transmitter on the air while the lower settings were measured made them read louder than the tuner's own setting;
+  they were passed over and a much lower one was chosen.  When a lower setting's peak is no lower, the check now
+  compares the noise floor instead, and says so.
+
+  Denmark, 2026-12-27, HydraSDR RF One 35933AC7 at Linearity 13, clipping in every 5 minute period: recommended 7;
+  now 10, where that transmitter peaked 3.9 dB below full scale.  At 10 the tuner went from 26 of 26 periods
+  clipped to 5 of 15 with a trace (0.11% of samples at most).
+- **Gain Check: a strong control channel had its gain lowered against the measurements.**  When a control channel
+  decodes fully over a range of settings, decoding can't tell them apart and the noise floor rule chose within the
+  range, at its low end.  Where decoding is full at the tuner's own setting, the recommendation now goes down only
+  as far as the measured signal-to-noise ratio stays within 1.5 dB of the tuner's own setting's.  It is never
+  raised above the tuner's setting by this, and nothing changes when the ratio wasn't measured.
+
+  Denmark, HydraSDR RF One 356539C7 at Linearity 8, never at full scale: recommended 4 in three checks, where the
+  control channel was 5.4 dB closer to the noise; now 8.
+
+  The older recorded checks from the fleet are recommended as before.  Not changed yet: a tuner that overloads only
+  in short bursts and has no clean setting is still stepped down each time the check is run (the two RTLs at
+  Audubon); a check run just after a restart has no history to judge by.
+
+### From upstream
+- **HydraSDR: Packing** (#2981).  A checkbox in the HydraSDR tuner editor, off by default.  The tuner packs its
+  12-bit samples for USB and uses about a quarter less USB bandwidth.  The sample stream stops and restarts when it
+  is changed.
+- **P25 Phase 2:** after a patched call, the next call on the same timeslot is no longer labelled with the old
+  supergroup in the call event, the channel display, the recording and the stream (#2966).  Motorola group regroup
+  add and delete messages are read at their real length, so the message after one in the same packet is no longer
+  dropped or misread (#2964).  An unknown message type no longer has the bytes after it acted on as a second
+  message (#2963).
+- **DMR:** a data header with an uncorrectable block is invalid (#2960); a multi-block CSBK is valid only when its
+  header and last block pass their checks (#2961); the PF bit of a Full LC is the Protect Flag and no longer marks
+  a call encrypted (#2962); data grant HI_RATE, the Announce/Withdraw TSCC flag and B4 compressed talkgroups
+  (#2965).
+- **Alias editor:** selecting an alias list shortly after startup no longer throws an error or shows a corrupted
+  list while channels are still building their alias lists (#2932).
+- **Radio Reference import** sets an alias's Stream As talkgroup instead of adding it as a second identifier
+  (#2937).
+- **PlutoSDR** (Analog Devices ADALM-PLUTO) tuner support (#2859), and a bladeRF fix (#2986).  The fleet has
+  neither.
+- **Survey:** an optional inventory of unknown and proprietary opcodes when run against recordings (#3099), and
+  optimizations (#3100).  The README lists OpenSky (#3096).
+- **Motorola Type II background noise reduction** (#2884) is the fork's own feature, merged upstream on 12-27.
+  The fork already had it, so that commit adds nothing here.
+
+### Fitting the fork
+- `FrequencyController` is now upstream's file: upstream made its processor list copy-on-write, as the fork had.
+  `FrequencyControllerTest` holds upstream's test and the fork's.
+- `TalkerAliasAutoAdderTest` is upstream's file: #2932 made the same change the fork made in ap-9.
+- `DecodeConfigMotorolaTypeII` has its fields and methods in upstream's order.
+- Upstream's build now runs every JavaFX test without a display.
+
 ## [1.1.0-ap-11] - 2026-12-27
 
 Gain Check no longer goes lower than an overload needs.  Builds on 1.1.0-ap-10.
