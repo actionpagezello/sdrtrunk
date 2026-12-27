@@ -3,6 +3,21 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-27 17:35 - `1.1.0-ap-13` delivered as `logs\ap-1.1.0-ap-13.patch`: version and notes
+
+- **State:** `ap-1.0` = `fe0f8f1c` on GitHub (ap-12 plus Gain Check part 2 of the entry below, applied, tested on
+  the Windows PC and pushed 12-27 17:23; tree `4b47bcbe7e9d2deeb91ba428064e6b2276ede0f5`).  This patch is one
+  commit on top: `projectVersion=1.1.0-ap-13`, the CHANGELOG entry and this entry.  Delivered, not yet applied; no
+  ap-13 zip exists yet.  Upstream master is still `ed2c18fb` (checked 17:28), so nothing to sync.
+- **ap-12 on Denmark (from 16:09), checks at 16:34 to 17:04:** HydraSDR 356539C7 at 8 was told to keep 8, with the
+  new sentence (51.4 dB at 4 against 56.3 dB at 8) - the decoding fix works on a real tuner.  HydraSDR 35933AC7,
+  which Armen set to 9: recommended 9; 0 of 11 five minute periods clipped, peaks about -7 dBFS.  The ceiling fix
+  was not exercised (no overload).  RTL 24711130: keep 0.0 dB.
+- **Denmark RTL 97350833 at 0.0 dB, 172.83 MHz, Cornish Control:** clips in every period since the frequency
+  changes (0.3 to 11% of samples) from a transmitter at 173.7444 MHz, about 54 dB above the noise; Cornish
+  Control drops from 23 messages a second to 7 to 16 while it is keyed.  Armen needs 173.74 for MSCommNet, so it
+  stays in the passband; he may add an attenuator.  Gain can't fix it.
+
 ## 2026-12-27 17:05 - ap-12 built and on Denmark; Gain Check part 2 delivered as `logs\ap-13-gain-trace.patch`
 
 - **State:** `ap-1.0` = `f4f3d39c` on GitHub (1.1.0-ap-12, tree `2238d6112654a6731072ff3e333486e023dde44b`): the

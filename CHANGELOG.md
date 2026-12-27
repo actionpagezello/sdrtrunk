@@ -5,6 +5,33 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.1.0-ap-13] - 2026-12-27
+
+Gain Check keeps the setting when the overload is only a trace, and is plainer about what it can't know.  Builds on
+1.1.0-ap-12.  Nothing from upstream: the fork is level with `ed2c18fb`.
+
+### Changed
+- **Gain Check: a trace of overload keeps the setting.**  When the tuner overloaded at its setting by less than
+  0.1% of samples over the history, with a peak no more than 2 dB over full scale, the check keeps the setting
+  unless it measured that a lower one does as well.  No higher setting is considered.  At 0.1% and above it goes
+  down as before.
+
+  Denmark, 2026-12-27, HydraSDR RF One 35933AC7, overloaded by Oxford County Fire, one of its own channels.  At
+  Linearity 13 (7 to 10% of samples) all 20 calls on Saco Valley Fire fell inside an Oxford County Fire
+  transmission and 17 were under a second: overload products, not traffic.  At 10 (0.03 to 0.05%) there were none
+  in 54 transmissions, and calls on the other channels were no shorter in the periods with clipping than in those
+  without.  The check still recommended 8, at a cost of 3 to 4 dB on every channel; now it keeps 10.
+
+  This does not settle a tuner with no clean setting (the two RTLs at Audubon).  They are under 0.1% about half
+  the time, and a check run in a bad half hour still steps them down.
+
+### Fixed
+- **Gain Check messages.**  After an overload the reduction is given as the least needed ("needs at least"), with
+  the reason - samples at full scale hide how far over the signal went - and what to do if the overload continues:
+  when lower gain doesn't cure it, a filter or attenuator ahead of the tuner does.  A history shorter than 25
+  minutes with no overload is said to be thin, and under 5 minutes the check says it can't tell whether the tuner
+  overloads.  A tuner already at its lowest setting is told so, in place of "every lower setting overloaded".
+
 ## [1.1.0-ap-12] - 2026-12-27
 
 Two Gain Check fixes from Denmark, and an upstream sync to `ed2c18fb` (16 commits, #2859 to #3100).  Builds on
