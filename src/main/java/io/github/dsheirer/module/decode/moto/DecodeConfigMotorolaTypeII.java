@@ -51,8 +51,8 @@ public class DecodeConfigMotorolaTypeII extends TrunkedVoiceDecodeConfiguration
     private int mTrafficChannelPoolSize = TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT;
     private AnalogDeemphasis mAnalogDeemphasis = ANALOG_DEEMPHASIS_DEFAULT;
     private int mSite = SITE_ANY;
-    private boolean mDigitalVoice;
     private NoiseReduction mNoiseReduction = NOISE_REDUCTION_DEFAULT;
+    private boolean mDigitalVoice;
 
     /**
      * Constructs an instance
@@ -169,6 +169,20 @@ public class DecodeConfigMotorolaTypeII extends TrunkedVoiceDecodeConfiguration
     }
 
     /**
+     * Background noise reduction applied to analog voice on the traffic channels.
+     */
+    @JacksonXmlProperty(isAttribute = false, localName = "noise_reduction")
+    public NoiseReduction getNoiseReduction()
+    {
+        return mNoiseReduction;
+    }
+
+    public void setNoiseReduction(NoiseReduction noiseReduction)
+    {
+        mNoiseReduction = noiseReduction != null ? noiseReduction : NOISE_REDUCTION_DEFAULT;
+    }
+
+    /**
      * Indicates if this is the configuration of a traffic channel for a digital voice call, which is P25 Phase 1
      * (IMBE) voice.  The traffic channel manager sets this from the channel grant.  It is not a setting and is not
      * saved.
@@ -183,20 +197,6 @@ public class DecodeConfigMotorolaTypeII extends TrunkedVoiceDecodeConfiguration
     public void setDigitalVoice(boolean digitalVoice)
     {
         mDigitalVoice = digitalVoice;
-    }
-
-    /**
-     * Background noise reduction applied to analog voice on the traffic channels.
-     */
-    @JacksonXmlProperty(isAttribute = false, localName = "noise_reduction")
-    public NoiseReduction getNoiseReduction()
-    {
-        return mNoiseReduction;
-    }
-
-    public void setNoiseReduction(NoiseReduction noiseReduction)
-    {
-        mNoiseReduction = noiseReduction != null ? noiseReduction : NOISE_REDUCTION_DEFAULT;
     }
 
     /**
