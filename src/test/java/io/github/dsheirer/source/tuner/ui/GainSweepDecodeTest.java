@@ -698,4 +698,115 @@ public class GainSweepDecodeTest
         assertEquals(1, quiet.mRemoved.get());
         assertNull(sweep[0].getReference());
     }
+
+    /**
+     * Denmark 2026-12-27 11:35, 1.1.0-ap-10, HydraSDR RF One 36B463DC-356539C7 at Linearity 8 (Denmark Control, Waterboro
+     * Control).  Rows: label, noise floor, signals above noise, peak, percent at full scale, control channel SNR,
+     * messages a second by channel.
+     */
+    private static final String[] DENMARK_356539C7_1135 = {
+        "1|-88.0|46.4|-34.1|0.000|46.7|Denmark Control=22.9;Waterboro Control=22.9",
+        "2|-87.1|48.7|-31.4|0.000|48.6|Denmark Control=23.2;Waterboro Control=23.1",
+        "3|-85.3|51.3|-27.4|0.000|50.5|Denmark Control=22.9;Waterboro Control=22.9",
+        "4|-83.1|52.0|-24.7|0.000|51.4|Denmark Control=23.1;Waterboro Control=23.2",
+        "5|-80.6|52.2|-22.0|0.000|51.7|Denmark Control=23.5;Waterboro Control=23.7",
+        "6|-77.3|52.4|-18.6|0.000|51.8|Denmark Control=23.2;Waterboro Control=23.2",
+        "7|-73.8|53.9|-13.7|0.000|53.6|Denmark Control=23.4;Waterboro Control=23.5",
+        "8|-72.9|56.5|-10.3|0.000|56.8|Denmark Control=23.2;Waterboro Control=23.0",
+        "9|-71.6|59.6|-5.9|0.000|60.6|Denmark Control=23.1;Waterboro Control=23.1",
+        "10|-69.4|61.4|-2.0|0.000|62.9|Denmark Control=23.0;Waterboro Control=23.1",
+        "11|-66.6|61.9|1.4|66.957|64.3|Denmark Control=23.0;Waterboro Control=23.1",
+        "12|-61.3|57.7|4.8|100.000|61.7|Denmark Control=23.0;Waterboro Control=22.9",
+        "13|-61.3|57.8|5.3|100.000|59.5|Denmark Control=22.9;Waterboro Control=23.1",
+        "14|-62.3|58.8|5.3|100.000|59.4|Denmark Control=23.0;Waterboro Control=22.8",
+        "15|-60.8|57.3|5.3|100.000|58.1|Denmark Control=23.0;Waterboro Control=23.0",
+        "16|-61.1|57.6|5.3|100.000|58.1|Denmark Control=22.9;Waterboro Control=23.3",
+        "17|-62.3|58.8|5.7|99.976|59.5|Denmark Control=23.1;Waterboro Control=23.8",
+        "18|-42.2|38.6|6.0|99.270|39.7|Denmark Control=23.1;Waterboro Control=16.5",
+        "19|-61.0|57.5|5.5|100.000|55.8|Denmark Control=23.1;Waterboro Control=23.6",
+        "20|-42.7|37.9|6.8|98.682|41.3|Denmark Control=23.1;Waterboro Control=16.3",
+        "21|-59.1|55.6|6.1|98.338|57.0|Denmark Control=22.8;Waterboro Control=22.5",
+        "22|-52.8|49.2|5.9|98.834|54.1|Denmark Control=23.0;Waterboro Control=19.9",
+    };
+
+    /**
+     * Denmark 2026-12-27 14:40, 1.1.0-ap-11, HydraSDR RF One 36B463DC-356539C7 at Linearity 8 (Denmark Control, Waterboro
+     * Control).  Rows: label, noise floor, signals above noise, peak, percent at full scale, control channel SNR,
+     * messages a second by channel.
+     */
+    private static final String[] DENMARK_356539C7_1440 = {
+        "1|-88.0|46.3|-34.0|0.000|46.8|Denmark Control=22.9;Waterboro Control=23.1",
+        "2|-87.0|48.7|-31.5|0.000|48.6|Denmark Control=23.0;Waterboro Control=23.0",
+        "3|-85.2|51.2|-27.4|0.000|50.5|Denmark Control=22.8;Waterboro Control=22.8",
+        "4|-83.0|51.9|-24.7|0.000|51.3|Denmark Control=23.0;Waterboro Control=23.0",
+        "5|-80.4|52.0|-22.0|0.000|51.8|Denmark Control=23.2;Waterboro Control=23.0",
+        "6|-77.3|52.3|-18.6|0.000|52.0|Denmark Control=23.2;Waterboro Control=23.3",
+        "7|-73.8|53.9|-13.6|0.000|53.7|Denmark Control=23.1;Waterboro Control=23.2",
+        "8|-73.0|56.6|-10.2|0.000|56.8|Denmark Control=23.1;Waterboro Control=23.1",
+        "9|-71.6|59.7|-5.9|0.000|60.7|Denmark Control=23.1;Waterboro Control=23.1",
+        "10|-69.1|61.2|-2.0|0.000|62.4|Denmark Control=22.8;Waterboro Control=23.3",
+        "11|-66.6|61.9|1.4|66.806|64.4|Denmark Control=22.9;Waterboro Control=22.9",
+        "12|-60.9|57.2|4.7|100.000|60.9|Denmark Control=23.0;Waterboro Control=23.0",
+        "13|-61.3|57.8|5.3|100.000|58.8|Denmark Control=22.8;Waterboro Control=22.8",
+        "14|-62.1|58.6|5.3|100.000|58.7|Denmark Control=23.1;Waterboro Control=23.1",
+        "15|-62.0|58.5|5.3|100.000|58.8|Denmark Control=22.8;Waterboro Control=22.8",
+        "16|-62.3|58.8|5.3|100.000|58.7|Denmark Control=23.2;Waterboro Control=23.0",
+        "17|-62.2|58.7|6.0|99.876|58.9|Denmark Control=23.2;Waterboro Control=23.2",
+        "18|-62.1|58.6|5.2|100.000|58.8|Denmark Control=23.2;Waterboro Control=23.0",
+        "19|-54.3|50.7|5.8|99.891|52.9|Denmark Control=23.4;Waterboro Control=23.3",
+        "20|-48.9|45.4|5.8|99.894|54.7|Denmark Control=23.2;Waterboro Control=20.0",
+        "21|-40.7|37.1|6.3|99.088|53.5|Denmark Control=22.9;Waterboro Control=13.4",
+        "22|-44.0|40.4|6.3|99.079|53.6|Denmark Control=22.8;Waterboro Control=7.9",
+    };
+
+    private static String pickDenmark(String[] rows, double historyPeak)
+    {
+        List<GainSweep.StepResult> results = sweep(rows, true);
+        int own = index(results, "8");
+        //half an hour at 8 with nothing at full scale; the peak leaves no room for a higher setting
+        TunerSignalMonitor.History history = new TunerSignalMonitor.History(new TunerSignalMonitor.Reading(
+            1_000_000_000L, 0.0, historyPeak, 0), 30 * 60_000L);
+        GainSweep.Recommendation recommendation = GainSweep.recommend(results, own, history, "Denmark Control",
+            List.of("Denmark Control", "Waterboro Control"));
+        return results.get(recommendation.index()).label() + " - " + recommendation.explanation();
+    }
+
+    @Test
+    public void denmarkFullDecodingAtEverySettingDoesNotLowerAGainThatMeasuresBetter()
+    {
+        //Decoding is full from 1 to 8 and the noise floor rule chose 4; the control channel is 56.8 dB above the
+        //noise at 8, 53.6 at 7 and 51.4 at 4
+        String pick = pickDenmark(DENMARK_356539C7_1135, -4.2);
+        assertTrue(pick.startsWith("8 - "), pick);
+        assertTrue(pick.contains("decode fully (within 8% of the best) from 1 to 8"), pick);
+        assertTrue(pick.contains("The noise floor alone would put the gain at 4, but the control channel Denmark " +
+            "Control is 51.4 dB above the noise there against 56.8 dB at your setting (8)"), pick);
+        assertTrue(pick.contains("your setting is kept"), pick);
+
+        pick = pickDenmark(DENMARK_356539C7_1440, -4.3);
+        assertTrue(pick.startsWith("8 - "), pick);
+        assertTrue(pick.contains("51.3 dB above the noise there against 56.8 dB at your setting (8)"), pick);
+    }
+
+    @Test
+    public void aLowerSettingThatMeasuresAsWellIsStillRecommended()
+    {
+        //Cambridge at 29.7 dB: MBTA Control is 24.8 dB above the noise there and 24.0 dB at the noise floor setting,
+        //28.0 dB - within 1.5 dB, so the lower setting stands (cambridgeStrongControlChannelsGetTheNoiseFloorSetting)
+        List<GainSweep.StepResult> results = sweep(CAMBRIDGE_20260002, true);
+        GainSweep.StepResult own = results.get(index(results, "29.7 dB"));
+        GainSweep.StepResult noise = results.get(index(results, "28.0 dB"));
+        assertEquals(noise, GainSweep.lowestAsGoodAsOwn(results, results, noise, own));
+
+        //Denmark: 7 is 3.2 dB short of 8, so nothing below 8 is as good
+        results = sweep(DENMARK_356539C7_1135, true);
+        own = results.get(index(results, "8"));
+        assertEquals(own, GainSweep.lowestAsGoodAsOwn(results, results, results.get(index(results, "4")), own));
+
+        //Summit 800 at 10: 8 is 1.5 dB short of 10 (52.3 against 53.8), which is within the tolerance
+        results = sweep(SUMMIT, true);
+        own = results.get(index(results, "10"));
+        GainSweep.StepResult eight = results.get(index(results, "8"));
+        assertEquals(eight, GainSweep.lowestAsGoodAsOwn(results, results, eight, own));
+    }
 }

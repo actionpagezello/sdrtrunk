@@ -3,6 +3,34 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-27 15:25 - Gain Check: full decoding no longer lowers a gain that measures better; `logs\ap-12-gain-decode-snr.patch`
+
+- **State:** `ap-1.0` = `92988016` on GitHub (ap-11 plus the ceiling fix of the entry below, applied, tested on the
+  Windows PC and pushed 12-27 14:48; tree `fdaa7fcbb8796db083bbee97dfb0800071700d09`).  This patch is one commit
+  on top, toward ap-12; the version is not bumped.  Delivered, not yet applied.  Denmark runs ap-11.
+- **Denmark since the entry below:** HydraSDR 35933AC7 at 10 from 13:27: 5 of 15 five minute periods with a trace
+  of clipping (worst 0.11% of samples, peaks to 1.8 dBFS; typical peak -3.5), none over 1%, against 26 of 26 at
+  13.  The 14:38 check (ap-11, a quiet sweep) said 8: the peak needs 4.5 dB less, 9 is 3.3 dB down and 8 is 7.5.
+  The ceiling fix doesn't change that one.  Suggested 9 to Armen as the middle; his choice.  HydraSDR 356539C7 at
+  8: 0 of 41 periods clipped, and a third check said 4.
+- **Fault fixed here:** with a control channel that decodes fully over a range of settings, decoding can't tell
+  them apart and the noise floor rule chose within the range - on 356539C7, 4, though the check measured the
+  control channel 56.8 dB above the noise at 8 and 51.3 to 51.4 dB at 4 in three checks.  Now, where decoding is
+  full at the tuner's own setting and the noise floor setting is below it, the recommendation goes down only as
+  far as the measured signal-to-noise ratio stays within 1.5 dB of the tuner's own setting's
+  (`GainSweep.lowestAsGoodAsOwn`; the control channel's ratio, or the steady signals' when both settings measured
+  the same ones; with neither measured, nothing changes).  It never raises a recommendation above the tuner's
+  setting.  Both recorded 356539C7 sweeps now give 8.
+- **Recorded sweeps that moved:** none of the older ones.  Summit 800 stays 8 (8 is 1.5 dB short of 10, inside the
+  tolerance), Cambridge stays 28.0 dB (0.8 dB short of 29.7), Paxton and Monson don't reach the rule (own setting
+  overloaded; recommendation above own).  Workspace: 2,554 tests, 0 failed.
+- **History to keep in mind:** 1.1.0-ap-4 let the control channel's signal-to-noise ratio pick the setting and it
+  took Cambridge to 36.4 dB, near full scale; ap-5 put the noise floor in charge inside the decoding range.  This
+  change does not bring ap-4 back: it only limits how far *below* the tuner's own setting the choice goes.
+- **Still open:** a clipped history peak gives only the least reduction needed; no warning of thin history after
+  a restart; wrong sentence at the lowest RTL setting; part 2 (occasional overload - Audubon, and now 35933AC7 at
+  10); upstream sync (master `dbd2ded8`).
+
 ## 2026-12-27 13:50 - Denmark on ap-11; Gain Check ceiling fix delivered as `logs\ap-12-gain-ceiling-noise.patch`
 
 - **State:** `ap-1.0` = `464c7081` on GitHub (1.1.0-ap-11, tree `ff451f13c89d97c77695d4434d7185358298febe`), zip built.

@@ -1259,7 +1259,7 @@ public class GainSweep
      */
     private static Recommendation recommendByDecoding(List<StepResult> results, List<StepResult> clean,
         List<StepResult> allowed, List<String> counted, StepResult noiseChoice, String noiseReason, StepResult own,
-        boolean limited, String note)
+        boolean limited, String note, String referenceName)
     {
         StepResult best = null;
         double bestShare = 0.0;
@@ -1330,6 +1330,27 @@ public class GainSweep
             how = "Within that range this is the noise floor setting: " + noiseReason;
         }
 
+        //1.1.0-ap-12: not below the tuner's own setting further than the measured signal-to-noise ratio holds up
+        if(own != null && choice.index() < own.index() && allowed.contains(own) &&
+            own.index() >= allowed.get(innerLow).index() && own.index() <= allowed.get(innerHigh).index())
+        {
+            StepResult kept = lowestAsGoodAsOwn(results, allowed, choice, own);
+
+            if(kept != null && kept.index() > choice.index())
+            {
+                boolean byReference = !Double.isNaN(own.referenceSnrDb()) && !Double.isNaN(choice.referenceSnrDb());
+                String what = byReference ? (referenceName != null ? "the control channel " + referenceName + " is " :
+                    "the control channel is ") : "the steady signals on this tuner are ";
+                how = "The noise floor alone would put the gain at " + choice.label() + ", but " + what +
+                    String.format("%.1f", signalToNoise(results, own, choice)) + " dB above the noise there against " +
+                    String.format("%.1f", signalToNoise(results, own, own)) + " dB at your setting (" + own.label() +
+                    "), and every channel on the tuner loses signal-to-noise with the setting the same way, the " +
+                    "weak ones included" + (kept.index() == own.index() ? "; your setting is kept" : "; " +
+                    kept.label() + " is the lowest setting within " + SNR_TOLERANCE_DB + " dB of your setting's");
+                choice = kept;
+            }
+        }
+
         StringBuilder sb = new StringBuilder(note);
         sb.append("Recommended: ").append(choice.label()).append(".  Measured by decoding: ")
             .append(String.join(", ", counted)).append(counted.size() == 1 ? " decodes" : " decode")
@@ -1387,6 +1408,65 @@ public class GainSweep
     }
 
     /**
+     * 1.1.0-ap-12: signal-to-noise ratio measured at a setting, for comparing it with the tuner's own setting: the
+     * control channel's when it was measured at both, otherwise the steady signals' when both settings measured the
+     * same ones (sameSteadySignals), otherwise NaN.
+     */
+    static double signalToNoise(List<StepResult> results, StepResult own, StepResult result)
+    {
+        if(!Double.isNaN(own.referenceSnrDb()) && !Double.isNaN(result.referenceSnrDb()))
+        {
+            return result.referenceSnrDb();
+        }
+
+        if(own.index() == result.index() ? isSteadySignal(results, own) : sameSteadySignals(results, own, result))
+        {
+            return result.signalDb();
+        }
+
+        return Double.NaN;
+    }
+
+    /**
+     * 1.1.0-ap-12: the lowest allowed setting, from the candidate up to the tuner's own setting, whose measured
+     * signal-to-noise ratio is within SNR_TOLERANCE_DB of the tuner's own setting's.  Where decoding is full over a
+     * range of settings it can't tell them apart, and the noise floor rule then chose the low end of the range
+     * although the check measured the signals further above the noise at the tuner's setting.
+     *
+     * Denmark 2026-12-27, HydraSDR RF One 356539C7 at Linearity 8, never at full scale in 41 five minute periods:
+     * Denmark Control and Waterboro Control decoded 23 messages a second at every setting from 1 to 22, and the noise
+     * floor rule chose 4.  The control channel was 56.8 dB above the noise at 8 and 51.3 dB at 4, in three checks.
+     *
+     * @return the setting, or null when the signal-to-noise ratio wasn't measured at both the candidate and the
+     * tuner's own setting (nothing measured says the candidate is worse, and the recommendation stands)
+     */
+    static StepResult lowestAsGoodAsOwn(List<StepResult> results, List<StepResult> allowed, StepResult candidate,
+                                        StepResult own)
+    {
+        double ownSnr = signalToNoise(results, own, own);
+
+        if(Double.isNaN(ownSnr) || Double.isNaN(signalToNoise(results, own, candidate)))
+        {
+            return null;
+        }
+
+        for(StepResult result : allowed)
+        {
+            if(result.index() >= candidate.index() && result.index() <= own.index())
+            {
+                double snr = signalToNoise(results, own, result);
+
+                if(!Double.isNaN(snr) && snr >= ownSnr - SNR_TOLERANCE_DB - 0.05)
+                {
+                    return result;
+                }
+            }
+        }
+
+        return own;
+    }
+
+    /**
      * Recommends a setting from the results alone, without the tuner's history (for tests)
      */
     public static Recommendation recommend(List<StepResult> results)
@@ -1436,6 +1516,9 @@ public class GainSweep
      * 1b. Settings at and above a noise floor jump are out as well (frontEndOverloadIndex).
      * 5.  When the check counted decoded messages and a channel on the tuner decodes continuously, decoding decides
      *     among the allowed settings (recommendByDecoding), ahead of rule 4 and the steady signal rule.
+     * 5b. 1.1.0-ap-12: where decoding is full at the tuner's own setting and the noise floor setting is below it, the
+     *     recommendation goes down only as far as the measured signal-to-noise ratio stays within 1.5 dB of the
+     *     tuner's own setting's (lowestAsGoodAsOwn).
      *
      * @param controlNames names of the channels that are control channels by their decoder (GainCheckReference)
      */
@@ -1810,7 +1893,7 @@ public class GainSweep
         if(!counted.isEmpty())
         {
             Recommendation byDecoding = recommendByDecoding(results, clean, allowed, counted, noiseChoice,
-                noiseReason, own, maxIndex != Integer.MAX_VALUE, note.toString());
+                noiseReason, own, maxIndex != Integer.MAX_VALUE, note.toString(), referenceName);
 
             if(byDecoding != null)
             {
