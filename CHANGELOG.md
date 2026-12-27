@@ -5,6 +5,27 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.1.0-ap-11] - 2026-12-27
+
+Gain Check no longer goes lower than an overload needs.  Builds on 1.1.0-ap-10.
+
+### Fixed
+- **Gain Check went far too low after an overload on a tuner with no steady signal.**  When a tuner has overloaded
+  at its setting, the check works out how far down the gain has to go to clear it.  On a tuner with no control
+  channel and no steady signal at that setting, it then followed the noise floor rule and went much lower.  It now
+  recommends the setting the overload needs, and goes lower only when a steady signal measured at that setting
+  shows a lower one does as well.  Nothing changes on a tuner that has not overloaded at its setting.
+
+  North Hampton, 2026-12-24, HydraSDR RF One at Linearity 13: the overload needed 11 and the check recommended 4,
+  where Raymond Police played no voice at all (all 729 voice frames at 11).  That recorded check now gives 11.
+  Every other recorded check from the fleet is recommended as before.
+
+  Not changed yet: a tuner that overloads only in short bursts and has no clean setting (the two RTLs at Audubon).
+  The check still steps such a tuner down each time it is run, so don't run it on those two.
+
+### Tests
+- The simulated tuner test starts the JavaFX toolkit headless, like the other tests that start it.
+
 ## [1.1.0-ap-10] - 2026-12-26
 
 The tuner's gain in the log, and the fork brought closer to upstream.  Builds on 1.1.0-ap-9.

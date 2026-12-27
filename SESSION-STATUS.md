@@ -3,6 +3,19 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-27 09:50 - `1.1.0-ap-11` delivered as `logs\ap-1.1.0-ap-11.patch`: version and notes
+
+- **State:** `ap-1.0` = `746cc590` on GitHub (tree `d1c24186eb319afeaf4dc5f46dce8b4f1f6ceb21`): ap-10 plus the
+  Gain Check change of the entry below, applied, tested on the Windows PC and pushed 12-27 09:35.  This patch is
+  one commit on top: `projectVersion=1.1.0-ap-11`, the CHANGELOG entry and this entry.  Delivered and not yet
+  applied; no ap-11 zip exists yet.  Audubon and North Hampton run ap-10.
+- **Why now and not after part 2 (Armen asked):** part 1 stands alone, and Denmark is about to be set up, where
+  the old logic sent the HydraSDR too low once before.  Part 2 goes in a later build.  Until it exists, don't run
+  Gain Check on the two Audubon RTLs.
+- **Plan for Denmark (agreed in outline 12-27):** note the HydraSDR's gain as it is; install ap-11; let it run half
+  an hour or more; run a Gain Check on the HydraSDR; do not apply the result; send the log.  This is the first
+  live run of the new rule, and a second recorded sweep to replay.
+
 ## 2026-12-27 09:40 - ap-10 running on Audubon and North Hampton; first Gain Check change toward ap-11 delivered as `logs\ap-11-gain-ceiling.patch`
 
 - **State:** `ap-1.0` = `beba66a8` on GitHub (1.1.0-ap-10, tree `eef2558402d0bfcec0e342f4366fc971d58924bb`), zip in
