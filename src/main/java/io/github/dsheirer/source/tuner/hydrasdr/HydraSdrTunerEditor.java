@@ -53,6 +53,7 @@ public class HydraSdrTunerEditor extends TunerEditor<HydraSdrTuner, HydraSdrTune
     private CheckBox mLNAAGCCheckBox;
     private CheckBox mMixerAGCCheckBox;
     private CheckBox mBiasTCheckBox;
+    private CheckBox mPackingCheckBox;
 
     /**
      * Constructs an instance
@@ -95,6 +96,7 @@ public class HydraSdrTunerEditor extends TunerEditor<HydraSdrTuner, HydraSdrTune
 
         TunerSection options = addSection("Options");
         options.addControl(getBiasTCheckBox());
+        options.addControl(getPackingCheckBox());
     }
 
     @Override
@@ -103,6 +105,8 @@ public class HydraSdrTunerEditor extends TunerEditor<HydraSdrTuner, HydraSdrTune
         getSampleRateCombo().setDisable(!hasTuner() || getTuner().getTunerController().isLockedSampleRate());
         getBiasTCheckBox().setDisable(!hasTuner());
         getBiasTCheckBox().setSelected(hasTuner() && hasConfiguration() && getConfiguration().isBiasT());
+        getPackingCheckBox().setDisable(!hasTuner());
+        getPackingCheckBox().setSelected(hasTuner() && hasConfiguration() && getConfiguration().isPacking());
         updateGainComponents((hasTuner() && hasConfiguration()) ? getConfiguration().getGain() : null);
 
         if(hasTuner())
@@ -143,6 +147,29 @@ public class HydraSdrTunerEditor extends TunerEditor<HydraSdrTuner, HydraSdrTune
         }
 
         return mBiasTCheckBox;
+    }
+
+    /**
+     * Checkbox to enable/disable sample packing, which uses a quarter less USB bandwidth
+     */
+    private CheckBox getPackingCheckBox()
+    {
+        if(mPackingCheckBox == null)
+        {
+            mPackingCheckBox = new CheckBox("Packing");
+            mPackingCheckBox.setDisable(true);
+            mPackingCheckBox.setTooltip(new Tooltip("Pack 12-bit samples for USB transfer, which uses 1/4 less " +
+                    "USB bandwidth.  The sample stream briefly restarts when this is changed."));
+            mPackingCheckBox.setOnAction(e -> {
+                if(hasTuner() && !isLoading() &&
+                    applyToTuner("Packing", () -> getTuner().getController().setPacking(mPackingCheckBox.isSelected())))
+                {
+                    save();
+                }
+            });
+        }
+
+        return mPackingCheckBox;
     }
 
     private CheckBox getLNAAGCCheckBox()
@@ -473,6 +500,7 @@ public class HydraSdrTunerEditor extends TunerEditor<HydraSdrTuner, HydraSdrTune
             config.setMixerAGC(getMixerAGCCheckBox().isSelected());
             config.setLNAAGC(getLNAAGCCheckBox().isSelected());
             config.setBiasT(getBiasTCheckBox().isSelected());
+            config.setPacking(getPackingCheckBox().isSelected());
             saveConfiguration();
         }
     }
