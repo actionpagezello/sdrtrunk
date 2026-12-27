@@ -19,35 +19,46 @@
 
 package io.github.dsheirer.source.tuner.frequency;
 
-import io.github.dsheirer.source.SourceEvent;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
 import io.github.dsheirer.source.ISourceEventProcessor;
+import io.github.dsheirer.source.SourceEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-
-/**
- * AP-fork (1.0.0-ap-10): a sample rate change can stop a channel, which removes its processor from the frequency
- * controller during the same broadcast, on the same thread.  That threw ConcurrentModificationException (seen on
- * Paxton and Monson) and the remaining processors missed the event.
- */
-class FrequencyControllerTest
+public class FrequencyControllerTest
 {
+    /**
+     * A tuner can be stopped, which disposes the frequency controller, while another thread, such as a spectral
+     * display, is using it.  The lock has to be released anyway: the two receive ports of a PlutoSDR share it.
+     */
+    @Test
+    void lockIsReleasedWhenDisposedInTheMeantime() throws Exception
+    {
+        ReentrantLock lock = new ReentrantLock();
+        FrequencyController controller = new FrequencyController(new TestTunable(lock));
+        ISourceEventProcessor processor = event -> controller.dispose();
+        controller.addSourceEventProcessor(processor);
+        assertFalse(lock.isLocked());
+
+        controller.broadcast(SourceEvent.lockedSampleRateState());
+
+        assertFalse(lock.isLocked());
+    }
+
+    /**
+     * AP-fork (1.0.0-ap-10): a sample rate change can stop a channel, which removes its processor from the frequency
+     * controller during the same broadcast, on the same thread.  That threw ConcurrentModificationException (seen on
+     * Paxton and Monson) and the remaining processors missed the event.
+     */
     @Test
     void processorRemovedDuringBroadcastDoesNotStopTheBroadcast()
     {
-        ReentrantLock lock = new ReentrantLock();
-        FrequencyController controller = new FrequencyController(new FrequencyController.Tunable()
-        {
-            @Override public ReentrantLock getLock() { return lock; }
-            @Override public long getTunedFrequency() { return 0; }
-            @Override public void setTunedFrequency(long frequency) { }
-            @Override public double getCurrentSampleRate() { return 2_400_000; }
-            @Override public boolean canTune(long frequency) { return true; }
-        });
+        FrequencyController controller = new FrequencyController(new TestTunable(new ReentrantLock()));
 
         List<String> received = new ArrayList<>();
         ISourceEventProcessor[] first = new ISourceEventProcessor[1];
@@ -65,5 +76,37 @@ class FrequencyControllerTest
         received.clear();
         assertDoesNotThrow(() -> controller.broadcast(SourceEvent.sampleRateChange(2_400_000)));
         assertEquals(List.of("second", "third"), received);
+    }
+
+    private record TestTunable(ReentrantLock lock) implements FrequencyController.Tunable
+    {
+        @Override
+        public ReentrantLock getLock()
+        {
+            return lock;
+        }
+
+        @Override
+        public long getTunedFrequency()
+        {
+            return 0;
+        }
+
+        @Override
+        public void setTunedFrequency(long frequency)
+        {
+        }
+
+        @Override
+        public double getCurrentSampleRate()
+        {
+            return 0;
+        }
+
+        @Override
+        public boolean canTune(long frequency)
+        {
+            return true;
+        }
     }
 }
