@@ -22,6 +22,7 @@ import io.github.dsheirer.buffer.INativeBuffer;
 import io.github.dsheirer.sample.complex.InterleavedComplexSamples;
 import java.text.DecimalFormat;
 import java.util.Iterator;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,6 +40,9 @@ import org.slf4j.LoggerFactory;
  *
  * A summary is logged every LOG_INTERVAL_MS: a warning when at least REPORT_PERCENT of the checked samples were at full
  * scale, or the tuner itself reported an overload (RSP), otherwise nothing.
+ *
+ * 1.1.0-ap-14: the warning names the strongest signal measured while the samples were at full scale, over the whole
+ * period, and its advice depends on how much overload there was (see advice()).
  */
 public class TunerSignalMonitor
 {
@@ -76,19 +80,47 @@ public class TunerSignalMonitor
         return !Double.isNaN(peakDbfs) && peakDbfs > 0.0;
     }
 
+    /**
+     * 1.1.0-ap-13 (moved here from the gain check in 1.1.0-ap-14): overload below this share of samples at full
+     * scale, percent, is a trace.
+     *
+     * Denmark 2026-12-27, HydraSDR RF One 35933AC7, overloaded by Oxford County Fire, one of its own channels, 60 dB
+     * above the noise.  At Linearity 13 (7 to 10% over 30 minutes) every one of Saco Valley Fire's 20 calls fell
+     * inside an Oxford County Fire transmission and 17 were under a second: overload products, not traffic.  At 10
+     * (0.03 to 0.05%, peaks to 1.8 dBFS) there were none in 54 transmissions, and the other channels' calls were no
+     * shorter in the 5 minute periods with clipping (1 of 32 under a second) than in those without (4 of 64).
+     * Nothing was measured between 0.05% and 1%, so the limit sits just above what was shown to be harmless.
+     */
+    public static final double TRACE_OVERLOAD_PERCENT = 0.1;
+    /**
+     * 1.1.0-ap-13: ... and the peak is at or below this, dBFS.  The share of samples at full scale understates a
+     * converter that clips (isConverterClipping): Denmark 2026-11-24 peaked 2.2 to 3.4 dBFS with 0.000%.  The peaks
+     * found harmless on 2026-12-27 were 0.3 to 1.8 dBFS.
+     */
+    public static final double TRACE_OVERLOAD_PEAK_DBFS = 2.0;
+
     static final long CHECK_INTERVAL_MS = 250;
     static final long LOG_INTERVAL_MS = 5 * 60 * 1000;
     //Period covered by the meter readings
     static final long RECENT_MS = 3000;
 
     private final Supplier<String> mTunerName;
-    //ap-16: describes the strongest signal for the overload warning, or returns null
-    private volatile Supplier<String> mStrongestSignal = () -> null;
-    //ap-16: keeps the spectrum measurement running for the strongest signal in the last seconds of an overloaded period
+    //ap-16: the strongest signal in the tuner's bandwidth in the latest spectrum measurement, or null
+    private volatile Supplier<TunerNoiseFloorEstimator.StrongestSignal> mStrongestSignal = () -> null;
+    //1.1.0-ap-14: puts a strongest signal in words for the overload warning, or returns null
+    private volatile Function<TunerNoiseFloorEstimator.StrongestSignal,String> mStrongestSignalText = signal -> null;
+    //ap-16: keeps the spectrum measurement running
     private volatile Runnable mStrongestSignalWarmUp = () -> {};
+    /**
+     * 1.1.0-ap-14: after samples at full scale, the strongest signal is read for this long.  The spectrum is measured
+     * over a second at a time, so the measurement that holds the overload is published up to a second after it.
+     */
+    static final long STRONGEST_SIGNAL_SAMPLE_MS = 1500;
+    private long mSampleStrongestUntil;
+    //1.1.0-ap-14: the strongest signal measured while the tuner overloaded in this logging period, or null
+    private TunerNoiseFloorEstimator.StrongestSignal mLogStrongest;
     //ap-10: the tuner's gain setting in words, added to each summary so a day's log shows the gain it ran at
     private volatile String mGainDescription;
-    static final long STRONGEST_SIGNAL_WARM_UP_MS = 10_000;
     private volatile boolean mIntensive;
     private long mLastCheck;
 
@@ -124,15 +156,25 @@ public class TunerSignalMonitor
     }
 
     /**
-     * AP-fork (ap-16): sets the description of the strongest signal added to the overload warning, so the transmitter
+     * AP-fork (ap-16): sets the source of the strongest signal added to the overload warning, so the transmitter
      * causing the overload can be found.
-     * @param strongestSignal supplies the description, or null when unknown
-     * @param warmUp called in the last seconds of an overloaded period so the spectrum measurement is running when
-     * the warning is written
+     *
+     * 1.1.0-ap-14: the signal is read while samples are at full scale and the strongest one of the period is kept.
+     * Until then one second of spectrum was read as the warning was written, which names whatever is on the air at
+     * that moment.  Denmark 2026-12-27, RTL 97350833, overloaded in 21 of 21 five minute periods by a transmitter on
+     * 173.7875 MHz, 51 dB above the noise, that keys up now and then: 20 of the 21 warnings named Cornish Control,
+     * the tuner's own control channel at 11 to 12 dB, and said that lowering the gain would cost it nothing.
+     *
+     * @param strongestSignal supplies the strongest signal of the latest spectrum measurement, or null when there is
+     * none
+     * @param text puts a signal in words for the warning, or returns null to leave it out
+     * @param warmUp keeps the spectrum measurement running; called while samples are at full scale
      */
-    public void setStrongestSignal(Supplier<String> strongestSignal, Runnable warmUp)
+    public void setStrongestSignal(Supplier<TunerNoiseFloorEstimator.StrongestSignal> strongestSignal,
+                                   Function<TunerNoiseFloorEstimator.StrongestSignal,String> text, Runnable warmUp)
     {
         mStrongestSignal = strongestSignal != null ? strongestSignal : () -> null;
+        mStrongestSignalText = text != null ? text : signal -> null;
         mStrongestSignalWarmUp = warmUp != null ? warmUp : () -> {};
     }
 
@@ -225,6 +267,17 @@ public class TunerSignalMonitor
             mLogClipped += clipped;
             mLogPeak = Math.max(mLogPeak, peak);
             addHistory(checked, clipped, peak, 0, now);
+
+            //1.1.0-ap-14: a peak above full scale is a converter that clips with no sample counted (ap-22)
+            if(clipped > 0 || peak > 1.0f)
+            {
+                mSampleStrongestUntil = now + STRONGEST_SIGNAL_SAMPLE_MS;
+            }
+
+            if(now <= mSampleStrongestUntil)
+            {
+                sampleStrongestSignal();
+            }
         }
 
         mSlot = (mSlot + 1) % RECENT_SLOTS;
@@ -241,17 +294,44 @@ public class TunerSignalMonitor
         {
             logPeriod(now);
         }
-        else if(now - mLogPeriodStart >= LOG_INTERVAL_MS - STRONGEST_SIGNAL_WARM_UP_MS && mLogChecked > 0 &&
-            (isReportable(100.0 * mLogClipped / mLogChecked) || mLogOverloadEvents > 0 || mLogPeak > 1.0f))
+    }
+
+    /**
+     * 1.1.0-ap-14: reads the strongest signal of the latest spectrum measurement and keeps it when it is the strongest
+     * seen while the tuner overloaded, for this logging period and for the history.  Keeps the measurement running.
+     */
+    private void sampleStrongestSignal()
+    {
+        TunerNoiseFloorEstimator.StrongestSignal signal = null;
+
+        try
         {
-            try
-            {
-                mStrongestSignalWarmUp.run();
-            }
-            catch(RuntimeException e)
-            {
-                //The warning is written without the strongest signal
-            }
+            mStrongestSignalWarmUp.run();
+            signal = mStrongestSignal.get();
+        }
+        catch(RuntimeException e)
+        {
+            //The warning is written without the strongest signal
+        }
+
+        if(signal == null)
+        {
+            return;
+        }
+
+        if(mLogStrongest == null || signal.aboveNoiseDb() > mLogStrongest.aboveNoiseDb())
+        {
+            mLogStrongest = signal;
+        }
+
+        long[] bucket = mHistory.peekLast();
+
+        //Kept in the minute's bucket as thousandths of a dB; a bin count of 0 means none
+        if(bucket != null && (bucket[7] == 0 || signal.aboveNoiseDb() * 1000 > bucket[6]))
+        {
+            bucket[5] = signal.frequency();
+            bucket[6] = Math.round(signal.aboveNoiseDb() * 1000);
+            bucket[7] = Math.max(1, signal.usableBins());
         }
     }
 
@@ -268,6 +348,8 @@ public class TunerSignalMonitor
         {
             mLogOverloadEvents++;
             addHistory(0, 0, 0, 1, now);
+            //1.1.0-ap-14: the strongest signal is read with the samples that follow
+            mSampleStrongestUntil = now + STRONGEST_SIGNAL_SAMPLE_MS;
         }
     }
 
@@ -289,7 +371,8 @@ public class TunerSignalMonitor
 
         if(last == null || last[0] != bucket)
         {
-            last = new long[]{bucket, 0, 0, 0, 0};
+            //1.1.0-ap-14: 5 to 7 hold the strongest signal while overloaded (sampleStrongestSignal)
+            last = new long[]{bucket, 0, 0, 0, 0, 0, 0, 0};
             mHistory.addLast(last);
         }
 
@@ -330,6 +413,7 @@ public class TunerSignalMonitor
         long peak = 0;
         int events = 0;
         long earliest = now / BUCKET_MS - HISTORY_MS / BUCKET_MS;
+        long[] strongest = null;
 
         for(long[] bucket : mHistory)
         {
@@ -339,21 +423,39 @@ public class TunerSignalMonitor
                 clipped += bucket[2];
                 peak = Math.max(peak, bucket[3]);
                 events += bucket[4];
+
+                if(bucket[7] > 0 && (strongest == null || bucket[6] > strongest[6]))
+                {
+                    strongest = bucket;
+                }
             }
         }
 
         long covered = mHistoryStart == 0 ? 0 : Math.min(HISTORY_MS, now - mHistoryStart);
         Reading reading = new Reading(checked, checked > 0 ? 100.0 * clipped / checked : 0.0,
             checked > 0 ? toDb(peak / 1_000_000f) : Double.NaN, events);
-        return new History(reading, covered);
+        return new History(reading, covered, strongest == null ? null :
+            new TunerNoiseFloorEstimator.StrongestSignal(strongest[5], strongest[6] / 1000.0, (int)strongest[7]));
     }
 
     /**
      * ap-12: readings at the current gain setting
      * @param reading over the period
      * @param coveredMs length of the period, up to 30 minutes
+     * @param strongestWhileOverloaded 1.1.0-ap-14: the strongest signal measured while the tuner overloaded during
+     * the period, or null when it didn't overload or nothing was measured then
      */
-    public record History(Reading reading, long coveredMs) {}
+    public record History(Reading reading, long coveredMs,
+                          TunerNoiseFloorEstimator.StrongestSignal strongestWhileOverloaded)
+    {
+        /**
+         * Constructs a history without a strongest signal
+         */
+        public History(Reading reading, long coveredMs)
+        {
+            this(reading, coveredMs, null);
+        }
+    }
 
     private void logPeriod(long now)
     {
@@ -380,11 +482,12 @@ public class TunerSignalMonitor
                 sb.append(" (above 0 dBFS: the tuner's converter is clipping)");
             }
 
+            //1.1.0-ap-14: the strongest signal measured while the samples were at full scale
             String strongest = null;
 
             try
             {
-                strongest = mStrongestSignal.get();
+                strongest = mLogStrongest != null ? mStrongestSignalText.apply(mLogStrongest) : null;
             }
             catch(RuntimeException e)
             {
@@ -393,11 +496,11 @@ public class TunerSignalMonitor
 
             if(strongest != null)
             {
-                sb.append(", strongest signal ").append(strongest);
+                sb.append(", strongest signal while overloaded ").append(strongest);
             }
 
             sb.append(gainSuffix(mGainDescription));
-            sb.append(" - reduce the gain (Gain Check in the tuner panel finds a setting)");
+            sb.append(advice(new Reading(mLogChecked, percent, toDb(mLogPeak), mLogOverloadEvents)));
             LOG.warn(sb.toString());
         }
         else if(LOG.isDebugEnabled())
@@ -412,6 +515,26 @@ public class TunerSignalMonitor
         mLogClipped = 0;
         mLogPeak = 0;
         mLogOverloadEvents = 0;
+        mLogStrongest = null;
+    }
+
+    /**
+     * 1.1.0-ap-14: what the overload warning tells the user to do.  A trace needs nothing done (Reading.isTrace).
+     * Anything more asks for less gain, and says what to do when there is none to take away: until now every warning
+     * ended "reduce the gain", also for a trace and for a tuner at its lowest setting (Denmark 2026-12-27, RTL
+     * 97350833 at 0.0 dB, 21 warnings in a row).
+     * @param period readings of the logging period
+     * @return the end of the warning
+     */
+    static String advice(Reading period)
+    {
+        if(period.isTrace())
+        {
+            return " - a trace: no need to reduce the gain for this alone";
+        }
+
+        return " - reduce the gain if it can go lower (Gain Check in the tuner panel finds a setting); at the lowest " +
+            "gain a filter or attenuator ahead of the tuner is the cure";
     }
 
     /**
@@ -517,6 +640,17 @@ public class TunerSignalMonitor
         public boolean isClipping()
         {
             return isReportable(clippedPercent) || isConverterClipping(peakDbfs);
+        }
+
+        /**
+         * 1.1.0-ap-13 (here since 1.1.0-ap-14): the overload is a trace: samples at full scale or a converter that
+         * clipped, a small share of them (TRACE_OVERLOAD_PERCENT), a peak barely over (TRACE_OVERLOAD_PEAK_DBFS),
+         * and no overload reported by the tuner itself (those have their own rule in the gain check, ap-16).
+         */
+        public boolean isTrace()
+        {
+            return isClipping() && overloadEvents == 0 && clippedPercent < TRACE_OVERLOAD_PERCENT &&
+                (Double.isNaN(peakDbfs) || peakDbfs <= TRACE_OVERLOAD_PEAK_DBFS);
         }
 
         /**

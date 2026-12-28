@@ -800,34 +800,23 @@ public class GainSweep
 
     /**
      * 1.1.0-ap-13: overload at the tuner's own setting below this share of samples at full scale over the history,
-     * percent, is a trace: the setting is kept unless the check measured that a lower one does as well.
-     *
-     * Denmark 2026-12-27, HydraSDR RF One 35933AC7, overloaded by Oxford County Fire, one of its own channels, 60 dB
-     * above the noise.  At Linearity 13 (7 to 10% over 30 minutes) every one of Saco Valley Fire's 20 calls fell
-     * inside an Oxford County Fire transmission and 17 were under a second: overload products, not traffic.  At 10
-     * (0.03 to 0.05%, peaks to 1.8 dBFS) there were none in 54 transmissions, and the other channels' calls were no
-     * shorter in the 5 minute periods with clipping (1 of 32 under a second) than in those without (4 of 64).  The
-     * check still recommended 8, which costs every channel 3 to 4 dB.  Nothing was measured between 0.05% and 1%,
-     * so the limit sits just above what was shown to be harmless.
+     * percent, is a trace: the setting is kept unless the check measured that a lower one does as well.  At Denmark
+     * on 2026-12-27 the check recommended 8 for a HydraSDR RF One at 10 with 0.016%, which costs every channel 3 to
+     * 4 dB.  1.1.0-ap-14: the limits and what they were measured on are in TunerSignalMonitor, whose five minute
+     * warning uses them too.
      */
-    static final double TRACE_OVERLOAD_PERCENT = 0.1;
-    /**
-     * 1.1.0-ap-13: ... and the history's peak is at or below this, dBFS.  The share of samples at full scale
-     * understates a converter that clips (TunerSignalMonitor.isConverterClipping): Denmark 2026-11-24 peaked 2.2 to
-     * 3.4 dBFS with 0.000%.  The peaks found harmless on 2026-12-27 were 0.3 to 1.8 dBFS.
-     */
-    static final double TRACE_OVERLOAD_PEAK_DBFS = 2.0;
+    static final double TRACE_OVERLOAD_PERCENT = TunerSignalMonitor.TRACE_OVERLOAD_PERCENT;
+    //1.1.0-ap-13: ... and the history's peak is at or below this, dBFS
+    static final double TRACE_OVERLOAD_PEAK_DBFS = TunerSignalMonitor.TRACE_OVERLOAD_PEAK_DBFS;
 
     /**
-     * 1.1.0-ap-13: true when the history's overload is a trace (see TRACE_OVERLOAD_PERCENT): samples at full scale
-     * or a converter that clipped, a small share of them, a peak barely over, and no overload reported by the tuner
-     * itself (those have their own rule, ap-16).
+     * 1.1.0-ap-13: true when the history's overload is a trace (TunerSignalMonitor.Reading.isTrace): samples at full
+     * scale or a converter that clipped, a small share of them, a peak barely over, and no overload reported by the
+     * tuner itself (those have their own rule, ap-16).
      */
     static boolean isTraceOverload(TunerSignalMonitor.Reading reading)
     {
-        return reading != null && reading.isClipping() && reading.overloadEvents() == 0 &&
-            reading.clippedPercent() < TRACE_OVERLOAD_PERCENT &&
-            (Double.isNaN(reading.peakDbfs()) || reading.peakDbfs() <= TRACE_OVERLOAD_PEAK_DBFS);
+        return reading != null && reading.isTrace();
     }
 
     /**
@@ -1394,7 +1383,41 @@ public class GainSweep
             .append(String.join(", ", counted)).append(counted.size() == 1 ? " decodes" : " decode")
             .append(" fully (within ").append(Math.round(100 * (1.0 - DECODE_WINDOW_SHARE))).append("% of the best) ");
 
-        if(low == high)
+        //1.1.0-ap-14: the range is given over every setting without overload, and the allowed part of it said
+        //separately.  Denmark 2026-12-27, RTL 24711130 at 0.0 dB, the only setting its peaks allowed: "Woodstock
+        //Control decodes fully only at 0.0 dB", with 23 messages a second at every setting up to 25.4 dB.
+        int cleanLow = clean.indexOf(allowed.get(low));
+        int cleanHigh = clean.indexOf(allowed.get(high));
+
+        while(cleanLow > 0 && decodeShare(results, counted, clean.get(cleanLow - 1)) >= bar)
+        {
+            cleanLow--;
+        }
+
+        while(cleanHigh >= 0 && cleanHigh < clean.size() - 1 &&
+            decodeShare(results, counted, clean.get(cleanHigh + 1)) >= bar)
+        {
+            cleanHigh++;
+        }
+
+        boolean wider = cleanLow >= 0 && cleanHigh >= 0 && (clean.get(cleanLow).index() < allowed.get(low).index() ||
+            clean.get(cleanHigh).index() > allowed.get(high).index());
+
+        if(wider)
+        {
+            sb.append("from ").append(clean.get(cleanLow).label()).append(" to ").append(clean.get(cleanHigh).label())
+                .append("; the limit above allows ");
+
+            if(low == high)
+            {
+                sb.append("only ").append(allowed.get(low).label());
+            }
+            else
+            {
+                sb.append(allowed.get(low).label()).append(" to ").append(allowed.get(high).label());
+            }
+        }
+        else if(low == high)
         {
             sb.append("only at ").append(allowed.get(low).label());
         }
@@ -1599,6 +1622,8 @@ public class GainSweep
         boolean overloadCeiling = false;
         //1.1.0-ap-13: that overload was a trace, and the tuner's own setting is the highest allowed
         boolean traceOverload = false;
+        //1.1.0-ap-14: the history showed no overload, and its highest peak set the highest setting allowed
+        double headroomPeak = Double.NaN;
         StringBuilder note = new StringBuilder();
         StepResult own = null;
 
@@ -1765,6 +1790,7 @@ public class GainSweep
                 double peak = history.reading().peakDbfs();
                 double ownDb = gainDb(own.label());
                 quietHistory = !Double.isNaN(peak) && peak <= QUIET_PEAK_DBFS;
+                headroomPeak = peak;
 
                 if(!Double.isNaN(ownDb))
                 {
@@ -2150,10 +2176,30 @@ public class GainSweep
                     result.signalDb() > choice.signalDb() + SNR_TOLERANCE_DB)
                 {
                     limited = "  More gain would still help the weaker channels (" +
-                        String.format("%.1f", result.signalDb()) + " dB above the noise at " + result.label() +
-                        "), but the tuner's peaks leave no room for it: a strong signal is overloading this tuner.  " +
-                        "Moving the strongest signals to another tuner, or a notch filter for them ahead of this " +
-                        "one, would let the gain go higher.";
+                        String.format("%.1f", result.signalDb()) + " dB above the noise at " + result.label() + "), ";
+
+                    //1.1.0-ap-14: "a strong signal is overloading this tuner" was said whatever stopped the higher
+                    //setting.  Denmark 2026-12-27, HydraSDR RF One 35933AC7 at Linearity 9: clean in 21 of 21 five
+                    //minute periods, highest peak -1.3 dBFS.
+                    if(overloadCeiling)
+                    {
+                        limited += "but the tuner's peaks leave no room for it: a strong signal is overloading " +
+                            "this tuner.  Moving the strongest signals to another tuner, or a notch filter for " +
+                            "them ahead of this one, would let the gain go higher.";
+                    }
+                    else if(!Double.isNaN(headroomPeak))
+                    {
+                        limited += "but the tuner's peaks leave no room for it (highest peak " +
+                            String.format("%.1f", headroomPeak) + " dBFS at your setting).  The strongest signals " +
+                            "on this tuner set that limit: moving them to another tuner, or a notch filter for " +
+                            "them ahead of this one, would let the gain go higher.";
+                    }
+                    else
+                    {
+                        limited += "but no higher setting is considered until there is more history at your " +
+                            "setting.";
+                    }
+
                     break;
                 }
             }
@@ -2161,6 +2207,45 @@ public class GainSweep
 
         return new Recommendation(choice.index(), note + "Recommended: " + choice.label() + ".  " + reason + "." +
             limited);
+    }
+
+    /**
+     * AP-fork (ap-17): when the tuner overloaded and the strongest signal in its bandwidth is one of its own channels,
+     * says that lowering the gain costs that channel nothing.  Denmark 2026-11-22: Oxford County Fire on RTL 24711130
+     * was 60 dB above the noise and clipping the tuner it is received on.
+     *
+     * 1.1.0-ap-14: the signal is the strongest one measured while the tuner overloaded over the history, not the
+     * strongest at the end of the check, and it is only named when it is strong enough to be the cause
+     * (StrongestSignal.canOverload).  Denmark 2026-12-27, RTL 97350833 at 0.0 dB: the check named Cornish Control,
+     * 17 dB above the noise, as "what overloads the tuner" and added that lowering the gain costs it nothing - on a
+     * tuner at its lowest gain, overloaded by a transmitter on 173.7875 MHz that isn't one of its channels.  A signal
+     * that isn't one of the tuner's channels is now named too, and at the lowest setting nothing is said about
+     * lowering the gain.
+     *
+     * @param strongest signal while the tuner overloaded, or null when it didn't or none was measured
+     * @param channel name of the tuner's channel at the signal's frequency, or null
+     * @param lowest true when the tuner's own setting is its lowest
+     * @return note starting with two spaces, or an empty string
+     */
+    static String strongestSignalNote(TunerNoiseFloorEstimator.StrongestSignal strongest, String channel,
+                                      boolean lowest)
+    {
+        if(strongest == null || !strongest.canOverload())
+        {
+            return "";
+        }
+
+        if(channel == null)
+        {
+            return String.format(java.util.Locale.US, "  The strongest signal while the tuner overloaded was at %.4f " +
+                "MHz, %.0f dB above the noise; it is not one of this tuner's channels.", strongest.frequency() / 1E6,
+                strongest.aboveNoiseDb());
+        }
+
+        return String.format(java.util.Locale.US, "  The strongest signal while the tuner overloaded was one of its " +
+            "own channels, %s (%.4f MHz, %.0f dB above the noise), and it is what overloads the tuner.", channel,
+            strongest.frequency() / 1E6, strongest.aboveNoiseDb()) + (lowest ? "" : "  Lowering the gain costs it " +
+            "nothing - check that the weakest channels on this tuner still come through.");
     }
 
     /**

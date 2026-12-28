@@ -359,43 +359,14 @@ public class GainCheckWindow extends Stage
             mReferenceName, mControlNames);
         mRecommendedIndex = recommendation.index();
         mTable.refresh();
-        String explanation = recommendation.explanation() + ownChannelNote();
+        //1.1.0-ap-14: the strongest signal while the tuner overloaded, from the history
+        TunerNoiseFloorEstimator.StrongestSignal strongest = mHistory != null && mHistory.reading().isOverloaded() ?
+            mHistory.strongestWhileOverloaded() : null;
+        String explanation = recommendation.explanation() + GainSweep.strongestSignalNote(strongest, strongest != null ?
+            mController.getChannelNameAt(strongest.frequency()) : null, mOriginalIndex == 0);
         mRecommendationText.setText(explanation);
         mApplyButton.setDisable(recommendation.index() < 0 || recommendation.index() == mSteps.current());
         LOG.info("Gain check [" + mTunerName + "]: " + explanation + summary(results));
-    }
-
-    /**
-     * AP-fork (ap-17): when the tuner overloaded and the strongest signal in its bandwidth is one of its own channels,
-     * says that lowering the gain costs that channel nothing.  Denmark 2026-11-22: Oxford County Fire on RTL 24711130
-     * was 60 dB above the noise and clipping the tuner it is received on.
-     * @return note starting with two spaces, or an empty string
-     */
-    private String ownChannelNote()
-    {
-        if(mHistory == null || !mHistory.reading().isOverloaded())
-        {
-            return "";
-        }
-
-        TunerNoiseFloorEstimator.StrongestSignal strongest = mController.getNoiseFloorEstimator().getStrongestSignal();
-
-        if(strongest == null)
-        {
-            return "";
-        }
-
-        String channel = mController.getChannelNameAt(strongest.frequency());
-
-        if(channel == null)
-        {
-            return "";
-        }
-
-        return String.format(java.util.Locale.US, "  The strongest signal on this tuner is one of its own channels, %s " +
-            "(%.4f MHz, %.0f dB above the noise), and it is what overloads the tuner.  Lowering the gain costs it " +
-            "nothing - check that the weakest channels on this tuner still come through.", channel,
-            strongest.frequency() / 1E6, strongest.aboveNoiseDb());
     }
 
     private static String summary(List<GainSweep.StepResult> results)

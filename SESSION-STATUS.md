@@ -3,6 +3,57 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-27 20:35 - ap-13 read on Denmark and North Hampton; wording fixes delivered as `logs\ap-14-gain-wording.patch`
+
+- **State:** `ap-1.0` = `315ba1c6` on GitHub (1.1.0-ap-13 plus the end-of-session notes, tree
+  `f7f3a4faffd68252032897fb28cb8fc480f12bc2`).  This patch is one commit on top, toward ap-14; the version is not
+  bumped.  Delivered, not yet applied.
+- **Denmark under ap-13 (17:33 to 19:22), five checks 58 minutes or more after the start, none applied:** RTL
+  97350833 at 0.0 dB told it is at the lowest gain and needs a filter or attenuator (overloaded in 21 of 21 five
+  minute periods, 0.2 to 1.1%); HydraSDR 356539C7 keep 8; HydraSDR 35933AC7 recommended 9 (clean in 21 of 21, worst
+  peak -1.3 dBFS); RTL 24711130 keep 0.0 dB (peak -1.8 dBFS at its lowest gain, nothing at full scale); RTL
+  43819678, now at 465.5875 MHz with one channel, 22.9 dB from 3.7 by the noise floor.  All as expected.  The noise
+  floor ceiling fix of ap-12 still has not met its case on a real tuner.
+- **North Hampton under ap-13 (from 17:36):** clean start, six tuners, JMBE 3.3.0, no exceptions, no dropped
+  samples; HydraSDR 3339ADC7 on Custom LNA 9 / mixer 0 / IF 4 clean in 12 of 12 periods.  Armen switched it to
+  Linearity 1 at 18:36 to run a check ("keep 1", transmissions came and went) and has put it back to Custom.  P25
+  audio not judged.
+- **The transmitter that overloads RTL 97350833 is on 173.7875 MHz,** 49 to 55 dB above the noise.  The log names
+  the centre of a 25 kHz bin: 173.7906 with the tuner at 172.83 MHz, and 173.7444 with it at 173.795 MHz, where
+  173.7875 falls in the three centre bins the estimator skips.  The earlier "173.7444" was that, not a second
+  signal.  Armen: RadioReference lists 173.7875 as Border Patrol Rangeley, NAC 300; not decoded here.
+- **Audubon, 12-24 to 12-27 (logs in `logs\audubon_*`):** not shown to be a tuner with no clean setting.  RTL
+  66061443: half hours at 1% or more 93% at 22.9 dB (12-24), 25% at 16.6 / 15.7 (12-26, 12-27); the control RTL
+  58337120 40% to 25% over the same days (its 12-24 gain was not logged).  16.6 to 15.7 is 0.9 dB and showed
+  nothing; nothing below 15.7 was ever tried.  Peaks in the periods counted clean: median -2.2 and -2.8 dBFS, one
+  in ten at full scale.  Overload is daytime (25 to 67% of periods 09:00 to 20:00) and comes from many
+  transmitters inside each tuner's own band, several of them its own channels at 42 to 57 dB above the noise, so a
+  filter can't help there.  **Trial running:** RTL 66061443 at 12.5 dB since 12-27 20:09 (Armen chose 12.5 over
+  8.7), RTL 58337120 left at 16.6 as the control, Audubon on ap-13 from the same moment.  Read the log after 12-28
+  20:00: overload by tuner, short calls inside other channels' transmissions, call counts of the weakest channels.
+- **This patch, four wording faults (Armen approved the text 20:17).**  No recommendation changes.
+  - Five minute warning: a trace (under 0.1% in the period, peak at or below 2.0 dBFS, no tuner events) ends "a
+    trace: no need to reduce the gain for this alone"; anything more ends "reduce the gain if it can go lower
+    (Gain Check in the tuner panel finds a setting); at the lowest gain a filter or attenuator ahead of the tuner
+    is the cure".  The trace test moved to `TunerSignalMonitor.Reading.isTrace`; the gain check uses the same one.
+  - Strongest signal: read while samples are at full scale (and for 1.5 s after) and the strongest of the period
+    kept, for the warning ("strongest signal while overloaded ...") and in the 30 minute history for the check.
+    Until now one second was read as the line was written: 20 of 21 Denmark warnings named Cornish Control at 11
+    dB.  A channel is said to lose nothing from less gain only when the signal is at least as strong as all of the
+    tuner's noise together (`StrongestSignal.canOverload`, 10 log10 of the usable bins: about 20 dB on an RTL, 25
+    dB on a HydraSDR at 10 MSPS).  The check names a strong signal that is not one of the tuner's channels too,
+    and says nothing about lowering the gain at the lowest setting.
+  - "a strong signal is overloading this tuner" is kept for a tuner that overloaded; a clean one with no headroom
+    is told its highest peak, and one with under 5 minutes of history that more history is needed.
+  - Decoding: the range that decodes fully is given over every setting without overload and the allowed part of
+    it separately ("from 0.0 dB to 25.4 dB; the limit above allows only 0.0 dB").
+- **Tests:** eight new, from the Denmark lines and sweeps of 12-27 18:32 and 18:37; one expectation changed
+  (Denmark 356539C7: "from 1 to 10; the limit above allows 1 to 8").
+- **Not run on a real tuner:** all of it.  First check on a machine: an overload warning on Denmark RTL 97350833
+  should name about 173.79 MHz in most periods, not Cornish Control.
+- **Still open, in order:** the Audubon trial result; upstream #2948 correction, then PRs to the optimizer;
+  HydraSDR / Airspy first stage up, last stage down; fleet rollout.
+
 ## 2026-12-27 18:00 - END OF SESSION.  `1.1.0-ap-13` built and pushed, running on Denmark and North Hampton.  Start the next session here.
 
 - **State:** `ap-1.0` = `85301fec` on GitHub (1.1.0-ap-13, tree `ae7ca02c57fee0b4bb999d1468234cab4bdb1130`),

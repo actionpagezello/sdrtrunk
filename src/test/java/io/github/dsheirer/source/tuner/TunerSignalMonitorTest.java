@@ -19,10 +19,13 @@
 package io.github.dsheirer.source.tuner;
 
 import io.github.dsheirer.buffer.FloatNativeBuffer;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -192,5 +195,110 @@ public class TunerSignalMonitorTest
         assertEquals(", gain 16.6 dB", TunerSignalMonitor.gainSuffix("16.6 dB"));
         assertEquals("", TunerSignalMonitor.gainSuffix(null));
         assertEquals("", TunerSignalMonitor.gainSuffix(""));
+    }
+
+    /**
+     * 1.1.0-ap-14: lines of Denmark 2026-12-27
+     */
+    @Test
+    public void theWarningAsksForLessGainOnlyForMoreThanATrace()
+    {
+        //HydraSDR RF One 35933AC7 at 10, 13:37: 0.071%, peak 0.3 dBFS; RTL 24711130 at 0.0 dB, 13:32: 0.029%
+        String trace = " - a trace: no need to reduce the gain for this alone";
+        assertEquals(trace, TunerSignalMonitor.advice(new TunerSignalMonitor.Reading(1_000_000, 0.071, 0.3, 0)));
+        assertEquals(trace, TunerSignalMonitor.advice(new TunerSignalMonitor.Reading(1_000_000, 0.029, -0.0, 0)));
+
+        //RTL 97350833 at 0.0 dB, its lowest setting, 17:39: 0.210%
+        String more = TunerSignalMonitor.advice(new TunerSignalMonitor.Reading(1_000_000, 0.210, -0.0, 0));
+        assertTrue(more.startsWith(" - reduce the gain if it can go lower (Gain Check in the tuner panel finds a " +
+            "setting)"), more);
+        assertTrue(more.endsWith("at the lowest gain a filter or attenuator ahead of the tuner is the cure"), more);
+
+        //a small share with the converter well over full scale (13:32: 0.049%, peak 4.5 dBFS), and overload
+        //reported by the tuner, are not a trace
+        assertEquals(more, TunerSignalMonitor.advice(new TunerSignalMonitor.Reading(1_000_000, 0.049, 4.5, 0)));
+        assertEquals(more, TunerSignalMonitor.advice(new TunerSignalMonitor.Reading(1_000_000, 0.0, -12.0, 2)));
+    }
+
+    @Test
+    public void theStrongestSignalIsTheOneMeasuredWhileTheTunerOverloaded()
+    {
+        //Denmark 2026-12-27, RTL 97350833: Cornish Control is always on the air at 11 dB; a transmitter at 173.79
+        //MHz, 51 dB above the noise, keys up now and then and overloads the tuner
+        TunerNoiseFloorEstimator.StrongestSignal cornish = new TunerNoiseFloorEstimator.StrongestSignal(172_526_400L,
+            11.0, 95);
+        TunerNoiseFloorEstimator.StrongestSignal other = new TunerNoiseFloorEstimator.StrongestSignal(173_790_600L,
+            51.0, 95);
+        AtomicReference<TunerNoiseFloorEstimator.StrongestSignal> onTheAir = new AtomicReference<>(cornish);
+        AtomicInteger warmUps = new AtomicInteger();
+        TunerSignalMonitor monitor = new TunerSignalMonitor(() -> "test");
+        monitor.setStrongestSignal(onTheAir::get, signal -> "x", warmUps::incrementAndGet);
+
+        long t = 60_000;
+
+        //a quiet minute: nothing is read and the spectrum measurement is left alone
+        for(int x = 0; x < 40; x++, t += 250)
+        {
+            monitor.receive(tone(0.25), t);
+        }
+
+        assertEquals(0, warmUps.get());
+        assertNull(monitor.getHistory(t).strongestWhileOverloaded());
+
+        //the transmitter keys up for two seconds
+        onTheAir.set(other);
+
+        for(int x = 0; x < 8; x++, t += 250)
+        {
+            monitor.receive(tone(2.0), t);
+        }
+
+        //and is gone; for the next second and a half the measurement that held it can still arrive
+        onTheAir.set(cornish);
+
+        for(int x = 0; x < 2400; x++, t += 250)
+        {
+            monitor.receive(tone(0.25), t);
+        }
+
+        TunerSignalMonitor.History history = monitor.getHistory(t);
+        assertTrue(history.reading().isOverloaded());
+        assertEquals(other, history.strongestWhileOverloaded());
+        assertTrue(history.strongestWhileOverloaded().canOverload());
+        //8 checks at full scale and the 6 in the second and a half after them, none in the ten minutes that follow
+        assertEquals(14, warmUps.get());
+
+        //a new gain setting starts over
+        monitor.markSettingChange();
+        monitor.receive(tone(0.25), t);
+        assertNull(monitor.getHistory(t).strongestWhileOverloaded());
+    }
+
+    @Test
+    public void aSignalBelowTheNoiseAsAWholeCantBeWhatOverloads()
+    {
+        //RTL-SDR, 95 usable bins: the noise as a whole is 19.8 dB above the noise floor
+        assertFalse(new TunerNoiseFloorEstimator.StrongestSignal(172_526_400L, 17.0, 95).canOverload());
+        assertTrue(new TunerNoiseFloorEstimator.StrongestSignal(172_526_400L, 20.0, 95).canOverload());
+        //HydraSDR at 10 MSPS, 320 usable bins: 25.1 dB
+        assertFalse(new TunerNoiseFloorEstimator.StrongestSignal(154_070_000L, 24.0, 320).canOverload());
+        assertTrue(new TunerNoiseFloorEstimator.StrongestSignal(154_070_000L, 26.0, 320).canOverload());
+        assertFalse(new TunerNoiseFloorEstimator.StrongestSignal(154_070_000L, 26.0, 0).canOverload());
+    }
+
+    @Test
+    public void aChannelIsSaidToLoseNothingOnlyWhenItCanOverload()
+    {
+        assertEquals("172.5264 MHz, 11 dB above the noise (Cornish Control, one of this tuner's channels)",
+            TunerController.describeStrongestSignal(new TunerNoiseFloorEstimator.StrongestSignal(172_526_400L, 11.0,
+                95), "Cornish Control"));
+        assertEquals("173.7906 MHz, 51 dB above the noise",
+            TunerController.describeStrongestSignal(new TunerNoiseFloorEstimator.StrongestSignal(173_790_600L, 51.0,
+                95), null));
+        assertEquals("154.0700 MHz, 60 dB above the noise (Oxford County Fire, one of this tuner's channels: it is " +
+            "strong enough that lowering the gain costs it nothing - the weaker channels decide how low to go)",
+            TunerController.describeStrongestSignal(new TunerNoiseFloorEstimator.StrongestSignal(154_070_000L, 60.0,
+                320), "Oxford County Fire"));
+        assertNull(TunerController.describeStrongestSignal(null, null));
     }
 }

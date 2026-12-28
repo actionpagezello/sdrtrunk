@@ -935,4 +935,65 @@ public class GainSweepTest
             recommendation.explanation());
         assertTrue(recommendation.index() <= 9, recommendation.explanation());
     }
+
+    /**
+     * Denmark 2026-12-27 18:37, 1.1.0-ap-13, HydraSDR RF One 35933AC7 at Linearity 9: clean in 21 of 21 five minute
+     * periods, highest peak -1.3 dBFS.  A transmission came and went while 7 and 8 were measured.
+     */
+    private static final Object[][] DENMARK_RF_ONE_1837 = {
+        {"1", -88.6, 10.8, -48.8, 0.000, 0.3}, {"2", -87.5, 13.1, -47.5, 0.000, 0.3},
+        {"3", -85.6, 15.5, -45.2, 0.000, 0.4}, {"4", -83.4, 15.3, -43.6, 0.000, 0.7},
+        {"5", -80.5, 12.0, -41.4, 0.000, 2.6}, {"6", -77.7, 11.8, -38.5, 0.000, 0.9},
+        {"7", -74.1, 48.7, -14.7, 0.000, 34.3}, {"8", -73.3, 52.2, -11.3, 0.000, 34.1},
+        {"9", -71.9, 57.3, -7.1, 0.000, 0.7}, {"10", -69.8, 60.0, -3.8, 0.000, 0.0},
+        {"11", -66.7, 57.8, 0.3, 8.745, 10.1}, {"12", -62.3, 54.3, 0.6, 21.027, 8.6},
+        {"13", -59.8, 54.0, 0.7, 43.109, 6.5}, {"14", -55.9, 52.4, 1.4, 100.000, 0.8},
+        {"15", -51.9, 46.1, 1.8, 44.041, 0.5}, {"16", -51.0, 45.8, 1.6, 57.104, 2.9},
+        {"17", -55.2, 51.7, 1.8, 100.000, 1.2}, {"18", -38.6, 29.3, 5.4, 15.656, 12.0},
+        {"19", -41.9, 38.4, 6.6, 95.573, 3.2}, {"20", -34.7, 29.0, 6.5, 91.800, 0.9},
+        {"21", -38.3, 34.7, 5.8, 97.096, 2.2}, {"22", -43.2, 39.7, 5.6, 97.927, 0.1},
+    };
+
+    @Test
+    public void aCleanTunerWithNoHeadroomIsNotCalledOverloaded()
+    {
+        //1.1.0-ap-14: "a strong signal is overloading this tuner" on a tuner that had not overloaded
+        GainSweep.Recommendation recommendation = GainSweep.recommend(sweep(DENMARK_RF_ONE_1837), 8,
+            history(30, 0.0, -1.3, 0));
+        String text = recommendation.explanation();
+        assertEquals("9", DENMARK_RF_ONE_1837[recommendation.index()][0], text);
+        assertTrue(text.contains("More gain would still help the weaker channels (60.0 dB above the noise at 10), " +
+            "but the tuner's peaks leave no room for it (highest peak -1.3 dBFS at your setting).  The strongest " +
+            "signals on this tuner set that limit"), text);
+        assertFalse(text.contains("is overloading this tuner"), text);
+    }
+
+    @Test
+    public void theStrongestSignalIsOnlyBlamedWhenItCanOverload()
+    {
+        //Denmark 2026-12-27, RTL 97350833 at 0.0 dB, its lowest setting.  The check named Cornish Control, 17 dB
+        //above the noise; the transmitter that overloads it is at 173.79 MHz, 51 dB above the noise.  An RTL's
+        //noise as a whole is about 20 dB above its noise floor (95 bins).
+        TunerNoiseFloorEstimator.StrongestSignal cornish = new TunerNoiseFloorEstimator.StrongestSignal(172_526_400L,
+            17.0, 95);
+        assertEquals("", GainSweep.strongestSignalNote(cornish, "Cornish Control", true));
+
+        TunerNoiseFloorEstimator.StrongestSignal other = new TunerNoiseFloorEstimator.StrongestSignal(173_790_600L,
+            51.0, 95);
+        assertEquals("  The strongest signal while the tuner overloaded was at 173.7906 MHz, 51 dB above the noise; " +
+            "it is not one of this tuner's channels.", GainSweep.strongestSignalNote(other, null, true));
+
+        //Denmark, HydraSDR RF One 35933AC7: Oxford County Fire, one of its own channels, 60 dB above the noise
+        TunerNoiseFloorEstimator.StrongestSignal oxford = new TunerNoiseFloorEstimator.StrongestSignal(154_070_000L,
+            60.0, 320);
+        String note = GainSweep.strongestSignalNote(oxford, "Oxford County Fire", false);
+        assertTrue(note.startsWith("  The strongest signal while the tuner overloaded was one of its own channels, " +
+            "Oxford County Fire (154.0700 MHz, 60 dB above the noise), and it is what overloads the tuner."), note);
+        assertTrue(note.endsWith("Lowering the gain costs it nothing - check that the weakest channels on this " +
+            "tuner still come through."), note);
+
+        //at the lowest setting there is no gain to take away
+        assertFalse(GainSweep.strongestSignalNote(oxford, "Oxford County Fire", true).contains("Lowering the gain"));
+        assertEquals("", GainSweep.strongestSignalNote(null, null, false));
+    }
 }

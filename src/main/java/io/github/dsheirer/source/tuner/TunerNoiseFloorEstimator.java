@@ -802,15 +802,30 @@ public class TunerNoiseFloorEstimator
         double median = usablePowers.get(usablePowers.size() / 2);
         int offset = strongestBin < (size + 1) / 2 ? strongestBin : strongestBin - size;
         long frequency = estimate.frequency() + Math.round(offset * binWidth);
-        return new StrongestSignal(frequency, strongest - median);
+        return new StrongestSignal(frequency, strongest - median, usablePowers.size());
     }
 
     /**
      * AP-fork (ap-16): strongest signal in the tuner's bandwidth
      * @param frequency of the strongest bin, Hz
      * @param aboveNoiseDb how far it is above the noise floor, dB
+     * @param usableBins 1.1.0-ap-14: number of bins the noise floor is the median of
      */
-    public record StrongestSignal(long frequency, double aboveNoiseDb) {}
+    public record StrongestSignal(long frequency, double aboveNoiseDb, int usableBins)
+    {
+        /**
+         * 1.1.0-ap-14: true when the signal by itself is at least as strong as all of the noise in the tuner's
+         * usable bandwidth added together.  The noise floor is the power of one bin and the tuner's samples carry
+         * every bin, so the noise as a whole is 10 log10(bins) above it: about 20 dB for an RTL-SDR and 25 dB for a
+         * HydraSDR at 10 MSPS.  A signal below that adds less to the samples than the noise does and can't be what
+         * drives the converter to full scale.  Denmark 2026-12-27, RTL 97350833: Cornish Control at 11 to 17 dB was
+         * named as the cause; the transmitter that was is 49 to 55 dB above the noise.
+         */
+        public boolean canOverload()
+        {
+            return usableBins > 0 && aboveNoiseDb >= 10.0 * Math.log10(usableBins);
+        }
+    }
 
     /**
      * AP-fork (ap-12): power of each usable bin in dBFS, measured at the timestamp

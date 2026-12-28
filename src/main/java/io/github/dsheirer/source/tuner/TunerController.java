@@ -93,7 +93,9 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
         mSampleDropMonitor = isSampleDropMonitorSupported() ? new SampleDropMonitor(this::getSampleDropMonitorTunerName,
                 this::getSampleRate) : null;
         //AP-fork (ap-16): the overload warning names the strongest signal in the tuner's bandwidth
-        mSignalMonitor.setStrongestSignal(this::describeStrongestSignal, mNoiseFloorEstimator::getBandPowers);
+        //1.1.0-ap-14: the one measured while the tuner overloaded
+        mSignalMonitor.setStrongestSignal(mNoiseFloorEstimator::getStrongestSignal, this::describeStrongestSignal,
+            mNoiseFloorEstimator::getBandPowers);
     }
 
     /**
@@ -119,14 +121,26 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
     }
 
     /**
-     * AP-fork (ap-16, ap-17): describes the strongest signal in the tuner's bandwidth for the overload warning, and
+     * AP-fork (ap-16, ap-17): describes a strongest signal in the tuner's bandwidth for the overload warning, and
      * names it when it is one of this tuner's own channels.
+     *
+     * 1.1.0-ap-14: the channel is said to lose nothing from less gain only when the signal is strong enough to be
+     * what overloads the tuner (StrongestSignal.canOverload); a weaker one is named and nothing more.
+     * @param strongest signal, or null
      * @return description or null
      */
-    public String describeStrongestSignal()
+    public String describeStrongestSignal(TunerNoiseFloorEstimator.StrongestSignal strongest)
     {
-        TunerNoiseFloorEstimator.StrongestSignal strongest = mNoiseFloorEstimator.getStrongestSignal();
+        return describeStrongestSignal(strongest, strongest != null ? getChannelNameAt(strongest.frequency()) : null);
+    }
 
+    /**
+     * 1.1.0-ap-14: describes a strongest signal
+     * @param strongest signal, or null
+     * @param channel name of the tuner's channel at the signal's frequency, or null
+     */
+    static String describeStrongestSignal(TunerNoiseFloorEstimator.StrongestSignal strongest, String channel)
+    {
         if(strongest == null)
         {
             return null;
@@ -134,12 +148,15 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
 
         String text = String.format(java.util.Locale.US, "%.4f MHz, %.0f dB above the noise",
             strongest.frequency() / 1E6, strongest.aboveNoiseDb());
-        String channel = getChannelNameAt(strongest.frequency());
 
-        if(channel != null)
+        if(channel != null && strongest.canOverload())
         {
             text += " (" + channel + ", one of this tuner's channels: it is strong enough that lowering the gain " +
                 "costs it nothing - the weaker channels decide how low to go)";
+        }
+        else if(channel != null)
+        {
+            text += " (" + channel + ", one of this tuner's channels)";
         }
 
         return text;

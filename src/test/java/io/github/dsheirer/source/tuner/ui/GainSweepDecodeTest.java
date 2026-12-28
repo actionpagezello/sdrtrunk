@@ -778,7 +778,9 @@ public class GainSweepDecodeTest
         //noise at 8, 53.6 at 7 and 51.4 at 4
         String pick = pickDenmark(DENMARK_356539C7_1135, -4.2);
         assertTrue(pick.startsWith("8 - "), pick);
-        assertTrue(pick.contains("decode fully (within 8% of the best) from 1 to 8"), pick);
+        //1.1.0-ap-14: decoding is full up to 10, the last setting without overload; the history allows up to 8
+        assertTrue(pick.contains("decode fully (within 8% of the best) from 1 to 10; the limit above allows 1 to 8"),
+            pick);
         assertTrue(pick.contains("The noise floor alone would put the gain at 4, but the control channel Denmark " +
             "Control is 51.4 dB above the noise there against 56.8 dB at your setting (8)"), pick);
         assertTrue(pick.contains("your setting is kept"), pick);
@@ -808,5 +810,70 @@ public class GainSweepDecodeTest
         own = results.get(index(results, "10"));
         GainSweep.StepResult eight = results.get(index(results, "8"));
         assertEquals(eight, GainSweep.lowestAsGoodAsOwn(results, results, eight, own));
+    }
+
+    /**
+     * Denmark 2026-12-27 18:32, 1.1.0-ap-13, RTL 24711130 at 0.0 dB (Woodstock Control), 30 minutes of history with a
+     * peak of -1.8 dBFS and nothing at full scale.  Rows as above.
+     */
+    private static final String[] DENMARK_24711130_1832 = {
+        "0.0 dB|-61.5|16.4|-27.2|0.000|17.1|Woodstock Control=22.9",
+        "0.9 dB|-59.8|18.2|-23.7|0.000|18.8|Woodstock Control=23.0",
+        "1.4 dB|-58.9|18.8|-22.5|0.000|19.3|Woodstock Control=23.1",
+        "2.7 dB|-55.8|19.4|-19.5|0.000|20.2|Woodstock Control=23.1",
+        "3.7 dB|-54.4|19.9|-17.3|0.000|20.6|Woodstock Control=23.1",
+        "7.7 dB|-51.4|20.2|-14.3|0.000|20.7|Woodstock Control=23.2",
+        "8.7 dB|-49.6|20.2|-13.6|0.000|21.0|Woodstock Control=23.1",
+        "12.5 dB|-47.5|20.3|-10.6|0.000|21.0|Woodstock Control=23.1",
+        "14.4 dB|-46.2|20.4|-8.6|0.000|21.0|Woodstock Control=22.9",
+        "15.7 dB|-44.6|20.4|-7.4|0.000|20.9|Woodstock Control=22.8",
+        "16.6 dB|-43.2|20.2|-5.1|0.000|20.9|Woodstock Control=23.2",
+        "19.7 dB|-40.6|20.3|-3.4|0.000|20.9|Woodstock Control=23.0",
+        "20.7 dB|-39.3|20.5|-1.5|0.000|21.0|Woodstock Control=23.0",
+        "22.9 dB|-36.5|20.2|-0.0|0.000|20.9|Woodstock Control=23.1",
+        "25.4 dB|-35.1|20.5|-0.0|0.001|21.0|Woodstock Control=23.0",
+        "28.0 dB|-32.5|20.7|-0.0|0.310|21.0|Woodstock Control=23.1",
+        "29.7 dB|-31.0|20.3|-0.0|1.047|20.8|Woodstock Control=23.1",
+        "32.8 dB|-32.0|20.8|-0.0|9.350|21.5|Woodstock Control=23.1",
+        "33.8 dB|-31.8|21.4|-0.0|16.424|21.7|Woodstock Control=23.0",
+        "36.4 dB|-28.8|22.2|-0.0|35.580|22.5|Woodstock Control=18.4",
+        "37.2 dB|-28.7|22.5|-0.0|37.324|23.0|Woodstock Control=23.0",
+        "38.6 dB|-28.7|22.1|-0.0|44.130|22.7|Woodstock Control=22.9",
+        "40.2 dB|-28.1|22.2|-0.0|48.390|22.8|Woodstock Control=23.1",
+        "42.1 dB|-28.3|22.5|-0.0|59.012|22.8|Woodstock Control=23.0",
+        "43.4 dB|-28.4|22.6|-0.0|60.506|22.8|Woodstock Control=23.1",
+        "43.9 dB|-27.9|22.1|-0.0|57.260|22.5|Woodstock Control=23.1",
+        "44.5 dB|-27.4|21.3|-0.0|47.982|21.6|Woodstock Control=22.7",
+        "48.0 dB|-25.5|18.2|-0.0|49.336|19.0|Woodstock Control=22.3",
+        "49.6 dB|-28.4|20.8|-0.0|26.604|20.8|Woodstock Control=20.9",
+    };
+
+    @Test
+    public void denmarkTheRangeThatDecodesFullyIsNotCutToTheOneSettingAllowed()
+    {
+        //1.1.0-ap-14: the check said "decodes fully ... only at 0.0 dB", the one setting the peak allowed, with 23
+        //messages a second at every setting up to 25.4 dB
+        List<GainSweep.StepResult> results = sweep(DENMARK_24711130_1832, true);
+        TunerSignalMonitor.History history = new TunerSignalMonitor.History(new TunerSignalMonitor.Reading(
+            1_000_000_000L, 0.0, -1.8, 0), 30 * 60_000L);
+        GainSweep.Recommendation recommendation = GainSweep.recommend(results, 0, history, "Woodstock Control",
+            List.of("Woodstock Control"));
+        String text = recommendation.explanation();
+        assertEquals(0, recommendation.index(), text);
+        assertTrue(text.contains("Woodstock Control decodes fully (within 8% of the best) from 0.0 dB to 25.4 dB; " +
+            "the limit above allows only 0.0 dB."), text);
+        assertFalse(text.contains("only at 0.0 dB"), text);
+        assertTrue(text.contains("Overload starts above 25.4 dB."), text);
+    }
+
+    @Test
+    public void theRangeIsSaidAsBeforeWhenNothingLimitsIt()
+    {
+        //no history: every setting without overload is allowed, so there is one range to give
+        List<GainSweep.StepResult> results = sweep(DENMARK_24711130_1832, true);
+        String text = GainSweep.recommend(results, -1, null, "Woodstock Control", List.of("Woodstock Control"))
+            .explanation();
+        assertTrue(text.contains("decodes fully (within 8% of the best) from 0.0 dB to 25.4 dB."), text);
+        assertFalse(text.contains("the limit above"), text);
     }
 }
