@@ -3,6 +3,46 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-27 22:45 - END OF SESSION.  Wording fixes pushed (`9a555806`); three gain trials running.  Start the next session here.
+
+- **State:** `ap-1.0` = `9a555806` on GitHub (tree `7548f2d56e42337babd72f6cb3d7cc9a738b2c85`): 1.1.0-ap-13 plus the
+  wording fixes of the entry below, applied, Windows tests passed, pushed 12-27 21:02.  No ap-14 version or zip yet;
+  Armen will take the fixes with the next build.  This entry is a notes-only commit on top
+  (`logs\ap-14-docs.patch`).  Level with upstream master `ed2c18fb` as of 12-27 17:28; not checked since.
+- **Trials running, all three to be read from logs sent after 20:00 on 12-28.  No Gain Check on these tuners and
+  no restarts until then.**
+  - **Audubon** (user SDR12, on ap-13 since 12-27 20:09): RTL 66061443 at 12.5 dB since 20:09 (was 15.7), RTL
+    58337120 left at 16.6 dB as the control.  Compare with 12-26 / 12-27: overload by tuner, short calls inside
+    other channels' transmissions, call counts of the weakest channels.  3 dB may not show against day-to-day
+    variation; if unclear, a second day or 8.7 dB.
+  - **Denmark** (user "SDR 10", ap-13): HydraSDR 356539C7 at Sensitivity 7 since about 22:40 (was Linearity 8;
+    Sensitivity 8 from 21:33).  HydraSDR 35933AC7 at Sensitivity 8 since about 22:40 (was Linearity 9); panel read
+    OK, peak -13.7 dBFS.  Compare 35933AC7 with 12-27 at Linearity 9: overload, Saco Valley Fire's short calls
+    inside Oxford County Fire transmissions, call counts of its weakest channels.
+- **Sensitivity against Linearity, measured on Denmark 356539C7 (two sweeps on 12-27, 18:43 and 22:00, Denmark
+  Control):** Linearity 8 (LNA 1, mixer 2, IF 10) 56.8 dB above the noise, sweep peak -10.3 dBFS, 5 minute peaks
+  -4.3; Linearity 10 63.0 dB at -2.0, the best clean Linearity setting.  Sensitivity 7 64.3 dB at -13.1; Sensitivity
+  8 (LNA 8, mixer 3, IF 4) 65.6 dB at -8.6, 5 minute peaks -2.7, no overload in 27 minutes; 9 and 10 add 0.3 dB;
+  overload above 10 on both ladders.  On the Linearity ladder IF 7 to IF 9 bought 0.2 dB and 6 dB of headroom;
+  each LNA step bought signal nearly dB for dB.  "First stage up, last stage down" (part 3) is the manufacturer's
+  Sensitivity ladder: no table is rewritten, and Gain Check already steps it when the tuner is in that mode.  North
+  Hampton's Custom LNA 9 / mixer 0 / IF 4 sits between Sensitivity 8 and 9.  Not tested: a high LNA setting against
+  a very strong transmitter (Oxford County Fire, 60 dB, on 35933AC7).  Nothing is changed in the code.
+- **Seen in those logs, not fixed:** (1) switching the HydraSDR panel to Custom sets the stages and leaves the
+  controller's gain mode as it was, so the gain log wrote "Linearity 1 (LNA 9, mixer 0, IF 4)" for North Hampton's
+  Custom setting; (2) a mode change sets the stages one after another, and Denmark peaked at 5.2 dBFS for a moment
+  at 21:33 (LNA 8 with IF 10).
+- **North Hampton 12-27:** HydraSDR 3339ADC7 was at LNA 0 / mixer 0 / IF 0 from 18:44 to 19:35 (peaks -47 to -49
+  dBFS, about 35 dB under its normal level) after the Gain Check attempt of 18:36; back at LNA 9 / mixer 0 / IF 4
+  since 19:35 and clean to 22:15.
+- **Upstream #2948:** Armen posted the correction withdrawing the noise floor idea, in his own wording, about
+  21:17.  Pull requests to the gain optimizer wait for the trial results.
+- **Open, in order:** (1) read the three trials; (2) decide from them what Gain Check should do with a tuner in a
+  bad half hour, and whether it should try the Sensitivity ladder on HydraSDR / Airspy; (3) the two HydraSDR
+  faults above; (4) ap-14 version and build; (5) pull requests to upstream's gain optimizer; (6) fleet rollout,
+  Ignore Data Calls first where wanted.
+- **Waiting on others:** Dennis on #2861, #2771, #2948; Antwan at Zello Support.
+
 ## 2026-12-27 20:35 - ap-13 read on Denmark and North Hampton; wording fixes delivered as `logs\ap-14-gain-wording.patch`
 
 - **State:** `ap-1.0` = `315ba1c6` on GitHub (1.1.0-ap-13 plus the end-of-session notes, tree
@@ -54,7 +94,7 @@
 - **Still open, in order:** the Audubon trial result; upstream #2948 correction, then PRs to the optimizer;
   HydraSDR / Airspy first stage up, last stage down; fleet rollout.
 
-## 2026-12-27 18:00 - END OF SESSION.  `1.1.0-ap-13` built and pushed, running on Denmark and North Hampton.  Start the next session here.
+## 2026-12-27 18:00 - End of the first session of 12-27.  `1.1.0-ap-13` built and pushed, running on Denmark and North Hampton.
 
 - **State:** `ap-1.0` = `85301fec` on GitHub (1.1.0-ap-13, tree `ae7ca02c57fee0b4bb999d1468234cab4bdb1130`),
   applied, tested on the Windows PC, zip built 17:32 in `sdrtrunk-ap-versions\v1.1.0-ap-13`.  This entry is a
