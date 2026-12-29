@@ -3,6 +3,40 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-29 07:55 - Upstream sync to `76cf737f` delivered as `logs\ap-14-upstream-sync.patch`; DCS channels on inverted codes and 526/645 now open
+
+- **Not applied or pushed when written.**  Ten commits on `19dae38e`: eight upstream commits by
+  `git cherry-pick -x` in order, one fork follow-up after the first, and this entry.  No version change; still no
+  ap-14 version or zip.
+  - `d9c31dcd` #3006 DCS: inverted codes match, and 526/645 channels open.  **Conflict.**  Taken: `DCSCode` (each
+    inverted value is now the complement of the normal value; `getEquivalentCodes()`), `AliasList`, `DCSCodeTest`.
+    Not taken, as on 12-26: upstream's `DCSDecoder` change and its `DCSDecoderTest` (the fork keeps its own
+    decoder, which the NBFM gate's `nbfm/DCSDetector` wraps).
+  - Fork follow-up, **DCS: the channel detector takes upstream's shared-stream rule.**  Measured first with a
+    generated code stream on the unchanged fork: a channel set to 023 inverted never opened (the detector
+    rejected it as 047 normal), and a channel on 526 or 645 never opened (the stream holds both values, so the
+    two-in-a-row confirmation never completed).  Upstream's table change alone did not cure either, because the
+    fork matches codes in `DCSDetector`.  Now a received code counts as the configured code that shares its
+    stream and is reported as that code; a wrong 526/645 stream is rejected as one code.  Normal codes behave as
+    before.  New `DCSDetectorTest` (5 tests; 3 of them fail on `19dae38e`).  **Not seen on a real DCS channel** -
+    there is still no DCS recording on hand.  Not changed: Hover Listen names a code by its normal number (023
+    inverted shows as 047), so a listing written as an inverted code, or as 645 when 526 is named, is not matched
+    to the detected code.
+  - `5b214d7f` #3007 P25P2 DUID with two bit errors; `1a7e48b9` #3102 Radio Reference import of OpenSky systems;
+    `e5554ec2` #3008 P25P2 L3Harris talker alias length; `97e9f748` #3025 NXDN editor talker alias encoding;
+    `892bb168` #3033 web server Aliases tab uses Category; `76cf737f` #3111 OpenSky message and parser updates.
+    All clean.
+  - `2a4a2d89` #3024 JavaFX texture limit.  **Conflict** in `build.gradle`: `-Dprism.maxTextureSize=16384` added
+    to the Windows and Linux JVM arguments ahead of the fork's own.
+- **Tests in the workspace:** full suite, 2,728 tests, 0 failed.
+- **Since the entry below (not yet written up in full):** Denmark day-long trial read 12-28 evening - both HydraSDRs
+  better on Sensitivity (35933AC7 at 8, 356539C7 at 7); recommendation to keep them, Armen has not answered.
+  Audubon 12.5 dB trial inconclusive (Monday 3-5x busier); RTL 66061443 changed again about 12-28 22:17 (value
+  taken to be 8.7 dB, not confirmed), control 58337120 at 16.6.  North Hampton HydraSDR 3339ADC7 at Custom LNA 10 /
+  mixer 0 / IF 4 since 12-28 11:26, unread.  Read Audubon and North Hampton from logs sent after 20:00 on 12-29.
+  Upstream threads read 12-28: #2948 no reply; #2861 no reply since the rebase; #2771 waits on the "Listen On /
+  Listen Off" rename, not yet pushed to `pr-nowplaying-mute`.
+
 ## 2026-12-27 22:45 - END OF SESSION.  Wording fixes pushed (`9a555806`); three gain trials running.  Start the next session here.
 
 - **State:** `ap-1.0` = `9a555806` on GitHub (tree `7548f2d56e42337babd72f6cb3d7cc9a738b2c85`): 1.1.0-ap-13 plus the
