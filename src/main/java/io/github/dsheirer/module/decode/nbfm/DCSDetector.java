@@ -27,6 +27,8 @@ import io.github.dsheirer.sample.Listener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -44,6 +46,10 @@ import java.util.Set;
  * DCS codes repeat at ~5.84 Hz (every ~171ms). We require CONFIRMATION_COUNT consecutive
  * detections of the same code before reporting, and LOSS_COUNT consecutive decode cycles
  * with no detection before reporting lost.
+ *
+ * A code is received as any code that shares its stream: 023 inverted is received as 047 normal, and 526 and 645
+ * normal are received as each other.  The decoder reports normal codes only, so a received code counts as the
+ * configured code that shares its stream, and is reported as that code.
  */
 public class DCSDetector
 {
@@ -76,6 +82,11 @@ public class DCSDetector
     private static final float DCS_BAND_RATIO_THRESHOLD = 1.5f;
 
     private final Set<DCSCode> mTargetCodes;
+
+    /**
+     * The configured code that each received code counts as
+     */
+    private final Map<DCSCode,DCSCode> mAcceptedCodes = new EnumMap<>(DCSCode.class);
     private final DCSDecoder mDCSDecoder;
 
     // Detection state
@@ -114,6 +125,29 @@ public class DCSDetector
     public DCSDetector(Set<DCSCode> targetCodes)
     {
         mTargetCodes = targetCodes;
+
+        for(DCSCode received: DCSCode.values())
+        {
+            if(received != DCSCode.UNKNOWN)
+            {
+                DCSCode accepted = null;
+
+                //Of the configured codes that share the received code's stream, a normal code before an inverted one
+                for(DCSCode equivalent: received.getEquivalentCodes())
+                {
+                    if(targetCodes.contains(equivalent) && (accepted == null ||
+                        (DCSCode.STANDARD_CODES.contains(equivalent) && !DCSCode.STANDARD_CODES.contains(accepted))))
+                    {
+                        accepted = equivalent;
+                    }
+                }
+
+                if(accepted != null)
+                {
+                    mAcceptedCodes.put(received, accepted);
+                }
+            }
+        }
 
         // Create the underlying DCS decoder and register our message listener
         mDCSDecoder = new DCSDecoder();
@@ -248,21 +282,23 @@ public class DCSDetector
 
         mSamplesSinceLastDetection = 0;
 
+        DCSCode target = mAcceptedCodes.get(code);
+
         float bandRatio = (mWideBandEnergy > 1e-10f) ? (mLowBandEnergy / mWideBandEnergy) : 0;
         LOGGER.trace("{}DCS code {} detected (ratio={} confirm={}/{} target={})",
                 mChannelLabel, code, String.format("%.3f", bandRatio), mConfirmationCounter, CONFIRMATION_COUNT,
-                mTargetCodes.contains(code) ? "YES" : "NO");
+                target != null ? "YES" : "NO");
 
         // Check if this code is in our allowed set
-        if(!mTargetCodes.contains(code))
+        if(target == null)
         {
             // NON-TARGET code detected: do NOT reset mLossCounter.
             // Same rationale as CTCSSDetector — broadband interference can produce spurious
             // DCS codeword matches. If mLossCounter resets on every non-target detection,
             // a previous target match held over from a valid transmission stays active forever.
 
-            // Wrong code — track for confirmed rejection
-            if(mDetectedCode == code)
+            // Wrong code — track for confirmed rejection.  A stream that holds two codes (526 and 645) is one code.
+            if(mDetectedCode != null && mDetectedCode.getEquivalentCodes().contains(code))
             {
                 if(mConfirmationCounter < CONFIRMATION_COUNT)
                 {
@@ -270,7 +306,7 @@ public class DCSDetector
 
                     if(mConfirmationCounter >= CONFIRMATION_COUNT && mListener != null)
                     {
-                        mListener.dcsRejected(code);
+                        mListener.dcsRejected(mDetectedCode);
                     }
                 }
                 // Already confirmed rejected
@@ -285,6 +321,7 @@ public class DCSDetector
 
         // TARGET code detected — reset loss counter
         mLossCounter = 0;
+        code = target;
 
         // Code is in our allowed set
         if(mDetectedCode == code)
