@@ -123,6 +123,68 @@ public final class ZelloProtocolUtil
     public static final long MAX_RECONNECT_INTERVAL_MS = 120000;
 
     /**
+     * AP-fork: the planned reconnect ahead of Zello's 24-hour limit.
+     *
+     * Zello closes every Channel API connection, on Zello Work and on the consumer service, when it is 24 hours old
+     * (Zello support, 2026-12-29; close code 1006).  The limit is fixed.  119 of 196 drops of known connection age on
+     * Bailey UHF, Beauport, Cambridge and Somerville came 0.04 to 1.3 seconds before 24 hours, and a transmission in
+     * progress at that moment was cut.  Zello's advice, followed here: when a connection is about 23 hours old, wait
+     * for a quiet moment on the channel, close it, and log on again; close the old connection before the new logon,
+     * since two sessions with one username can get one of them kicked; spread the channels out and keep to the 9 new
+     * connections a minute; and keep the automatic reconnect, since a connection can still close before 24 hours.
+     *
+     * A connection is renewed between PLANNED_RECONNECT_AGE_MS and that plus PLANNED_RECONNECT_SPREAD_MS, at an age
+     * each connection picks for itself so that channels that connected together don't renew together.  From that age
+     * it is renewed once the channel has been silent for PLANNED_RECONNECT_QUIET_MS.  A channel too busy for that is
+     * renewed from PLANNED_RECONNECT_URGENT_AGE_MS in the first gap between transmissions.  Planned reconnects use at
+     * most PLANNED_RECONNECT_MAX_RECENT_CONNECTS of the machine's connections a minute, and leave the rest for
+     * channels that dropped; an urgent one may use any that are free.
+     */
+    public static final long PLANNED_RECONNECT_AGE_MS = 23L * 60 * 60 * 1000;
+    public static final long PLANNED_RECONNECT_SPREAD_MS = 20L * 60 * 1000;
+    public static final long PLANNED_RECONNECT_URGENT_AGE_MS = PLANNED_RECONNECT_AGE_MS + 50L * 60 * 1000;
+    public static final long PLANNED_RECONNECT_QUIET_MS = 30_000;
+    public static final int PLANNED_RECONNECT_MAX_RECENT_CONNECTS = 4;
+    /**
+     * How long the old connection is given to close before the new logon
+     */
+    public static final long PLANNED_RECONNECT_CLOSE_WAIT_MS = 2000;
+    /**
+     * How often a connection that is old enough looks for its moment
+     */
+    public static final long PLANNED_RECONNECT_CHECK_MS = 5000;
+
+    /**
+     * AP-fork: true when a connection should be closed and opened again now, ahead of Zello's 24-hour limit - see
+     * PLANNED_RECONNECT_AGE_MS.
+     *
+     * @param ageMs how long the connection has been open
+     * @param dueAgeMs age this connection picked for its renewal
+     * @param busy true while a transmission is being sent, started or stopped on the channel
+     * @param quietMs time since audio was last sent on the channel
+     * @param recentConnects new connections this machine made or reserved in the last minute
+     * @param maxConnects new connections a minute this machine allows itself
+     */
+    public static boolean isPlannedReconnectDue(long ageMs, long dueAgeMs, boolean busy, long quietMs,
+                                                int recentConnects, int maxConnects)
+    {
+        if(ageMs < dueAgeMs || busy)
+        {
+            return false;
+        }
+
+        boolean urgent = ageMs >= PLANNED_RECONNECT_URGENT_AGE_MS;
+
+        //A free connection is needed now: the channel is down until its new connection is up
+        if(recentConnects >= (urgent ? maxConnects : Math.min(maxConnects, PLANNED_RECONNECT_MAX_RECENT_CONNECTS)))
+        {
+            return false;
+        }
+
+        return urgent || quietMs >= PLANNED_RECONNECT_QUIET_MS;
+    }
+
+    /**
      * AP-fork (1.1.0-ap-4): how long to wait before resending a start_stream that the server answered with "bad mid".
      *
      * Zello support corrected their 2026-10-03 answer on 2026-12-17: on a start_stream, "bad mid" means the stream did

@@ -69,6 +69,53 @@ public class ZelloProtocolUtilTest
      * AP-fork (1.1.0-ap-4): only the first reconnect after a working session is the quick one, and a channel gets one
      * in any minute.
      */
+    /**
+     * Zello closes every connection at 24 hours (Zello support, 2026-12-29).  A connection is renewed from the age it
+     * picked, about 23 hours, once the channel has been quiet for 30 seconds; from 23 hours 50 minutes in the first
+     * gap between transmissions.
+     */
+    @Test
+    public void plannedReconnectWaitsForAgeAndAQuietChannel()
+    {
+        long hour = 3_600_000L;
+        long minute = 60_000L;
+        long due = 23 * hour + 7 * minute;
+        //Not old enough, however quiet
+        assertFalse(ZelloProtocolUtil.isPlannedReconnectDue(22 * hour, due, false, hour, 0, 9));
+        assertFalse(ZelloProtocolUtil.isPlannedReconnectDue(due - 1, due, false, hour, 0, 9));
+        //Old enough and quiet for 30 seconds
+        assertTrue(ZelloProtocolUtil.isPlannedReconnectDue(due, due, false, 30_000, 0, 9));
+        //A transmission ended 29 seconds ago: a reply may follow
+        assertFalse(ZelloProtocolUtil.isPlannedReconnectDue(due, due, false, 29_999, 0, 9));
+        //Never during a transmission, at any age
+        assertFalse(ZelloProtocolUtil.isPlannedReconnectDue(due, due, true, hour, 0, 9));
+        assertFalse(ZelloProtocolUtil.isPlannedReconnectDue(23 * hour + 59 * minute, due, true, 0, 0, 9));
+        //A busy channel: from 23 hours 50 minutes, the first gap between transmissions
+        assertFalse(ZelloProtocolUtil.isPlannedReconnectDue(23 * hour + 49 * minute, due, false, 2_000, 0, 9));
+        assertTrue(ZelloProtocolUtil.isPlannedReconnectDue(23 * hour + 50 * minute, due, false, 2_000, 0, 9));
+    }
+
+    /**
+     * Planned reconnects use at most 4 of the machine's 9 connections a minute, so that channels that dropped keep
+     * theirs, and none when there isn't a free one: the channel is down until its new connection is up.
+     */
+    @Test
+    public void plannedReconnectKeepsToTheConnectionLimit()
+    {
+        long hour = 3_600_000L;
+        long due = 23 * hour;
+        assertTrue(ZelloProtocolUtil.isPlannedReconnectDue(due, due, false, hour, 3, 9));
+        assertFalse(ZelloProtocolUtil.isPlannedReconnectDue(due, due, false, hour, 4, 9));
+        //Urgent: any free connection
+        long urgent = ZelloProtocolUtil.PLANNED_RECONNECT_URGENT_AGE_MS;
+        assertTrue(ZelloProtocolUtil.isPlannedReconnectDue(urgent, due, false, 0, 8, 9));
+        assertFalse(ZelloProtocolUtil.isPlannedReconnectDue(urgent, due, false, 0, 9, 9));
+        //Every connection picks an age between 23 hours and 23 hours 20 minutes, well before the urgent age
+        assertTrue(ZelloProtocolUtil.PLANNED_RECONNECT_AGE_MS + ZelloProtocolUtil.PLANNED_RECONNECT_SPREAD_MS <
+            ZelloProtocolUtil.PLANNED_RECONNECT_URGENT_AGE_MS);
+        assertTrue(ZelloProtocolUtil.PLANNED_RECONNECT_URGENT_AGE_MS < 24 * hour);
+    }
+
     @Test
     public void quickReconnectIsTheFirstAttemptOnceAMinute()
     {

@@ -50,8 +50,8 @@ public final class ZelloIncidentLog
 
     /**
      * Logs an incident.
-     * @param event short name: disconnect, socket_error, connect_failed, server_error, reconnect_scheduled,
-     * reconnected, connect_rate_limited, stop_ack_timeout, send_failed, audio_discarded
+     * @param event short name: disconnect, planned_reconnect, socket_error, connect_failed, server_error,
+     * reconnect_scheduled, reconnected, connect_rate_limited, stop_ack_timeout, send_failed, audio_discarded
      * @param network label, e.g. "Zello Work (actionpage)"
      * @param user gateway username, or null
      * @param channel Zello channel name

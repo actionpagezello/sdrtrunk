@@ -201,6 +201,11 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
     //AP-fork (1.1.0-ap-4): when the pending reconnect is due - see scheduleReconnect()
     private volatile long mReconnectDueMs = 0;
     private ScheduledFuture<?> mReconnectFuture;
+    //AP-fork: the planned reconnect ahead of Zello's 24-hour limit - see ZelloProtocolUtil.PLANNED_RECONNECT_AGE_MS
+    private ScheduledFuture<?> mPlannedReconnectFuture;
+    private volatile long mPlannedReconnectAgeMs = Long.MAX_VALUE;
+    //The connection that a planned reconnect closed.  Its close is expected and is not a disconnect.
+    private volatile WebSocket mRetiredWebSocket;
     private ScheduledFuture<?> mKeepaliveFuture;
     private ScheduledFuture<?> mConnectionTimeoutFuture;
     private ScheduledFuture<?> mWatchdogFuture;
@@ -357,6 +362,8 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
 
         mConnectedSinceMs = now;
         mDisconnectedAtMs = -1;
+        mPlannedReconnectAgeMs = ZelloProtocolUtil.PLANNED_RECONNECT_AGE_MS +
+            ThreadLocalRandom.current().nextLong(ZelloProtocolUtil.PLANNED_RECONNECT_SPREAD_MS);
     }
 
     /**
@@ -599,6 +606,7 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
             mReconnectFuture = null;
         }
 
+        cancelPlannedReconnectCheck();
         stopWatchdog();
 
         if(mStreamActive.get())
@@ -1761,6 +1769,176 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
         }
     }
 
+    /**
+     * AP-fork: starts looking for the moment to renew this connection ahead of Zello's 24-hour limit, once it is old
+     * enough - see ZelloProtocolUtil.PLANNED_RECONNECT_AGE_MS.  Called when the channel comes online.
+     */
+    private void startPlannedReconnectCheck()
+    {
+        long since = mConnectedSinceMs;
+        long age = since > 0 ? System.currentTimeMillis() - since : 0;
+        schedulePlannedReconnectCheck(Math.max(ZelloProtocolUtil.PLANNED_RECONNECT_CHECK_MS,
+            mPlannedReconnectAgeMs - age), mSessionEpoch.get());
+    }
+
+    /**
+     * @param epoch of the session the check is for.  A check for a session that has ended is not scheduled, so it
+     * can't replace the check of the session that followed.
+     */
+    private synchronized void schedulePlannedReconnectCheck(long delayMs, int epoch)
+    {
+        if(epoch != mSessionEpoch.get() || mStopped.get() || mDisposed.get())
+        {
+            return;
+        }
+
+        cancelPlannedReconnectCheck();
+        mPlannedReconnectFuture = ThreadPool.SCHEDULED.schedule(() -> plannedReconnectCheck(epoch), delayMs,
+            TimeUnit.MILLISECONDS);
+    }
+
+    private synchronized void cancelPlannedReconnectCheck()
+    {
+        if(mPlannedReconnectFuture != null)
+        {
+            mPlannedReconnectFuture.cancel(false);
+            mPlannedReconnectFuture = null;
+        }
+    }
+
+    private void plannedReconnectCheck(int epoch)
+    {
+        try
+        {
+            if(epoch != mSessionEpoch.get() || mStopped.get() || mDisposed.get() || mPooledMode)
+            {
+                return;
+            }
+
+            if(plannedReconnectIfDue())
+            {
+                return;
+            }
+        }
+        catch(Exception e)
+        {
+            mLog.warn("{}Planned reconnect check failed: {}", ch(), e.getMessage());
+        }
+
+        schedulePlannedReconnectCheck(ZelloProtocolUtil.PLANNED_RECONNECT_CHECK_MS, epoch);
+    }
+
+    /**
+     * AP-fork: closes this connection and opens a new one when it is due - see
+     * ZelloProtocolUtil.isPlannedReconnectDue().  The old connection is closed first and given
+     * PLANNED_RECONNECT_CLOSE_WAIT_MS before the new logon, and the new connection takes a slot of the machine-wide
+     * limit like any other.  The automatic reconnect is untouched: if the new connection fails it takes over.
+     *
+     * @return true when the reconnect was started
+     */
+    protected boolean plannedReconnectIfDue()
+    {
+        final WebSocket retired;
+        String context;
+        long quietMs;
+        long ageMs;
+
+        synchronized(this)
+        {
+            long now = System.currentTimeMillis();
+            long since = mConnectedSinceMs;
+
+            if(since <= 0 || !mConnected.get() || !mChannelOnline.get())
+            {
+                return false;
+            }
+
+            boolean busy = mStreamActive.get() || mPendingStopStreamId.get() > 0 || mPendingStreamStart ||
+                (mStreamGuardFuture != null && !mStreamGuardFuture.isDone()) ||
+                (mRelaxationFuture != null && !mRelaxationFuture.isDone());
+            ageMs = now - since;
+            quietMs = now - Math.max(since, Math.max(mLastAudioReceivedTime, mStreamStartTime));
+            ZelloConnectRateLimiter limiter = ZelloConnectRateLimiter.getInstance();
+
+            if(!ZelloProtocolUtil.isPlannedReconnectDue(ageMs, mPlannedReconnectAgeMs, busy, quietMs,
+                limiter.getRecentCount(), ZelloConnectRateLimiter.MAX_CONNECTIONS_PER_WINDOW))
+            {
+                return false;
+            }
+
+            //Another channel took the last free connection since it was counted: look again at the next check
+            if(limiter.reserve() > 0)
+            {
+                return false;
+            }
+
+            context = connectionContext();
+            retired = mWebSocket;
+            mRetiredWebSocket = retired;
+            mWebSocket = null;
+            stopKeepalive();
+            cancelConnectionTimeout();
+            //From here a transmission that starts is told the channel isn't connected, as during any reconnect
+            mConnected.set(false);
+            mChannelOnline.set(false);
+        }
+
+        mLog.info("{}Zello connection is {} old - reconnecting now, while the channel is quiet, ahead of Zello's " +
+            "24-hour limit", ch(), ZelloIncidentLog.duration(ageMs));
+        incident("planned_reconnect", "reason=24h_limit quiet_for=" + ZelloIncidentLog.duration(quietMs) + " " +
+            context);
+        markDisconnected();
+        setBroadcastState(BroadcastState.CONNECTING);
+
+        if(retired != null)
+        {
+            try
+            {
+                retired.sendClose(WebSocket.NORMAL_CLOSURE, "planned reconnect");
+            }
+            catch(Exception e)
+            {
+                // ignore
+            }
+        }
+
+        if(mReconnectFuture != null && !mReconnectFuture.isDone())
+        {
+            mReconnectFuture.cancel(false);
+        }
+
+        mReconnectDueMs = System.currentTimeMillis() + ZelloProtocolUtil.PLANNED_RECONNECT_CLOSE_WAIT_MS;
+        mReconnectFuture = ThreadPool.SCHEDULED.schedule(() ->
+        {
+            if(retired != null)
+            {
+                try
+                {
+                    //The old connection is gone before the new logon, whether or not the server answered the close
+                    retired.abort();
+                }
+                catch(Exception e)
+                {
+                    // ignore
+                }
+            }
+
+            if(!mConnected.get() && !mStopped.get() && !mDisposed.get())
+            {
+                reconnectAfterPlannedClose();
+            }
+        }, ZelloProtocolUtil.PLANNED_RECONNECT_CLOSE_WAIT_MS, TimeUnit.MILLISECONDS);
+        return true;
+    }
+
+    /**
+     * Opens the new connection of a planned reconnect.  Its slot of the machine-wide limit is already reserved.
+     */
+    protected void reconnectAfterPlannedClose()
+    {
+        connectWebSocketNow();
+    }
+
     private void startConnectionTimeout()
     {
         cancelConnectionTimeout();
@@ -2276,6 +2454,31 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
     }
 
     /**
+     * AP-fork: sets how long the connection has been open and the age it is renewed at, for the planned reconnect
+     */
+    protected void setConnectionAgeForTesting(long ageMs, long plannedReconnectAgeMs)
+    {
+        mConnectedSinceMs = System.currentTimeMillis() - ageMs;
+        mPlannedReconnectAgeMs = plannedReconnectAgeMs;
+    }
+
+    /**
+     * AP-fork: sets when audio was last sent on the channel, for the planned reconnect
+     */
+    protected void setLastAudioAgeForTesting(long ageMs)
+    {
+        mLastAudioReceivedTime = System.currentTimeMillis() - ageMs;
+    }
+
+    /**
+     * AP-fork: delivers a close of a connection to this broadcaster's listener, as the WebSocket would
+     */
+    protected void deliverCloseForTesting(WebSocket webSocket, int code)
+    {
+        new ZelloWebSocketListener().onClose(webSocket, code, "");
+    }
+
+    /**
      * Test support — sets connection flags without opening a WebSocket.
      */
     protected void setConnectionStateForTesting(boolean connected, boolean channelOnline)
@@ -2536,7 +2739,12 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
             mTextBuffer.append(data);
             if(last)
             {
-                handleTextMessage(mTextBuffer.toString());
+                //Nothing from a connection that a planned reconnect closed belongs to the session that followed
+                if(ws != mRetiredWebSocket)
+                {
+                    handleTextMessage(mTextBuffer.toString());
+                }
+
                 mTextBuffer.setLength(0);
             }
             ws.request(1);
@@ -2566,6 +2774,15 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
         @Override
         public CompletionStage<?> onClose(WebSocket ws, int code, String reason)
         {
+            //AP-fork: the close of a connection that a planned reconnect retired is expected.  It isn't a disconnect,
+            //and it can arrive after the new connection is up, whose state it must not touch.
+            if(ws == mRetiredWebSocket)
+            {
+                mLog.debug("{}Zello closed the connection retired by the planned reconnect (code={} {})", ch(), code,
+                    reason);
+                return null;
+            }
+
             mLog.info("{}Zello disconnected (code={} {})", ch(), code, reason);
             incident("disconnect", "close_code=" + code + " reason=" + ZelloIncidentLog.q(reason) + " " +
                     connectionContext());
@@ -2605,6 +2822,13 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
         @Override
         public void onError(WebSocket ws, Throwable error)
         {
+            if(ws == mRetiredWebSocket)
+            {
+                mLog.debug("{}Error on the connection retired by the planned reconnect: {}", ch(),
+                    error.getMessage());
+                return;
+            }
+
             mLog.error("{}Zello WebSocket error: {}", ch(), error.getMessage());
             incident("socket_error", "error=" + ZelloIncidentLog.q(error.getClass().getSimpleName() + ": " +
                     error.getMessage()) + " " + connectionContext());
@@ -2767,6 +2991,7 @@ public abstract class AbstractZelloBroadcaster<T extends BroadcastConfiguration>
                                 cancelConnectionTimeout();
                                 setBroadcastState(BroadcastState.CONNECTED);
                                 startKeepalive();
+                                startPlannedReconnectCheck();
                                 mLog.info("{}Zello connected", ch());
                             }
                         }
