@@ -3,6 +3,22 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-30 16:30 - Upstream sync to `f0e2caa5` delivered as `logs\ap-14-upstream-sync-2.patch`
+
+- **Not applied or pushed when written.**  Three commits on `f5120652` (pushed 16:06: `5abadbf8`, Hover Listen
+  return to center): two upstream commits by `git cherry-pick -x`, and this entry.  No version change.
+  - `046de8af` #2259/#3118 Save and restore column widths across all tables (26 files, new
+    `TableColumnWidthMonitor`).  **Conflicts** in two files.  `TableColumnMonitor`: upstream moved the width
+    handling out to the new class; the fork's sort memory (`restoreSort`, `storeSort`) is kept and upstream's
+    `TableColumnWidthMonitor.monitor(...)` call added ahead of it; the unused `getWidthKey` is gone, as upstream.
+    `StreamingEditor`: both imports and both lines kept (the fork's 300 px "Last Error" column and upstream's
+    width monitor).
+  - `f0e2caa5` #3116 Signal Analyzer and Survey no longer report a neighbor site as the current site.  Clean.
+  - Workflow note: a conflicted cherry-pick of a commit whose subject starts with `#` loses its subject when it is
+    continued with the default message cleanup (the line is taken for a comment).  Commit it with
+    `--cleanup=verbatim` and the original message.
+- **Tests in the workspace:** full suite, 2,774 tests, 0 failed.
+
 ## 2026-12-30 08:35 - Upstream `5abadbf8` synced; Hover Listen returns the tuner to its center frequency - delivered as `logs\ap-14-hover-return.patch`
 
 - **Not applied or pushed when written.**  Three commits on `bd8d30b8`: upstream `5abadbf8` (#3114/#3115 OpenSky
