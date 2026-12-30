@@ -94,6 +94,8 @@ public class HoverListenLayer extends SpectralDisplayLayer
     private final RadioReferenceFrequencyIndex mIndex;
     private final BooleanProperty mHoverListen = new SimpleBooleanProperty(false);
     private final HoverListenTracker mTracker = new HoverListenTracker();
+    //AP-fork: returns the displayed tuner to its center frequency after a hover has moved it
+    private final HoverListenHome mHome = new HoverListenHome();
     private final Object mChannelLock = new Object();
     private Timeline mPoll;
     private HoverListenPlan mPlan;
@@ -178,6 +180,7 @@ public class HoverListenLayer extends SpectralDisplayLayer
         mTracker.update(null, 1.0, System.currentTimeMillis());
         stopAnalysis();
         stopChannel();
+        mHome.hoverStopped();
         mPlan = null;
     }
 
@@ -221,6 +224,7 @@ public class HoverListenLayer extends SpectralDisplayLayer
             case STOP:
                 stopAnalysis();
                 stopChannel();
+                mHome.hoverStopped();
                 mPlan = null;
                 requestRender();
                 break;
@@ -271,6 +275,8 @@ public class HoverListenLayer extends SpectralDisplayLayer
             return;
         }
 
+        //Starting the channel can retune the tuner
+        mHome.hoverStarted(mTunerSupplier != null ? mTunerSupplier.get() : null);
         startChannel(plan);
     }
 
@@ -312,6 +318,7 @@ public class HoverListenLayer extends SpectralDisplayLayer
             catch(ChannelException | RuntimeException e)
             {
                 LOG.info("Hover listen: can't play [" + plan.title() + "] - " + e.getMessage());
+                mHome.hoverStopped();
 
                 synchronized(mChannelLock)
                 {

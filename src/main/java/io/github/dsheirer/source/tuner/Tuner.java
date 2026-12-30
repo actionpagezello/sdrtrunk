@@ -25,10 +25,12 @@ import io.github.dsheirer.source.ISourceEventProcessor;
 import io.github.dsheirer.source.SourceEvent;
 import io.github.dsheirer.source.SourceException;
 import io.github.dsheirer.source.tuner.TunerEvent.Event;
+import io.github.dsheirer.source.tuner.channel.TunerChannel;
 import io.github.dsheirer.source.tuner.manager.ChannelSourceManager;
 import io.github.dsheirer.source.tuner.manager.HeterodyneChannelSourceManager;
 import io.github.dsheirer.source.tuner.manager.OverlapSaveChannelSourceManager;
 import io.github.dsheirer.source.tuner.manager.PolyphaseChannelSourceManager;
+import java.util.SortedSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -234,6 +236,70 @@ public abstract class Tuner implements ISourceEventProcessor, ITunerErrorListene
     public TunerController getTunerController()
     {
         return mTunerController;
+    }
+
+    /**
+     * AP-fork: puts the tuner back on a center frequency it had earlier.  A channel that doesn't fit retunes the
+     * tuner, and nothing tunes it back when that channel ends - see HoverListenHome.
+     *
+     * The tuner is retuned only when it carries channels and every one of them fits at the frequency: inside the
+     * usable bandwidth and off the unusable middle, the test the channel source managers apply.  A tuner with no
+     * channels is the user's to tune, and a held frequency stays held.
+     *
+     * @param frequency to return to
+     * @return true when the tuner was retuned
+     */
+    public boolean returnToCenterFrequency(long frequency)
+    {
+        TunerController controller = getTunerController();
+        ChannelSourceManager manager = getChannelSourceManager();
+
+        if(controller == null || manager == null)
+        {
+            return false;
+        }
+
+        controller.getLock().lock();
+
+        try
+        {
+            if(controller.getFrequency() == frequency || controller.isFrequencyHeld())
+            {
+                return false;
+            }
+
+            SortedSet<TunerChannel> channels = manager.getTunerChannels();
+
+            if(channels.isEmpty())
+            {
+                return false;
+            }
+
+            long half = controller.getUsableHalfBandwidth();
+            long middle = controller.getMiddleUnusableHalfBandwidth();
+            boolean avoidMiddle = controller.hasMiddleUnusableBandwidth();
+
+            for(TunerChannel channel: channels)
+            {
+                if(channel.getMinFrequency() < frequency - half || channel.getMaxFrequency() > frequency + half ||
+                    (avoidMiddle && channel.overlaps(frequency - middle, frequency + middle)))
+                {
+                    return false;
+                }
+            }
+
+            controller.setFrequency(frequency);
+            return true;
+        }
+        catch(SourceException se)
+        {
+            mLog.warn("Couldn't return tuner to center frequency " + frequency + " - " + se.getMessage());
+            return false;
+        }
+        finally
+        {
+            controller.getLock().unlock();
+        }
     }
 
     /**
