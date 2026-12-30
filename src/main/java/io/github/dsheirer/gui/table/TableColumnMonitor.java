@@ -122,6 +122,7 @@ public class TableColumnMonitor<S>
         }
 
         restore(swingSettings, swingKey);
+        TableColumnWidthMonitor.monitor(mTableView, mKey, mPreferences);
         restoreSort();
 
         //AP-fork: keep the sort columns and directions between sessions, as the Swing tables did
@@ -162,13 +163,6 @@ public class TableColumnMonitor<S>
                     }
 
                     storeVisibility();
-                }
-            });
-
-            column.widthProperty().addListener((observable, oldWidth, width) -> {
-                if(!mRestoring && column.isVisible() && width.doubleValue() > 0)
-                {
-                    mPreferences.putDouble(getWidthKey(column), width.doubleValue());
                 }
             });
         }
@@ -302,7 +296,7 @@ public class TableColumnMonitor<S>
     }
 
     /**
-     * Applies the stored column settings to the table.
+     * Applies the stored column order and visibility, and the legacy Swing column widths, to the table.
      */
     private void restore(SwingSettings swingSettings, String swingKey)
     {
@@ -376,23 +370,18 @@ public class TableColumnMonitor<S>
             for(int x = 0; x < mDefaultOrder.size(); x++)
             {
                 TableColumn<S,?> column = mDefaultOrder.get(x);
-                double width = mPreferences.getDouble(getWidthKey(column), Double.NaN);
                 Integer legacyIndex = column.getProperties().get(LEGACY_INDEX) instanceof Integer index ? index :
                     (hasLegacyIndexes ? null : x);
 
-                if(Double.isNaN(width) && swingSettings != null && swingKey != null && legacyIndex != null)
+                //The width monitor replaces these with the stored widths
+                if(swingSettings != null && swingKey != null && legacyIndex != null)
                 {
                     int swingWidth = swingSettings.getColumnWidth(swingKey, legacyIndex, Integer.MAX_VALUE);
 
                     if(swingWidth != Integer.MAX_VALUE && swingWidth > 0)
                     {
-                        width = swingWidth;
+                        column.setPrefWidth(swingWidth);
                     }
-                }
-
-                if(!Double.isNaN(width) && width > 0)
-                {
-                    column.setPrefWidth(width);
                 }
             }
         }
@@ -541,10 +530,5 @@ public class TableColumnMonitor<S>
         {
             mPreferences.put(mKey + SORT, String.join(SEPARATOR, entries));
         }
-    }
-
-    private String getWidthKey(TableColumn<S,?> column)
-    {
-        return Setting.TABLE_COLUMN_WIDTH.getKey(mKey, column.getId());
     }
 }
