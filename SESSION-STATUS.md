@@ -3,6 +3,47 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-29 23:05 - Gain Check holds control channels; Zello reconnects before 24 hours - delivered as `logs\ap-14-gaincheck-zello.patch`
+
+- **Not applied or pushed when written.**  Three commits on `e495f18e`.  No version change; still no ap-14 version
+  or zip.  Upstream checked 22:42: still `76cf737f`, nothing to sync.
+- **Gain Check, control channels hunted during a check.**  Chicago 12-29, HydraSDR 332B9BC7, checks at 14:43 and
+  22:06: at the low settings the control channels stopped decoding, hunted through their other frequencies and
+  took 68 to 107 s to get back, and they were counted on the wrong frequency meanwhile.  `GainSweep` now sets the
+  tuner's channel rotation hold (`TunerController.setChannelRotationHeld`, the one Optimize Gain uses) before the
+  first setting and releases it 5 s after the original setting is back.  The frequency hold is not set.
+- **Gain Check, "no control channel on the air" and then it counted Cook South Control.**  Chicago, 33729CC7 at
+  10 MSPS centred on 770.4438 MHz, Cook South Control on 770.4688.  The estimator leaves out the bins around the
+  centre (25 kHz bins, offsets -1, 0, +1), so the channel has no level reading and was never picked.  The
+  recommendation was right (decoding decided).  Only the log line changed: it names the channel and says it is
+  next to the tuner's centre frequency.  `TunerNoiseFloorEstimator.isAtCenter`, `GainSweep.referenceNote`.  The
+  result text for a tuner with no continuously decoding channel still says "no control channel on the air".
+- **Zello's answer on the 24-hour close (Antwan, 12-29):** automatic, every Channel API connection, Work and
+  consumer, fixed, close code 1006; all seven examples are in their logs.  Rockport MA Police was about 3 minutes
+  later on their side - check that computer's clock.  Their advice: at about 23 hours wait for a quiet moment,
+  close, log on again; close the old connection before the new logon; spread the channels and keep to 9 new
+  connections a minute; keep the automatic reconnect.
+- **Zello planned reconnect** (`AbstractZelloBroadcaster.plannedReconnectIfDue`, rules in
+  `ZelloProtocolUtil.isPlannedReconnectDue`): each connection picks an age between 23 h and 23 h 20 min; from then,
+  checked every 5 s, it is renewed once the channel has had no audio for 30 s; from 23 h 50 min in the first gap
+  between transmissions.  The old socket gets a close, 2 s, then `abort()`, then the new connection.  At most 4 of
+  the 9 connections a minute go to planned reconnects (any free one when urgent), and none is started without a
+  free slot, since the channel is down until the new connection is up (about 3 s).  A close or error of the retired
+  socket is ignored.  Log: "Zello connection is ... old - reconnecting now", `ZELLO INCIDENT planned_reconnect`,
+  then the usual `reconnected` line.  A transmission that starts in the gap is not streamed, as in any reconnect.
+  Per-channel connections only: the shared pool (its checkbox is disabled in the editor) is unchanged.
+  **Not run against Zello** - unit tests only; the first real ones will be on machines 23 hours after they start
+  the build with this in it.
+- **Tests in the workspace:** full suite, 2,735 tests, 0 failed.
+- **Fleet, read 12-29:** North Hampton Strafford County Police North/South fixed by LSM.  After a power failure
+  North Hampton's tuners came up on other settings: HydraSDR 3339ADC7 Linearity 9 (was Custom LNA 10 / mixer 0 /
+  IF 4, not set back), 31460DC7 Linearity 12, RTLs 32.8 dB.  RTL 50719417 (new, the 151 MHz channels) read 54-84%
+  of samples at full scale from 12:07 to 18:02 at 32.8 dB, 5-7% before and 0.1-0.8% after a restart, unexplained;
+  now 29.7 dB by Gain Check, traces only (worst 0.109%).  The LNA 10 trial (12-28 11:29 to 19:47): no overload in
+  100 periods, peaks to -0.3 dBFS, no harm measured, benefit not shown.  Chicago (new, four HydraSDRs): 800 and
+  700 MHz healthy; 332B9BC7 Linearity 15, 33729CC7 13 by Gain Check; 357D35C7 overloaded at 22, lowered to 16,
+  unread since; UHF needs its own Gain Check.  Audubon 8.7 dB trial still unread.
+
 ## 2026-12-29 07:55 - Upstream sync to `76cf737f` delivered as `logs\ap-14-upstream-sync.patch`; DCS channels on inverted codes and 526/645 now open
 
 - **Not applied or pushed when written.**  Ten commits on `19dae38e`: eight upstream commits by
