@@ -3,6 +3,32 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-30 08:35 - Upstream `5abadbf8` synced; Hover Listen returns the tuner to its center frequency - delivered as `logs\ap-14-hover-return.patch`
+
+- **Not applied or pushed when written.**  Three commits on `bd8d30b8`: upstream `5abadbf8` (#3114/#3115 OpenSky
+  message and parser updates, 39 files, all OpenSky) by `git cherry-pick -x`, clean; the Hover Listen change; this
+  entry.  Fork is then level with upstream master `5abadbf8`.  No version change; still no ap-14 version or zip.
+- **Hover Listen moved a tuner and left it there.**  North Hampton 12-29 22:45: a hover at 152.5775 MHz, at the edge
+  of RTL 50719417's display, retuned it from 151.4125 to 152.0125 MHz to fit the temporary channel (the channel
+  source manager retunes for any channel, and nothing tunes back).  The transmitters on 152.5875 and 152.6125 MHz
+  were then well inside the span: 17-58% of samples at full scale in every period from 22:51 until the log ended at
+  07:51.  This explains the "unexplained" 54-84% spell of 12-29 12:07 to 18:02 as well in all likelihood (Hover
+  Listen was in use 12:03 to 12:06, each restart ended it), though that day's log has no center frequency line.
+  **Fix:** `HoverListenHome` notes the displayed tuner's center when hovering starts and calls
+  `Tuner.returnToCenterFrequency` 10 s after the last hover ends; the tuner is retuned only when it carries
+  channels and all fit there, and not while its frequency is held.  Log line "Hover listen: tuner [...] is back on
+  its center frequency".  Only the displayed tuner is returned.  The Signal Analyzer started from the Survey and
+  Signal Analysis displays can also retune a tuner and is not covered.
+- **Tests in the workspace:** full suite, 2,764 tests, 0 failed.
+- **Audubon, 8.7 dB trial read (Tue 12-29 vs Mon 12-28 at 12.5 dB, 09:00-20:00):** RTL 66061443 periods with 1% or
+  more at full scale 60% -> 32%, typical period 2.3% -> 0.06%, FM calls under 1 s 20.8% -> 7.8% (control 58337120
+  at 16.6 dB: 73% -> 88%, 25.3% -> 17.5%).  P25 sync losses no worse.  Keep 8.7.  Beverly Police calls of 1 s or
+  more fell 720 -> 262, within the control's day-to-day spread but worth watching.  **Armen lowered 58337120 from
+  16.6 to 12.5 dB on 12-30 about 08:00** - read after a weekday at that setting.
+- **North Hampton:** HydraSDR 3339ADC7 back on LNA 10 / mixer 0 / IF 4 since 12-29 22:30 (no overload in 113
+  periods, highest peak -3.3 dBFS; the gain log still calls it "Linearity 9").  RTL 50719417: 29.7 dB is right at
+  151.4125 MHz; restart SDRTrunk to put it back there until the build with this fix is installed.
+
 ## 2026-12-29 23:05 - Gain Check holds control channels; Zello reconnects before 24 hours - delivered as `logs\ap-14-gaincheck-zello.patch`
 
 - **Not applied or pushed when written.**  Three commits on `e495f18e`.  No version change; still no ap-14 version
