@@ -248,6 +248,24 @@ public class TunerNoiseFloorEstimatorTest
     }
 
     /**
+     * Chicago 2026-12-29: a HydraSDR at 10 MSPS centered on 770.44375 MHz carried Cook South Control on 770.46875 MHz.
+     * The channel is in the bins left out around the center, so it has no signal-to-noise reading, and the estimator
+     * says that this is why.  A channel further out is measured.
+     */
+    @Test
+    void channelNextToTheCenterIsNotMeasured()
+    {
+        double sampleRate = 10_000_000.0;
+        TunerNoiseFloorEstimator estimator = runRequested(sampleRate, new Generator(sampleRate, 0.0), CENTER + 25_000);
+        assertNull(estimator.getChannelSnr(CENTER + 25_000, 12_500));
+        assertTrue(estimator.isAtCenter(CENTER + 25_000, 12_500));
+        assertTrue(estimator.isAtCenter(CENTER, 12_500));
+        assertNotNull(estimator.getChannelSnr(CENTER + 400_000, 12_500));
+        assertFalse(estimator.isAtCenter(CENTER + 400_000, 12_500));
+        assertFalse(estimator.isAtCenter(CENTER - 75_000, 12_500));
+    }
+
+    /**
      * Test: buffers aren't kept until a request turns on the measurement.
      */
     @Test

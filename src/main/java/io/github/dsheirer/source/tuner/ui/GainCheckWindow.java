@@ -272,6 +272,8 @@ public class GainCheckWindow extends Stage
         mSweep = new GainSweep(mSteps, mController.getNoiseFloorEstimator(), mController.getSignalMonitor(),
             candidates, mSources.get());
         GainSweep sweep = mSweep;
+        //Control channels stay on their frequency while the check changes the gain
+        sweep.setRotationHold(mController::setChannelRotationHeld);
         LOG.info("Gain check [" + mTunerName + "]: started, " + mSteps.getControlName() + " " +
             mSteps.label(mSteps.current()));
 
@@ -300,9 +302,8 @@ public class GainCheckWindow extends Stage
                     public void referenceChosen(GainCheckReference.Candidate reference)
                     {
                         mReferenceName = reference != null ? reference.name() : null;
-                        LOG.info("Gain check [" + mTunerName + "]: " + (reference != null ? "measuring on control " +
-                            "channel " + reference.name() + " (" + reference.frequency() + " Hz)" :
-                            "no control channel on the air on this tuner - using the noise floor"));
+                        LOG.info("Gain check [" + mTunerName + "]: " + GainSweep.referenceNote(reference,
+                            sweep.getCandidatesAtCenter()));
                         //1.1.0-ap-5
                         LOG.info("Gain check [" + mTunerName + "]: " + (sweep.isCountingMessages() ?
                             "counting decoded messages of " + String.join(", ", sweep.getCountedNames()) + ", " +

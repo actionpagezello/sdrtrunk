@@ -346,6 +346,25 @@ public class GainSweepTest
     }
 
     /**
+     * Chicago 2026-12-29: Cook South Control, 25 kHz above the tuner's center, was reported as "no control channel
+     * on the air" and then counted by its decoded messages.
+     */
+    @Test
+    public void aControlChannelAtTheTunersCenterIsNamed()
+    {
+        GainCheckReference.Candidate cook = new GainCheckReference.Candidate("Cook South Control", 770_468_750L,
+            12_500);
+        String note = GainSweep.referenceNote(null, List.of(cook));
+        assertTrue(note.contains("Cook South Control (770468750 Hz)"), note);
+        assertTrue(note.contains("next to the tuner's center frequency"), note);
+        assertFalse(note.contains("no control channel"), note);
+        assertEquals("no control channel on the air on this tuner - using the noise floor",
+            GainSweep.referenceNote(null, List.of()));
+        assertEquals("measuring on control channel Cook South Control (770468750 Hz)",
+            GainSweep.referenceNote(cook, List.of()));
+    }
+
+    /**
      * End to end on a simulated tuner: an 8-bit-like ADC with its own fixed noise, an antenna noise floor and a signal
      * that both scale with the gain, and clipping at full scale.  The best setting is the one where the antenna noise
      * just rises above the ADC noise, before the signal clips.
@@ -368,6 +387,7 @@ public class GainSweepTest
 
         double[] gains = {0.002, 0.02, 0.2, 2.0};
         AtomicInteger setting = new AtomicInteger(0);
+        List<String> events = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
         TunerNoiseFloorEstimator estimator = new TunerNoiseFloorEstimator(() -> 100_000_000L, () -> 2_400_000.0,
             () -> 2_000_000);
         TunerSignalMonitor monitor = new TunerSignalMonitor(() -> "simulated");
@@ -421,16 +441,20 @@ public class GainSweepTest
             public int count() { return gains.length; }
             public int current() { return setting.get(); }
             public String label(int index) { return "step " + index; }
-            public void apply(int index) { setting.set(index); }
+            public void apply(int index) { setting.set(index); events.add("apply " + index); }
         };
 
         setting.set(1);
 
         try
         {
-            //The tone at 0.15 cycles per sample sits 360 kHz above the 100 MHz center: the simulated control channel
+            //The tone at 0.15 cycles per sample sits 360 kHz above the 100 MHz center: the simulated control channel.
+            //A second control channel 25 kHz from the center is in the bins that aren't measured.
             GainSweep sweep = new GainSweep(steps, estimator, monitor,
-                List.of(new GainCheckReference.Candidate("Simulated control", 100_360_000L, 12_500)));
+                List.of(new GainCheckReference.Candidate("Center control", 100_025_000L, 12_500),
+                    new GainCheckReference.Candidate("Simulated control", 100_360_000L, 12_500)));
+            sweep.setRotationHold(held -> events.add("hold " + held));
+            sweep.setRotationHoldReleaseMs(50);
             List<GainSweep.StepResult> results = sweep.run(new GainSweep.Listener()
             {
                 public void stepStarted(int step, int of, String label) {}
@@ -439,6 +463,11 @@ public class GainSweepTest
 
             assertEquals(4, results.size());
             assertEquals(1, setting.get(), "the original setting is put back");
+            //Control channels are held on their frequency from before the first setting until the original is back
+            assertEquals(List.of("hold true", "apply 0", "apply 1", "apply 2", "apply 3", "apply 1", "hold false"),
+                events);
+            assertEquals(List.of("Center control"), sweep.getCandidatesAtCenter().stream()
+                .map(GainCheckReference.Candidate::name).toList());
             assertFalse(results.get(2).isOverloaded(), results.toString());
             assertTrue(results.get(3).isOverloaded(), results.toString());
             assertTrue(results.get(1).signalDb() > results.get(0).signalDb() + 10, results.toString());

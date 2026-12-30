@@ -214,6 +214,13 @@ public class GainSweep
 
     private final List<GainCheckReference.Candidate> mCandidates;
     private GainCheckReference.Candidate mReference;
+    //Control channels that can't be measured because they are at the tuner's center frequency
+    private final List<GainCheckReference.Candidate> mCandidatesAtCenter = new ArrayList<>();
+    //How long the control channels are held on their frequency after the original setting is back, so that they are
+    //decoding again before they are allowed to rotate.  A channel asks to rotate within 2 seconds of losing its signal.
+    static final long ROTATION_HOLD_RELEASE_MS = 5000;
+    private long mRotationHoldReleaseMs = ROTATION_HOLD_RELEASE_MS;
+    private java.util.function.Consumer<Boolean> mRotationHold;
 
     /**
      * 1.1.0-ap-5: a channel on the tuner whose decoded messages are counted
@@ -438,12 +445,71 @@ public class GainSweep
     }
 
     /**
+     * Control channels on the tuner that couldn't be measured because they are at the tuner's center frequency
+     */
+    public List<GainCheckReference.Candidate> getCandidatesAtCenter()
+    {
+        return List.copyOf(mCandidatesAtCenter);
+    }
+
+    /**
+     * Sets what holds the tuner's multi-frequency channels on their current frequency (true) and lets them rotate
+     * again (false).  The check holds them while it changes the gain: at the low settings a control channel stops
+     * decoding, and without the hold it hunts through its other frequencies - Chicago 2026-12-29, 68 to 107 seconds
+     * to get back after each check, and the channels were counted on the wrong frequency meanwhile.
+     */
+    public void setRotationHold(java.util.function.Consumer<Boolean> rotationHold)
+    {
+        mRotationHold = rotationHold;
+    }
+
+    /**
+     * Sets how long the hold stays on after the original setting is back, for tests
+     */
+    void setRotationHoldReleaseMs(long rotationHoldReleaseMs)
+    {
+        mRotationHoldReleaseMs = rotationHoldReleaseMs;
+    }
+
+    /**
+     * What the check measures on, for the log: the control channel, or why there is none.
+     * @param reference control channel chosen, or null
+     * @param atCenter control channels that couldn't be measured at the tuner's center frequency
+     */
+    public static String referenceNote(GainCheckReference.Candidate reference,
+                                       List<GainCheckReference.Candidate> atCenter)
+    {
+        if(reference != null)
+        {
+            return "measuring on control channel " + reference.name() + " (" + reference.frequency() + " Hz)";
+        }
+
+        if(atCenter != null && !atCenter.isEmpty())
+        {
+            List<String> names = new ArrayList<>();
+
+            for(GainCheckReference.Candidate candidate : atCenter)
+            {
+                names.add(candidate.name() + " (" + candidate.frequency() + " Hz)");
+            }
+
+            return "the signal level of control channel " + String.join(", ", names) + " can't be measured - it " +
+                "is next to the tuner's center frequency, which the level measurement leaves out - using the " +
+                "noise floor";
+        }
+
+        return "no control channel on the air on this tuner - using the noise floor";
+    }
+
+    /**
      * ap-13: picks the control channel to measure against: of the candidates, the one that was at least 10 dB above
      * the noise in every one of 4 measurements and steady to within 3 dB, the strongest if there are several.  A
      * conventional P25 or DMR channel, or a control channel too weak or fading, isn't picked.
      */
     private GainCheckReference.Candidate chooseReference() throws InterruptedException
     {
+        mCandidatesAtCenter.clear();
+
         if(mCandidates.isEmpty())
         {
             return null;
@@ -494,6 +560,12 @@ public class GainSweep
         for(int x = 0; x < mCandidates.size(); x++)
         {
             List<Double> values = readings.get(x);
+
+            if(values.isEmpty() && mEstimator.isAtCenter(mCandidates.get(x).frequency(),
+                mCandidates.get(x).bandwidth()))
+            {
+                mCandidatesAtCenter.add(mCandidates.get(x));
+            }
 
             if(values.size() < REFERENCE_ESTIMATES)
             {
@@ -569,6 +641,12 @@ public class GainSweep
 
         listener.referenceChosen(mReference);
         mMonitor.setIntensive(true);
+        java.util.function.Consumer<Boolean> rotationHold = mRotationHold;
+
+        if(rotationHold != null)
+        {
+            rotationHold.accept(true);
+        }
 
         try
         {
@@ -597,7 +675,27 @@ public class GainSweep
                 entry.getKey().removeListener(entry.getValue());
             }
 
-            runOnUi(() -> mSteps.apply(original));
+            try
+            {
+                runOnUi(() -> mSteps.apply(original));
+
+                if(rotationHold != null)
+                {
+                    //The channels are decoding again at the original setting before they may rotate
+                    Thread.sleep(mRotationHoldReleaseMs);
+                }
+            }
+            catch(InterruptedException e)
+            {
+                Thread.currentThread().interrupt();
+            }
+            finally
+            {
+                if(rotationHold != null)
+                {
+                    rotationHold.accept(false);
+                }
+            }
         }
 
         return results;

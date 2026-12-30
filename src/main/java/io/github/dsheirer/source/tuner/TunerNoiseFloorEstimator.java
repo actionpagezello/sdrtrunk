@@ -705,6 +705,40 @@ public class TunerNoiseFloorEstimator
     }
 
     /**
+     * AP-fork: indicates that a channel can't be measured because it is at the tuner's center frequency, where the
+     * bins around DC aren't used: every bin of the channel is one of them.  Chicago 2026-12-29: Cook South Control on
+     * 770.46875 MHz with the tuner centered 25 kHz below it had no signal-to-noise reading, and the gain check
+     * reported that the tuner had no control channel on the air.
+     * @param frequency of the channel
+     * @param bandwidth of the channel in Hertz
+     * @return true when the latest estimate has no usable bin for the channel because of the bins excluded around DC
+     */
+    public boolean isAtCenter(long frequency, int bandwidth)
+    {
+        Estimate estimate = mEstimate;
+
+        if(estimate == null)
+        {
+            return false;
+        }
+
+        int size = estimate.density().length;
+        double binWidth = estimate.sampleRate() / size;
+        int low = (int)Math.round((frequency - bandwidth / 2.0 - estimate.frequency()) / binWidth);
+        int high = (int)Math.round((frequency + bandwidth / 2.0 - estimate.frequency()) / binWidth);
+
+        for(int offset = low; offset <= high; offset++)
+        {
+            if(Math.abs(offset) > DC_EXCLUSION_BINS)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * AP-fork (ap-13): channel signal-to-noise ratio in dB, measured at the timestamp
      */
     public record ChannelSnr(double snrDb, long timestamp) {}
