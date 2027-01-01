@@ -149,6 +149,18 @@ public interface IControlRsp
     int getMaximumLNASetting();
 
     /**
+     * AP-fork (1.1.0-ap-15): gain reduction of an LNA state at the tuned frequency, from the Gain Reduction Tables
+     * of the SDRplay API specification, for the gain check.  LNA states are unequal steps: on an RSP1A or RSP1B at
+     * 420 to 1000 MHz state 8 to state 9 is 19 dB and state 3 to state 4 is 1 dB.
+     * @param lnaState LNA state, 0 for the most gain
+     * @return gain reduction in dB, or NaN for a model whose table isn't held here or a state that isn't in it
+     */
+    default double getLnaGainReduction(int lnaState)
+    {
+        return Double.NaN;
+    }
+
+    /**
      * Current gain reduction value.
      * @return gain reduction value.
      */

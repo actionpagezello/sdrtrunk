@@ -134,6 +134,20 @@ public abstract class RspTunerEditor<C extends RspTunerConfiguration> extends Tu
                 //Through the slider, so the editor applies and saves it as if the user moved it
                 getLNASlider().getSlider().setValue(index + getLNASlider().getSlider().getMin());
             }
+
+            @Override
+            public double gainDb(int index)
+            {
+                //1.1.0-ap-15: LNA states are unequal steps, so the check is given the maker's figure for each
+                if(!hasTuner())
+                {
+                    return Double.NaN;
+                }
+
+                int lnaState = (int)getLNASlider().getSlider().getMax() -
+                    (index + (int)getLNASlider().getSlider().getMin());
+                return -getControlRsp().getLnaGainReduction(lnaState);
+            }
         };
     }
 

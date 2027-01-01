@@ -25,6 +25,7 @@ import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.source.tuner.TunerNoiseFloorEstimator;
 import io.github.dsheirer.source.tuner.TunerSignalMonitor;
+import io.github.dsheirer.source.tuner.sdrplay.rsp1a.ControlRsp1a;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -313,6 +314,143 @@ public class GainSweepDecodeTest
         assertTrue(pick.startsWith("8 - "), pick);
         assertTrue(pick.contains("from 7 to 10"), pick);
         assertTrue(pick.contains("the noise floor jumped 18.1 dB"), pick);
+        //1.1.0-ap-15: the settings that are out are named ("from 11 up" before)
+        assertTrue(pick.contains("the tuner's front end overloads at 11 and at every setting with more gain (11 to " +
+            results.get(results.size() - 1).label() + ")"), pick);
+    }
+
+    /**
+     * Audubon 2026-12-30 16:56, RSP1B 24040A4460 at LNA 2, 450 to 460 MHz, conventional channels only ("no channel
+     * on this tuner decodes continuously", "no control channel on the air").  Rows: label, noise floor, signals
+     * above noise, peak, how much the signals varied.  Nothing at full scale and no overload reported at any setting.
+     */
+    private static final String[] AUDUBON_RSP1B = {
+        "LNA 9|-123.1|21.6|-45.2|0.2",
+        "LNA 8|-97.9|2.5|-39.2|1.9",
+        "LNA 7|-83.5|4.7|-45.0|0.1",
+        "LNA 6|-80.8|16.2|-44.7|6.9",
+        "LNA 5|-78.2|14.8|-37.2|0.7",
+        "LNA 4|-76.1|21.8|-34.1|2.2",
+        "LNA 3|-76.0|24.7|-30.1|0.1",
+        "LNA 2|-73.3|27.6|-24.9|2.4",
+        "LNA 1|-59.0|20.5|-14.6|0.3",
+        "LNA 0|-47.2|9.5|-8.0|0.9",
+    };
+
+    /**
+     * @param table true to give each LNA state the maker's gain figure, as the tuner editor does for an RSP1B
+     * @param reference signal-to-noise ratio of a control channel at every setting, or NaN for none
+     */
+    private static List<GainSweep.StepResult> rsp1b(String[] rows, boolean table, double reference)
+    {
+        List<GainSweep.StepResult> results = new ArrayList<>();
+
+        for(int x = 0; x < rows.length; x++)
+        {
+            String[] f = rows[x].split("\\|", -1);
+            int lnaState = rows.length - 1 - x;
+            double gainDb = table ? -ControlRsp1a.lnaGainReduction(455_000_000, 50_000_000, lnaState) : Double.NaN;
+            results.add(new GainSweep.StepResult(x, f[0], Double.parseDouble(f[1]), Double.parseDouble(f[2]),
+                Double.parseDouble(f[3]), 0.0, 0, Double.parseDouble(f[4]), reference, Map.of(), gainDb));
+        }
+
+        return results;
+    }
+
+    @Test
+    public void audubonRsp1bWithNothingSteadyToMeasureIsNotCalledOverloaded()
+    {
+        for(boolean table : new boolean[]{false, true})
+        {
+            List<GainSweep.StepResult> results = rsp1b(AUDUBON_RSP1B, table, Double.NaN);
+            //LNA 9 to LNA 8 read +25.2 dB of noise for +5.9 dB of "signals": ap-14 called LNA 8 to LNA 0 overloaded
+            assertEquals(-1, GainSweep.frontEndOverloadIndex(results), "table " + table);
+
+            int own = index(results, "LNA 2");
+            //30 minutes at LNA 2 without overload, highest peak -17.0 dBFS
+            TunerSignalMonitor.History history = new TunerSignalMonitor.History(
+                new TunerSignalMonitor.Reading(1_000_000_000L, 0.0, -17.0, 0), 30 * 60_000L);
+            GainSweep.Recommendation recommendation = GainSweep.recommend(results, own, history, null, List.of());
+            String text = results.get(recommendation.index()).label() + " - " + recommendation.explanation();
+            assertFalse(text.contains("jumped"), text);
+            //ap-14 recommended LNA 9, the least gain there is.  Without the jump the steady signals rule chose
+            //LNA 3, where a transmission read steady; at LNA 2 it read 2.9 dB better and varied 2.4 dB.
+            assertEquals(own, recommendation.index(), text);
+            assertTrue(text.contains("Recommended: keep LNA 2."), text);
+        }
+    }
+
+    @Test
+    public void aNoiseJumpWithoutDbLabelsNeedsSomethingSteadyAtBothSettings()
+    {
+        //The same readings with a control channel measured at every setting: the rule applies as before, and with
+        //the maker's table the gain step is 19 dB, not the 5.9 dB that the strongest signals rose
+        assertEquals(1, GainSweep.frontEndOverloadIndex(rsp1b(AUDUBON_RSP1B, false, 20.0)));
+        assertEquals(1, GainSweep.frontEndOverloadIndex(rsp1b(AUDUBON_RSP1B, true, 20.0)));
+
+        //Settings labelled in dB (RTL-SDR) are judged without one, as before
+        List<GainSweep.StepResult> real = List.of(step(0, "0.0 dB", -60), step(1, "1.0 dB", -59.5),
+            step(2, "2.0 dB", -45), step(3, "3.0 dB", -44));
+        assertEquals(2, GainSweep.frontEndOverloadIndex(real));
+        //... and the same noise floors on an Airspy's steps, with nothing steady, are not
+        List<GainSweep.StepResult> steps = List.of(step(0, "1", -60), step(1, "2", -59.5), step(2, "3", -45),
+            step(3, "4", -44));
+        assertEquals(-1, GainSweep.frontEndOverloadIndex(steps));
+    }
+
+    @Test
+    public void paxtonRsp1bNoiseJumpHoldsWithTheMakersTable()
+    {
+        //LNA 5 to LNA 4 at 850 MHz is 7 dB by the table; the noise floor rose 12.9 dB
+        List<GainSweep.StepResult> results = new ArrayList<>();
+
+        for(GainSweep.StepResult result : sweep(PAXTON_RSP1B, true))
+        {
+            int lnaState = PAXTON_RSP1B.length - 1 - result.index();
+            results.add(new GainSweep.StepResult(result.index(), result.label(), result.noiseFloorDb(),
+                result.signalDb(), result.peakDbfs(), result.clippedPercent(), result.overloadEvents(),
+                result.signalSpreadDb(), result.referenceSnrDb(), result.messageRates(),
+                -ControlRsp1a.lnaGainReduction(851_000_000, 50_000_000, lnaState)));
+        }
+
+        assertEquals(index(results, "LNA 4"), GainSweep.frontEndOverloadIndex(results));
+    }
+
+    @Test
+    public void anRspKeepsItsLnaStateWithoutOverloadOrAMeasuredReason()
+    {
+        //Noise floor up 3 dB from the third setting; nothing steady to measure; peaks to -4 dBFS at the tuner's own
+        //setting and no overload in half an hour.  The noise floor rule alone chose the third setting.
+        String[] labels = {"LNA 5", "LNA 4", "LNA 3", "LNA 2", "LNA 1", "LNA 0"};
+        String[] rtl = {"0.0 dB", "6.0 dB", "12.0 dB", "18.0 dB", "24.0 dB", "30.0 dB"};
+        double[] noise = {-90, -89.8, -86, -80, -74, -68};
+        TunerSignalMonitor.History history = new TunerSignalMonitor.History(
+            new TunerSignalMonitor.Reading(1_000_000_000L, 0.0, -4.0, 0), 30 * 60_000L);
+
+        for(String[] each : new String[][]{labels, rtl})
+        {
+            List<GainSweep.StepResult> results = new ArrayList<>();
+
+            for(int x = 0; x < each.length; x++)
+            {
+                results.add(new GainSweep.StepResult(x, each[x], noise[x], 2.0, -30 + 5 * x, 0, 0, 0.5));
+            }
+
+            GainSweep.Recommendation recommendation = GainSweep.recommend(results, 4, history, null, List.of());
+            String text = results.get(recommendation.index()).label() + " - " + recommendation.explanation();
+
+            if(each == labels)
+            {
+                assertEquals(4, recommendation.index(), text);
+                assertTrue(text.contains("On an RSP the LNA is best left at the most gain that doesn't overload"),
+                    text);
+            }
+            else
+            {
+                //An RTL-SDR is recommended as before
+                assertEquals(2, recommendation.index(), text);
+            }
+        }
     }
 
     @Test

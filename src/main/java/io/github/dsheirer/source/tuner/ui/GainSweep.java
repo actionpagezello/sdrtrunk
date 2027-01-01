@@ -127,11 +127,24 @@ public class GainSweep
      * when the tuner has no control channel on the air continuously
      * @param messageRates 1.1.0-ap-5: valid messages a second that each counted channel decoded at this setting, by
      * channel name; empty when decoding wasn't counted
+     * @param gainDb 1.1.0-ap-15: the setting's gain in dB relative to the tuner's other settings, from the maker's
+     * table (GainSteps.gainDb: RSP LNA states), or NaN when the label carries the dB value or there is none
      */
     public record StepResult(int index, String label, double noiseFloorDb, double signalDb, double peakDbfs,
                              double clippedPercent, int overloadEvents, double signalSpreadDb, double referenceSnrDb,
-                             Map<String,Double> messageRates)
+                             Map<String,Double> messageRates, double gainDb)
     {
+        /**
+         * Constructs a result without a gain figure from the maker's table
+         */
+        public StepResult(int index, String label, double noiseFloorDb, double signalDb, double peakDbfs,
+                          double clippedPercent, int overloadEvents, double signalSpreadDb, double referenceSnrDb,
+                          Map<String,Double> messageRates)
+        {
+            this(index, label, noiseFloorDb, signalDb, peakDbfs, clippedPercent, overloadEvents, signalSpreadDb,
+                referenceSnrDb, messageRates, Double.NaN);
+        }
+
         /**
          * Constructs a result without message counts
          */
@@ -655,8 +668,10 @@ public class GainSweep
                 String label = labelOf(index);
                 listener.stepStarted(index + 1, count, label);
                 final int step = index;
+                //1.1.0-ap-15
+                double gainDb = onUi(() -> mSteps.gainDb(step));
                 runOnUi(() -> mSteps.apply(step));
-                StepResult result = measure(index, label);
+                StepResult result = measure(index, label, gainDb);
 
                 if(result != null)
                 {
@@ -706,7 +721,7 @@ public class GainSweep
         return onUi(() -> mSteps.label(index));
     }
 
-    private StepResult measure(int index, String label) throws InterruptedException
+    private StepResult measure(int index, String label, double gainDb) throws InterruptedException
     {
         //Keep the band measurement running and let the gain change and the old measurement pass
         long start = System.currentTimeMillis();
@@ -802,7 +817,7 @@ public class GainSweep
         }
 
         return new StepResult(index, label, noise, signal, reading.peakDbfs(), reading.clippedPercent(),
-            reading.overloadEvents(), spread, reference, rates);
+            reading.overloadEvents(), spread, reference, rates, gainDb);
     }
 
     /**
@@ -1066,8 +1081,8 @@ public class GainSweep
      */
     static double estimatedGainAbove(List<StepResult> results, StepResult own, StepResult result)
     {
-        double ownDb = gainDb(own.label());
-        double resultDb = gainDb(result.label());
+        double ownDb = gainDb(own);
+        double resultDb = gainDb(result);
 
         if(!Double.isNaN(ownDb) && !Double.isNaN(resultDb))
         {
@@ -1131,7 +1146,7 @@ public class GainSweep
      */
     static boolean isEstimatedByNoiseFloor(List<StepResult> results, StepResult own, StepResult result)
     {
-        return Double.isNaN(gainDb(own.label())) && isMeasured(own) && isMeasured(result) &&
+        return Double.isNaN(gainDb(own)) && isMeasured(own) && isMeasured(result) &&
             !sameSteadySignals(results, own, result) && isPeakAgainstGain(own, result);
     }
 
@@ -1144,8 +1159,8 @@ public class GainSweep
      */
     static double estimatedGainUp(List<StepResult> results, StepResult own, StepResult result)
     {
-        double ownDb = gainDb(own.label());
-        double resultDb = gainDb(result.label());
+        double ownDb = gainDb(own);
+        double resultDb = gainDb(result);
 
         if(!Double.isNaN(ownDb) && !Double.isNaN(resultDb))
         {
@@ -1195,6 +1210,34 @@ public class GainSweep
     }
 
     /**
+     * 1.1.0-ap-15: gain of a setting in dB: from its label, otherwise the maker's figure for it (an RSP1A or RSP1B
+     * LNA state), otherwise NaN.  An LNA state is not an even step: at 420 to 1000 MHz state 9 to state 8 is 19 dB
+     * and state 4 to state 3 is 1 dB, and the check had been estimating each from a few seconds of measurement.
+     */
+    static double gainDb(StepResult result)
+    {
+        double db = gainDb(result.label());
+        return Double.isNaN(db) ? result.gainDb() : db;
+    }
+
+    /**
+     * 1.1.0-ap-15: true when the setting was measured with something steady to judge it by: a control channel's
+     * signal-to-noise ratio, or the messages that the tuner's channels decoded
+     */
+    private static boolean hasReference(StepResult result)
+    {
+        return !Double.isNaN(result.referenceSnrDb()) || !result.messageRates().isEmpty();
+    }
+
+    /**
+     * 1.1.0-ap-15: true when the setting is an RSP's LNA state ("LNA 2", RspTunerEditor's gain steps)
+     */
+    static boolean isLnaState(StepResult result)
+    {
+        return result != null && result.label() != null && result.label().startsWith("LNA ");
+    }
+
+    /**
      * 1.1.0-ap-5: index of the first setting where the tuner's front end overloads without the converter clipping, or
      * -1.  From one measured setting to the next the noise floor rises NOISE_JUMP_DB or more, and at least
      * NOISE_JUMP_EXCESS_DB more than the gain did (settings with dB values) or than the strongest signals did
@@ -1231,7 +1274,22 @@ public class GainSweep
                 continue;
             }
 
-            double gainRise = gainDb(step.label()) - gainDb(previous.label());
+            //1.1.0-ap-15: settings that aren't labelled in dB (RSP LNA states, Airspy and HydraSDR steps) are only
+            //judged when the check had something steady to measure at both - a control channel, or channels whose
+            //decoding was counted.  Every case this rule was built on had one, and decoding collapsed at the jump.
+            //Audubon 2026-12-30, RSP1B 24040A4460 at LNA 2, conventional channels only: from LNA 9 to LNA 8 the
+            //noise floor read +25.2 dB and the strongest signals +5.9 dB (at LNA 9 they were not signals from the
+            //antenna), so LNA 8 to LNA 0 were called overloaded and LNA 9 was recommended, on a tuner that
+            //receives every day at LNA 2.  The step itself is 19 dB by the maker's table, and the peak at LNA 8
+            //was -39.2 dBFS.
+            boolean labelled = !Double.isNaN(gainDb(step.label())) && !Double.isNaN(gainDb(previous.label()));
+
+            if(!labelled && !(hasReference(step) && hasReference(previous)))
+            {
+                continue;
+            }
+
+            double gainRise = gainDb(step) - gainDb(previous);
 
             if(Double.isNaN(gainRise))
             {
@@ -1714,6 +1772,8 @@ public class GainSweep
         //Limit from the history at the tuner's own setting
         String minimumNote = null;
         boolean quietHistory = false;
+        //1.1.0-ap-15: there is enough history at the tuner's own setting and it shows no overload
+        boolean cleanHistory = false;
         int maxIndex = Integer.MAX_VALUE;
         int minIndex = Integer.MIN_VALUE;
         //1.1.0-ap-11: the history at the tuner's own setting showed overload, which set the highest setting allowed
@@ -1750,9 +1810,21 @@ public class GainSweep
                 note.append("From ").append(before.label()).append(" to ").append(jumped.label())
                     .append(" the noise floor jumped ")
                     .append(String.format("%.1f", jumped.noiseFloorDb() - before.noiseFloorDb()))
-                    .append(" dB in one setting and stayed up: the tuner's front end overloads from ")
-                    .append(jumped.label()).append(" up, though no sample reached full scale, so those settings " +
-                        "are out.  ");
+                    .append(" dB in one setting and stayed up: the tuner's front end overloads at ")
+                    .append(jumped.label());
+
+                //1.1.0-ap-15: "from LNA 8 up" read as LNA 8 and LNA 9; the settings are named
+                StepResult highest = results.get(results.size() - 1);
+
+                if(highest.index() != jumped.index())
+                {
+                    note.append(" and at every setting with more gain (").append(jumped.label()).append(" to ")
+                        .append(highest.label()).append(")");
+                }
+
+                note.append(", though no sample reached full scale, so ")
+                    .append(highest.index() != jumped.index() ? "those settings are" : "that setting is")
+                    .append(" out.  ");
             }
         }
 
@@ -1886,7 +1958,8 @@ public class GainSweep
             else if(enough)
             {
                 double peak = history.reading().peakDbfs();
-                double ownDb = gainDb(own.label());
+                double ownDb = gainDb(own);
+                cleanHistory = true;
                 quietHistory = !Double.isNaN(peak) && peak <= QUIET_PEAK_DBFS;
                 headroomPeak = peak;
 
@@ -1897,7 +1970,7 @@ public class GainSweep
 
                     for(StepResult result : results)
                     {
-                        double db = gainDb(result.label());
+                        double db = gainDb(result);
 
                         if(!Double.isNaN(db) && db <= ownDb + allowance + 0.05)
                         {
@@ -2260,6 +2333,21 @@ public class GainSweep
             return new Recommendation(own.index(), note + "Recommended: keep " + own.label() + ".  Its peaks " +
                 "leave plenty of headroom, and the check found no setting below it that keeps the signals as far " +
                 "above the noise; lower gain would cost the weaker channels.");
+        }
+
+        //1.1.0-ap-15: an RSP's LNA state sets its noise figure, and SDRplay's advice is the most RF gain that
+        //doesn't overload.  With no overload in the history at the tuner's own setting and nothing measured that
+        //says a lower setting does as well, the noise floor rule alone doesn't lower it, whatever the peak.  A
+        //lower setting's steady signals are a measured reason only when the tuner's own setting was measured on the
+        //same signals: Audubon 2026-12-30, RSP1B 24040A4460, was sent from LNA 2 to LNA 3 because a transmission
+        //read steady at LNA 3 (24.7 dB above the noise) and varied 2.4 dB at LNA 2, where it read 27.6 dB.
+        if(isLnaState(own) && cleanHistory && choice.index() < own.index() && allowed.contains(own) &&
+            (snrChoice == null || snrChoice.index() >= own.index() || !comparable.test(own)))
+        {
+            return new Recommendation(own.index(), note + "Recommended: keep " + own.label() + ".  The tuner " +
+                "didn't overload at it, and the check found no setting below it that keeps the signals as far " +
+                "above the noise.  On an RSP the LNA is best left at the most gain that doesn't overload; less " +
+                "would cost the weaker channels.");
         }
 
         //ap-19: signal-to-noise still improving above the highest allowed setting - say what stops it

@@ -60,4 +60,13 @@ public interface GainSteps
      * Applies a setting to the tuner, as the user would
      */
     void apply(int index);
+
+    /**
+     * 1.1.0-ap-15: gain of a setting in dB relative to the tuner's other settings, when the maker publishes it and
+     * the label doesn't carry it (RSP LNA states), otherwise NaN.  Only differences between settings are used.
+     */
+    default double gainDb(int index)
+    {
+        return Double.NaN;
+    }
 }
