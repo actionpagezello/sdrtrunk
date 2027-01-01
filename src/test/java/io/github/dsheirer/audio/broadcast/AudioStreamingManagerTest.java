@@ -106,10 +106,11 @@ public class AudioStreamingManagerTest
     @Test
     public void testPatchGroupStreamingAsIndividualGroups()
     {
-        int expectedRecordingsCount = 2;
+        int expectedRecordingsCount = 3;
 
         //We use a countdown latch to count the number of expected audio recordings produced.  In this case, we expect
-        //two audio recordings, one for stream B and one for stream C associated with the two patched talkgroups.
+        //three audio recordings: one for stream A of the talkgroup that the patch is carried under (AP-fork), and one
+        //each for stream B and stream C associated with the two patched talkgroups.
         CountDownLatch latch = new CountDownLatch(expectedRecordingsCount);
         Listener<AudioRecording> listener = audioRecording -> {
             latch.countDown();
@@ -168,7 +169,7 @@ public class AudioStreamingManagerTest
         StreamActivityModel model = new StreamActivityModel();
         Settings settings = new Settings();
         settings.getCallManagementSettings().setPatchGroupStreamingOption(PatchGroupStreamingOption.TALKGROUPS);
-        process(settings, model, getAudioSegment(), 2);
+        process(settings, model, getAudioSegment(), 3);
 
         Map<String,StreamActivity> byStream = model.getActivities().stream()
             .collect(Collectors.toMap(StreamActivity::getStreamName, Function.identity()));
@@ -182,11 +183,75 @@ public class AudioStreamingManagerTest
         StreamActivity c = byStream.get("Stream C");
         assertEquals("talkgroup2", c.getSelectingAliases().getFirst().alias());
 
-        //The patch group alias streams to A, but patch calls are streamed as the patched talkgroups
+        //AP-fork: the talkgroup that the patch is carried under is one of its talkgroups, and streams to A
         StreamActivity a = byStream.get("Stream A");
-        assertEquals(StreamStatus.SUPPRESSED, a.getStatus());
+        assertEquals(StreamStatus.PENDING, a.getStatus());
         assertEquals("patch", a.getSelectingAliases().getFirst().alias());
-        assertNotNull(a.getDetail());
+        assertEquals("Patch group " + a.getTo(), a.getSelectingAliases().getFirst().identifier());
+    }
+
+    /**
+     * Chicago 2026-12-31: a patch carried under talkgroup 9005 with 9014 joined, where only 9005 is streamed, was not
+     * uploaded at all, because the talkgroup that a patch is carried under wasn't counted as one of its talkgroups.
+     * It is now streamed as that talkgroup - as a talkgroup, not as the patch group.
+     */
+    @Test
+    public void patchIsStreamedAsTheTalkgroupItIsCarriedUnder()
+    {
+        AliasList aliasList = new AliasList("test");
+        Alias carrier = new Alias("carrier");
+        carrier.addAliasID(new Talkgroup(Protocol.APCO25, TALKGROUP_1));
+        carrier.addAliasID(new BroadcastChannel("Stream A"));
+        aliasList.addAlias(carrier);
+        //The joined talkgroup has an alias, and no stream
+        Alias joined = new Alias("joined");
+        joined.addAliasID(new Talkgroup(Protocol.APCO25, TALKGROUP_2));
+        aliasList.addAlias(joined);
+        //The radio that is talking streams to D, which a patch call streamed as its talkgroups doesn't reach
+        Alias radio = new Alias("radio");
+        radio.addAliasID(new Radio(Protocol.APCO25, RADIO_1));
+        radio.addAliasID(new BroadcastChannel("Stream D"));
+        aliasList.addAlias(radio);
+
+        PatchGroup patchGroup = new PatchGroup(APCO25Talkgroup.create(TALKGROUP_1));
+        patchGroup.addPatchedTalkgroup(APCO25Talkgroup.create(TALKGROUP_2));
+
+        StreamActivityModel model = new StreamActivityModel();
+        Settings settings = new Settings();
+        settings.getCallManagementSettings().setPatchGroupStreamingOption(PatchGroupStreamingOption.TALKGROUPS);
+        List<AudioRecording> recordings = process(settings, model,
+            getAudioSegment(aliasList, APCO25PatchGroup.create(patchGroup)), 1);
+
+        assertEquals(APCO25Talkgroup.create(TALKGROUP_1),
+            recordings.getFirst().getIdentifierCollection().getToIdentifier(),
+            "uploaded as the talkgroup, so the server files it under a talkgroup it knows");
+        assertEquals(Set.of("Stream A"), recordings.getFirst().getBroadcastChannels().stream()
+            .map(BroadcastChannel::getChannelName).collect(Collectors.toSet()));
+
+        Map<String,StreamActivity> byStream = model.getActivities().stream()
+            .collect(Collectors.toMap(StreamActivity::getStreamName, Function.identity()));
+        assertEquals(StreamStatus.PENDING, byStream.get("Stream A").getStatus());
+        assertEquals(StreamStatus.SUPPRESSED, byStream.get("Stream D").getStatus());
+        assertNotNull(byStream.get("Stream D").getDetail());
+    }
+
+    /**
+     * A patch with nothing joined to it is streamed as the patch group, as before.
+     */
+    @Test
+    public void patchWithNothingJoinedIsStreamedAsThePatchGroup()
+    {
+        AliasList aliasList = new AliasList("test");
+        Alias carrier = new Alias("carrier");
+        carrier.addAliasID(new Talkgroup(Protocol.APCO25, TALKGROUP_1));
+        carrier.addAliasID(new BroadcastChannel("Stream A"));
+        aliasList.addAlias(carrier);
+
+        Settings settings = new Settings();
+        settings.getCallManagementSettings().setPatchGroupStreamingOption(PatchGroupStreamingOption.TALKGROUPS);
+        List<AudioRecording> recordings = process(settings, new StreamActivityModel(),
+            getAudioSegment(aliasList, APCO25PatchGroup.create(TALKGROUP_1)), 1);
+        assertTrue(recordings.getFirst().getIdentifierCollection().getToIdentifier() instanceof APCO25PatchGroup);
     }
 
     @Test
@@ -407,7 +472,14 @@ public class AudioStreamingManagerTest
      */
     private static AudioSegment getAudioSegment()
     {
-        AliasList aliasList = getAliasList();
+        return getAudioSegment(getAliasList(), getPatchGroup());
+    }
+
+    /**
+     * Creates a completed audio segment of a call to the patch group
+     */
+    private static AudioSegment getAudioSegment(AliasList aliasList, APCO25PatchGroup patchGroup)
+    {
 
         AudioSegment audioSegment = new AudioSegment(aliasList, TimeslotMessage.TIMESLOT_0);
         ScalarRealOscillator oscillator = new ScalarRealOscillator(1000, 8000);
@@ -415,7 +487,7 @@ public class AudioStreamingManagerTest
         {
             audioSegment.addAudio(oscillator.generate(500));
         }
-        audioSegment.addIdentifier(getPatchGroup());
+        audioSegment.addIdentifier(patchGroup);
         audioSegment.addIdentifier(getRadio());
         audioSegment.completeProperty().set(true);
         return audioSegment;

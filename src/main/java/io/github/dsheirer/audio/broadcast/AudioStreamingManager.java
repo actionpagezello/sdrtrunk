@@ -272,6 +272,18 @@ public class AudioStreamingManager implements Listener<AudioSegment>
                                 ids.addAll(patchGroup.getPatchedTalkgroupIdentifiers());
                                 ids.addAll(patchGroup.getPatchedRadioIdentifiers());
 
+                                //AP-fork: the talkgroup that the patch is carried under is one of the talkgroups in
+                                //the patch.  Chicago 2026-12-31 (Illinois State Police on STARCOM21): a patch is
+                                //carried under the number of one of its talkgroups, e.g. 9005 with 9006 joined.  With
+                                //both streamed the call was uploaded as 9006 only, and a patch of 9005 with a talkgroup
+                                //that isn't streamed was not uploaded at all - 167 calls in a day.
+                                Identifier patchTalkgroup = patchGroup.getPatchGroup();
+
+                                if(!ids.isEmpty() && patchTalkgroup != null && !ids.contains(patchTalkgroup))
+                                {
+                                    ids.addFirst(patchTalkgroup);
+                                }
+
                                 //If there are no patched radios/talkgroups, override user preference and stream as a patch group
                                 if(ids.isEmpty() || audioSegment.getAliasList() == null)
                                 {
@@ -300,7 +312,8 @@ public class AudioStreamingManager implements Listener<AudioSegment>
                                             decomposedIdentifiers.update(identifier);
                                             decomposedChannels.addAll(patchedChannels);
                                             processAudioSegment(audioSegment, decomposedIdentifiers, patchedChannels,
-                                                getSelectingAliases(aliasList, identifier, "Patched"));
+                                                getSelectingAliases(aliasList, identifier,
+                                                    identifier == patchTalkgroup ? "Patch group" : "Patched"));
                                         }
                                     }
 
