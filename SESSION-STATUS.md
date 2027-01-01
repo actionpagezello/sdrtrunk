@@ -3,6 +3,19 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-31 20:30 - `1.1.0-ap-14` version and changelog - delivered as `logs\ap-14-version.patch`
+
+- **Not applied, built or pushed when written.**  One commit on `89350889` (pushed 20:22, tree `5eeeef0a`,
+  full suite passed on the Windows PC): `gradle.properties` 1.1.0-ap-13 -> 1.1.0-ap-14, `CHANGELOG.md` entry for
+  everything since ap-13, this entry.  No code change.
+- ap-14 is the first build with: the patch talkgroup fix (for Chicago), Zello planned reconnect, Gain Check
+  control channel hold, Hover Listen return to center, the DCS shared-stream rule, and upstream to `d122b04c`.
+  None of these has run on a machine.  Things to look for after installing:
+  - Chicago: a patch of 9005 with 9006 arrives on the server under both; `patches` stays empty.
+  - Any Zello machine: `planned_reconnect` in the incident log at about 23 h, and no 1006 close at 24 h.
+  - Chicago: control channels hold during a Gain Check.
+  - North Hampton: Atlantic Ambulance 5 (DCS) still opens.
+
 ## 2026-12-31 20:10 - Upstream sync to `d122b04c`; patch calls streamed as talkgroups include the patch's own talkgroup - delivered as `logs\ap-14-upstream-sync-3.patch`
 
 - **Not applied or pushed when written.**  Five commits on `a8741f99`: three upstream commits by

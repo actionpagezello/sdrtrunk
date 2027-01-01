@@ -5,6 +5,62 @@ All notable changes to the SDRTrunk AP fork, 1.0.0 series (branch `ap-1.0`).
 Versions are `<upstream version>-ap-<n>`: the upstream SDRTrunk release the build is based on, then the fork's own
 counter. The 0.6.2 series (ap-15.x, ap-16.x and the `edacs` test builds 1-25) is in `CHANGELOG-0.6.2.md`.
 
+## [1.1.0-ap-14] - 2026-12-31
+
+Patch calls reach every streamed talkgroup in the patch, Zello channels reconnect ahead of Zello's 24-hour limit,
+Gain Check no longer knocks control channels off frequency, and Hover Listen puts the tuner back.  Upstream sync to
+`d122b04c` (14 commits, #3003 to #3129).  Builds on 1.1.0-ap-13.
+
+### Fixed
+- **Streaming: a patch call streamed as its talkgroups left out the talkgroup the patch is carried under.**  With
+  User Preferences > Call Management > "Stream a patch group call as" set to Individual Talkgroups, a patch of 9005
+  with 9006 joined was streamed for 9006 only, and a patch of 9005 with a talkgroup that isn't streamed was not
+  streamed at all.  The patch's own talkgroup is now one of its talkgroups: the first is streamed for both, the
+  second for 9005.  A patch with nothing joined is streamed as the patch group, as before.  Patch Group mode is
+  unchanged.
+
+  Chicago, 2026-12-31, Illinois State Police on STARCOM21, Code 3 Stream: about 167 calls in a day were filed
+  under one side of a patch only, and 11 were not uploaded.  **Not yet seen at Chicago.**
+- **Gain Check: control channels on the tuner lost lock and hunted while the check ran.**  The check changes the
+  gain, a multi-frequency channel sees its control channel fade and moves to its next frequency.  Channels on the
+  tuner now stay on their frequency during the check and for 5 seconds after the setting is back.  Chicago,
+  2026-12-29.
+- **Gain Check: "no control channel on the air" for a control channel at the tuner's center frequency.**  The
+  signal level can't be measured there.  The check now names the channel and says why it wasn't used.
+- **Hover Listen left the tuner on a new center frequency.**  Hovering near the edge of the display retunes the
+  tuner to fit the temporary channel, and nothing tuned it back.  10 seconds after the hover ends the tuner goes
+  back to where it was, when every running channel still fits.  North Hampton, 2026-12-29: a hover moved RTL
+  50719417 from 151.4125 to 152.0125 MHz and it overloaded for nine hours.
+- **Overload warning and Gain Check named the wrong signal.**  The strongest signal is now read while samples are
+  at full scale, and a channel is only called the cause when it is strong enough to be.  A trace of overload says
+  no change is needed; a tuner at its lowest gain is told a filter or attenuator is the cure.  No recommendation
+  changes.  Denmark, 2026-12-27.
+
+### Added
+- **Zello: planned reconnect.**  Zello closes every channel connection at 24 hours.  Each channel now reconnects
+  by itself between 23 h and 23 h 20 min (spread, so channels don't go together), when it has carried no audio for
+  30 seconds and few other channels are connecting; by 23 h 50 min it goes regardless.  The old connection is
+  closed before the new logon, as Zello support asked, and the automatic reconnect stays.  The incident log records
+  `planned_reconnect`.  **Not yet run against Zello.**
+
+### Changed
+- **DCS: the channel detector takes upstream's shared-stream rule** (#3003): codes that share a bit stream are
+  treated as one, with the normal code preferred.  **Not yet seen on a DCS channel.**
+
+### Upstream
+- #3003 DCS inverted codes match, and 526/645 channels open.
+- #3004 P25 Phase 2: a DUID with two bit errors decodes by soft symbols or not at all.
+- #3005 P25 Phase 2: L3Harris talker alias length.
+- #3128 P25 Phase 2 Motorola TDMA data channel decoding.
+- #3101, #3110, #3114, #3126 OpenSky: RadioReference import, patch groups, frequency bands, message and decoder
+  updates.
+- #3122 Airspy: "Packing" checkbox in the tuner editor (off by default), about a quarter less USB bandwidth.
+- #2259 Column widths saved and restored in all tables.
+- #3116 Signal Analyzer and Survey no longer report a neighbor site as the current site.
+- #3020 NXDN channel editor loads and saves the talker alias encoding.
+- #3021 Web server Aliases tab uses Category instead of Group.
+- #3024 JavaFX texture limit raised from 4096 px.
+
 ## [1.1.0-ap-13] - 2026-12-27
 
 Gain Check keeps the setting when the overload is only a trace, and is plainer about what it can't know.  Builds on
