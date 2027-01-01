@@ -3,6 +3,45 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-31 23:27 - Gain Check on an RSP: no false front end overload, LNA state kept - delivered as `logs\ap-15-rsp-gain-check.patch`
+
+- **Not applied or pushed when written.**  Two commits on `6cfc345f` (1.1.0-ap-14, pushed 20:38): the change and
+  this entry.  No version change; toward ap-15.  ap-14 is installed on Summit VHF/UHF (12-31).
+- **What went wrong.**  Audubon 12-30 16:56, RSP1B 24040A4460 at LNA state 2 (IF gain reduction 51 dB, IF AGC off),
+  450 to 460 MHz, conventional channels only.  Gain Check: "the tuner's front end overloads from LNA 8 up ...
+  Recommended: LNA 9".  On an RSP a higher LNA state is less gain, so that is LNA 8 down to LNA 0 ruled out and the
+  least gain recommended - what silenced Daly's RSP1B VHF channels on 11-20.
+  - The noise floor jump rule compares the noise rise with the gain rise.  With no dB on the labels it used the rise
+    of the strongest signals as the gain: noise +25.2 dB, "signals" +5.9 dB, so 19 dB unexplained.  Nothing steady
+    was on the air; at LNA 9 the strongest bins (21.6 dB over a -123.1 dBFS floor) were not antenna signals.
+  - LNA 9 to LNA 8 is 19 dB by SDRplay's table.  Peak at LNA 8 was -39.2 dBFS.  The tuner works daily at LNA 2.
+  - With the jump out of the way the steady signals rule would have said LNA 3: a transmission read steady there
+    (24.7 dB) and varied 2.4 dB at LNA 2 (27.6 dB), so LNA 2 was not compared.
+- **Changes.**
+  1. `frontEndOverloadIndex`: settings not labelled in dB (RSP, Airspy, HydraSDR) are judged only when a control
+     channel or counted decoding was measured at both settings.  Summit 800, Paxton and Monson (the cases the rule
+     was built on) all had one and are unchanged.  RTL-SDR (dB labels) unchanged.
+  2. `GainSteps.gainDb(index)` (default NaN), `StepResult.gainDb`, `IControlRsp.getLnaGainReduction(lnaState)`:
+     RSP1A and RSP1B LNA states carry the figure from the SDRplay API Specification v3.15 section 5 for the tuned
+     band.  Used wherever the check had a dB label or an estimate: how far down an overload needs, how far up the
+     headroom allows, the jump rule.  Other RSP models have no table here and behave as before.
+  3. An RSP (label "LNA n") with enough history and no overload in it keeps its LNA state unless a lower one was
+     measured on the same steady signals as its own and does as well.  Decoding and control channel rules are
+     unchanged and can still recommend lower.
+  4. Wording: "overloads at LNA 8 and at every setting with more gain (LNA 8 to LNA 0)".
+- **Known and not changed.**
+  - The table alone would not have cleared Audubon: 25.2 dB measured against 19 dB is still over the 5 dB margin.
+    Three-second noise readings on a busy conventional band are rough (Audubon read 75.9 dB from LNA 9 to LNA 0,
+    the table says 64; Paxton read 8.7 dB for the same 19 dB step).
+  - With the table the headroom rule lets an RSP go up as far as the half hour's peak allows (Audubon: peak
+    -17.0 dBFS, "room for 14.0 dB", so up to LNA 0 was allowed, where before it was one setting).  The history
+    is only 30 minutes; at LNA 2 this tuner has reported overload at busy times (peaks to -2.2 dBFS on 12-29).
+  - The same gap as in 3 exists for other tuners: a lower setting can be chosen on steady signals when the
+    tuner's own setting was not measured on them.  Left alone.
+  - SDRplay's advice is IF AGC on with RF gain as the control; the fleet's RSP1Bs run IF AGC off.  A one day trial
+    on one machine was suggested, not started.
+- **Tests in the workspace:** full suite, 2,845 tests, 0 failed (7 new).  **Not run on an RSP.**
+
 ## 2026-12-31 20:30 - `1.1.0-ap-14` version and changelog - delivered as `logs\ap-14-version.patch`
 
 - **Not applied, built or pushed when written.**  One commit on `89350889` (pushed 20:22, tree `5eeeef0a`,
