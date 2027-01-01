@@ -3,6 +3,44 @@
 > `CLAUDE.md` (repo root, gitignored) is the primary session context file. This file tracks build state at a glance.
 > The 0.6.2 series status (ap-15.x, ap-16.x, `edacs` builds 1-25) is in `SESSION-STATUS-0.6.2.md`.
 
+## 2026-12-31 20:10 - Upstream sync to `d122b04c`; patch calls streamed as talkgroups include the patch's own talkgroup - delivered as `logs\ap-14-upstream-sync-3.patch`
+
+- **Not applied or pushed when written.**  Five commits on `a8741f99`: three upstream commits by
+  `git cherry-pick -x`, all clean; the streaming fix; this entry.  Fork is then level with upstream master
+  `d122b04c`.  No version change; still no ap-14 version or zip.
+  - `bfa33508` #3126/#3127 OpenSky decoder enhancements (51 files).
+  - `830a51b0` Airspy: add sample packing option (#3122).
+  - `d122b04c` #3128/#3129 P25 Phase 2 Motorola TDMA data channel decoding.
+- **Patch calls in "Individual Talkgroups" mode left out the talkgroup the patch is carried under.**  Chicago
+  (Illinois State Police, STARCOM21), Code 3 Stream uploads.  A patch there is carried under the number of one of its
+  talkgroups: `P:9005 [9006]` is 9005 with 9006 joined.  `AudioStreamingManager` streamed the call once for each
+  joined talkgroup and never for 9005 itself.  From the 12-30 17:30 restart to the 12-31 log, about 167 calls were
+  filed under one side only: 9005 with 9006, 87 calls, all as 9006; 9005 with 9013, 21, as 9013; 9013 with 9005, 18,
+  as 9005; 9005 with 9014 (9014 not streamed), 11, **not uploaded at all**; 9005 with 9099, 9; others 21.
+  - Fix: the patch's own talkgroup (`PatchGroup.getPatchGroup()`) is streamed as one of the patch's talkgroups.
+    9005 with 9006 uploads as both when both are streamed; 9005 with 9014 uploads as 9005.  The Streaming tab's
+    "Selected by" column names it "Patch group <talkgroup>"; joined talkgroups stay "Patched <talkgroup>".
+  - Unchanged: a patch with nothing joined is streamed as the patch group; "Patch Group" mode; the `patches`
+    field is still empty in uploads made in Individual Talkgroups mode.
+  - Two upstream tests in `AudioStreamingManagerTest` expected the old behaviour (2 recordings, the patch alias's
+    stream suppressed) and are changed to the new one (3 recordings, that stream pending).  **Expect a conflict
+    here if upstream touches these tests.**  Two tests added; three of the file's tests fail without the fix.
+  - Earlier on 12-30 in "Patch Group" mode the server showed talkgroups 9002, 9005, 9006 and 9112 that weren't
+    streamed: those were patches with streamed 9008 joined, uploaded under the patch's number.  Working as built.
+  - **Not seen at Chicago.**  Needs a build installed there.
+- **Tests in the workspace:** full suite, 2,838 tests, 0 failed.
+- **Sites, 12-31 (nothing changed in the code for these):**
+  - Stoneham (SDR-7): RTL 64853939 (center 482.525 MHz, 12 channels, Wilmington Police and Melrose Fire among
+    them) stopped delivering samples 12-29 18:51:03 with no error in the log; SDRTrunk ran on for 41 hours.
+    Restart on AP 13 at 12-31 12:05 brought every channel back.  Open: whether AP 13 warns when a tuner goes
+    silent.
+  - Stoneham: every Code 3 Stream upload (692, all talkgroup 9110) is refused with HTTP 500 "internal error".
+    Server side.
+  - Chicago: Zello "Chicago Fire" closed by Zello at 23 h 59 m 59 s (12-31 17:30:42, code 1006), as Zello support
+    described.  The planned reconnect in `bd8d30b8` is not installed anywhere yet.
+  - Audubon RSP1B: Gain Check recommended "LNA 9" while on LNA state 2.  Not understood yet; leave the RSP1B alone
+    until the Gain Check code for it is read.
+
 ## 2026-12-30 16:30 - Upstream sync to `f0e2caa5` delivered as `logs\ap-14-upstream-sync-2.patch`
 
 - **Not applied or pushed when written.**  Three commits on `f5120652` (pushed 16:06: `5abadbf8`, Hover Listen
